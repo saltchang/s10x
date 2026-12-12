@@ -96,7 +96,7 @@ Goal as the AI understands it: <one sentence on the requester's goal and the pro
 Next step: open the delivery report and check each change with its evidence: [delivery report](<PR URL>)
 Please check:
 - [ ] Completion conditions are met:
-  - <one line per completion condition, with its result on the app>
+  - <one line per completion condition that is neither not tested nor a test after the release, with its result on the app>
 - [ ] Decisions the AI made on its own: <at most 3 the reader may want to overturn, or "none"; the rest are in the delivery report's Decisions>
 - [ ] Tests that ship runs after the release:   (only when the verification report marks items as after the release)
   - <one line per test, as a read-only command>

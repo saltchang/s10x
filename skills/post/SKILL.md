@@ -68,7 +68,7 @@ A card is a Gate card or an exception card. An issue comment is a card only when
   ```
 
   The keywords offer approving or giving feedback on a Gate card, and picking option N or approving the recommendation on an exception card.
-- The card does not grow with the number of scenarios. Details are behind a link.
+- The card does not grow with the number of scenarios. Details are behind a link. The only exception is one line for each item not tested and each test after the release.
 - High risk means auth, payments, data migration or public API changes.
 - A reposted card lists only what changed since the previous card, with a blank line after the list. It links to the previous card. These parts still appear in full:
   - the next step;
