@@ -21,7 +21,7 @@ Decide everything else yourself. Write each decision the requester may want to o
 Paths in this section are relative to the repo's main working tree, even when you start inside another worktree.
 
 1. Read the issue and its comments. If it is closed, tell the requester and stop.
-2. When `.git/info/exclude` lacks `.worktrees/` or `.s10x/evidence/`, add it there.
+2. When `.git/info/exclude` lacks `.worktrees/`, `.s10x/evidence/` or `.s10x/rules/`, add it there.
 3. Work in the worktree `.worktrees/s10x/<n>` on branch `s10x/<n>`, created from the latest default branch. If they exist, reuse them and never overwrite their commits.
 4. Run `s10x _stage <n> building`.
 5. When the last card is an exception card from `s10x:ship`:
