@@ -85,7 +85,7 @@ When any of these happens, handle it by the steps below:
 
    Judge data migration from the PR diff. When you cannot tell, assume there is one and do not roll back.
 2. When a run of `release` or `deploy` failed, check whether its failure is a shared blocker: a failure that this issue's change did not cause. List the runs of the same workflow on `<default>` with `gh run list --workflow <file> --branch <default> --json databaseId,conclusion,headSha,url`. After `git fetch origin`, take the latest run whose `headSha` does not contain this PR's merge commit: `git merge-base --is-ancestor <merge commit> <headSha>` fails for it. When its conclusion is `failure`, the failure is a shared blocker:
-   - Add the label `s10x-blocked:shared` to this issue.
+   - Add the label `s10x-blocked:shared` to this issue. When the repo lacks the label, create it first with `gh label create s10x-blocked:shared`.
    - Look for another open issue with that label and `needs:human` whose latest card is an exception card from this skill for a shared blocker. When there is one, post that card again on that issue, with this issue added to the blocked issues. The card lists every blocked issue in full, not only the change. Update this issue's status comment with a link to that issue, with `needs_you=true`, and stop without waiting for a reply.
 3. Post an exception card with the options of retrying the failed step, or handling it by hand. After a rollback, retrying starts from `deploy`. Handling it by hand leaves the issue open with `stage:shipping` for the requester to close when done. For a shared blocker, the risk links both failed runs and lists every open issue with the label `s10x-blocked:shared`. Handling it by hand then covers every one of them.
 

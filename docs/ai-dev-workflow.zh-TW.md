@@ -484,7 +484,7 @@ doctor 不檢查上線監控排程和健康檢查指令。兩者目前沒有設�
 ## 附錄 C：s10x 對 GitHub／GitLab 做的操作
 
 1. 建立 issue
-2. 設定階段 label。加上或移除 `needs:human`（由 CLI 做）。ship 加上或移除 `s10x-blocked:shared`
+2. 設定階段 label。加上或移除 `needs:human`（由 CLI 做）。ship 加上或移除 `s10x-blocked:shared`，repo 沒有這個 label 時先建立
 3. 貼 Gate 卡與例外卡，收合同一階段較早的卡片（由 CLI 做）。原地更新狀態留言
 4. 建立與更新證據 release，也就是 draft release 與它的附件（由 CLI 做）。把交付報告的截圖上傳成 PR 的附件
 5. 寫入回覆紀錄（由 CLI 做）。讀最新的卡片和回覆（作者要符合第 8 節的條件）

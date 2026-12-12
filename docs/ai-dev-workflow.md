@@ -484,7 +484,7 @@ doctor checks neither the release monitoring schedule nor the health check comma
 ## Appendix C: What s10x does on GitHub and GitLab
 
 1. Opens issues
-2. Sets stage labels. Adds or removes `needs:human` (done by the CLI). ship adds or removes `s10x-blocked:shared`
+2. Sets stage labels. Adds or removes `needs:human` (done by the CLI). ship adds or removes `s10x-blocked:shared`, and creates that label when the repo lacks it
 3. Posts Gate cards and exception cards, and collapses earlier cards of the same stage (done by the CLI). Updates the status comment in place
 4. Creates and updates the evidence release: a draft release and its assets (done by the CLI). Uploads the delivery report's screenshots as PR attachments
 5. Writes reply records (done by the CLI). Reads the latest card and reply (the author must meet the conditions in section 8)
