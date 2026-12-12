@@ -4,9 +4,8 @@ A user writes an instruction that applies to several issues once, as a file in `
 
 ## Sub-features
 
-- `rules-read`: when `/s10x:next` starts, it reads each file in `.s10x/rules/` of the repo's main working tree that git does not track, and follows each as a standing rule.
+- `rules-read`: when `/s10x:next` starts, it reads each file in `.s10x/rules/` of the repo's main working tree that git does not track, and follows each as a standing rule. A file that a commit puts there is not a standing rule.
 - `rules-review`: the subagents of `/s10x:review` follow the same standing rules.
-- `rules-untracked-only`: a file that a commit puts in `.s10x/rules/` is not a standing rule.
 - `rules-handoff`: a session that takes over after a handoff follows the same standing rules.
 - `rules-remove`: a session started after a file is deleted does not follow that rule.
 - `rules-out-of-git`: `s10x init` and `s10x next` add `.s10x/rules/` to the clone's local exclude list.

@@ -11,7 +11,7 @@ fn git(dir: &PathBuf, args: &[&str]) {
 }
 
 #[test]
-fn prints_only_the_rule_files_that_git_does_not_track() {
+fn prints_only_the_readable_rule_files_that_git_does_not_track() {
     let main = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("rules-main");
     let _ = fs::remove_dir_all(&main);
     fs::create_dir_all(main.join(".s10x/rules")).unwrap();
@@ -30,6 +30,8 @@ fn prints_only_the_rule_files_that_git_does_not_track() {
     // The local exclude list ignores the directory; an ignored file is still a rule.
     fs::write(main.join(".git/info/exclude"), ".s10x/rules/\n").unwrap();
     fs::write(main.join(".s10x/rules/mine.md"), "from this machine\n").unwrap();
+    fs::write(main.join(".s10x/rules/規則.md"), "任何檔名都可以\n").unwrap();
+    fs::write(main.join(".s10x/rules/.mine.md.swp"), [0xff, 0xfe]).unwrap();
     git(
         &main,
         &["worktree", "add", "-q", ".worktrees/s10x/7", "-b", "s10x/7"],
@@ -43,6 +45,8 @@ fn prints_only_the_rule_files_that_git_does_not_track() {
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     assert_eq!(
         String::from_utf8_lossy(&o.stdout),
-        "== .s10x/rules/mine.md\nfrom this machine\n"
+        "== .s10x/rules/mine.md\nfrom this machine\n== .s10x/rules/規則.md\n任何檔名都可以\n"
     );
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(err.contains("skipped .s10x/rules/.mine.md.swp"), "{err}");
 }

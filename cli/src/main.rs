@@ -406,10 +406,14 @@ fn exclude(main: &Path) -> R<(PathBuf, String, String)> {
 /// A file that a commit put there is left out, because an account that is not an approver can write it.
 fn rules(dir: &Path) -> R<()> {
     let main = main_dir(dir)?;
-    let files = git(&main, &["ls-files", "--others", "--", ".s10x/rules/"])?;
-    for file in files.lines() {
-        let text = fs::read_to_string(main.join(file)).map_err(|e| format!("{file}: {e}"))?;
-        println!("== {file}\n{}", text.trim_end());
+    // -z keeps a name with non-ASCII characters as it is; without it git quotes the name.
+    let files = git(&main, &["ls-files", "--others", "-z", "--", ".s10x/rules/"])?;
+    for file in files.split('\0').filter(|f| !f.is_empty()) {
+        // A file that is not text, such as an editor's swap file, must not hide the other rules.
+        match fs::read_to_string(main.join(file)) {
+            Ok(text) => println!("== {file}\n{}", text.trim_end()),
+            Err(e) => eprintln!("s10x: skipped {file}: {e}"),
+        }
     }
     Ok(())
 }

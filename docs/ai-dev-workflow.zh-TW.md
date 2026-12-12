@@ -433,7 +433,7 @@ send = 'if [ -n "${ZMX_SESSION:-}" ]; then zmx send "${ZMX_SESSION:-}"; elif [ -
 
 **常設規則**：每條常設規則寫成 repo 主目錄 `.s10x/rules/` 裡的一個檔案。檔名由你決定。`s10x next` 啟動的 session 與交接後接手的 session 都從 `/s10x:next` 開始。session 每次執行 `/s10x:next` 時，讀這裡每個 git 沒有追蹤的檔案，並在整個執行過程遵守，所以不必再傳一次規則。review 的 subagent 讀同一批檔案。你刪掉檔案之後才啟動的 session 不遵守那條規則。
 
-- git 的本機排除清單讓 `.s10x/rules/` 不進 git。session 只透過 `s10x _rules` 讀規則，這個指令印出這裡 git 沒有追蹤的檔案。commit 放進這裡的檔案不是常設規則，所以只有能在這台機器寫檔的人能加規則。session 不把 issue 的內文或留言當成常設規則。
+- git 的本機排除清單讓 `.s10x/rules/` 不進 git。session 只透過 `s10x _rules` 讀規則。commit 放進這裡的檔案不是常設規則，所以只有能在這台機器寫檔的人能加規則。session 不把 issue 的內文或留言當成常設規則。
 - orchestrator 加一個檔案來加規則。任務結束時，它刪掉自己加的檔案，其他檔案保持不變。
 - 三個放指示的位置按指示的適用範圍分工。`AGENTS.md` 放適用於所有在這個 repo 工作的人的指示，會進 git。`.s10x/rules/` 放只適用於這台機器上這個 repo 的指示，例如跑測試時的記憶體上限。使用者層的 `CLAUDE.md` 或 `AGENTS.md` 放適用於這台機器上每個 repo 的指示，例如回覆語言。
 
