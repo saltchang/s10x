@@ -9,18 +9,18 @@ use std::{
 };
 
 /// The exit code when the time limit is reached, as `timeout` uses.
-pub const TIMED_OUT: i32 = 124;
+const TIMED_OUT: i32 = 124;
 const INTERVAL: Duration = Duration::from_secs(15);
 
 #[derive(Debug, PartialEq)]
-pub enum Verdict {
+enum Verdict {
     Pass,
     Fail,
     Pending,
 }
 
-/// A check's name, its bucket from `gh pr checks` and its link.
-pub struct Check {
+/// One check from `gh pr checks`.
+struct Check {
     name: String,
     bucket: String,
     workflow: String,
