@@ -8,6 +8,7 @@
 //! `s10x update [--beta]`: update the CLI and the s10x plugin from the stable or beta channel, and list repos to run `s10x init` in again.
 //! `s10x triage [--dry-run <n>...]`: judge the repo's new issues and start those that can start.
 mod agent;
+mod checks;
 mod doctor;
 mod evidence;
 mod guard;
@@ -176,6 +177,16 @@ enum Cmd {
         #[arg(value_parser = issue_arg)]
         n: String,
     },
+    #[command(name = "_wait-checks", hide = true)]
+    WaitChecks {
+        pr: u32,
+        /// The time limit in minutes
+        #[arg(long, default_value_t = 30)]
+        timeout: u64,
+        /// A workflow that must have a check on the PR head; repeat for each
+        #[arg(long)]
+        workflow: Vec<String>,
+    },
     #[command(name = "_test-changes", hide = true)]
     TestChanges { base: String },
     #[command(name = "_check-report", hide = true)]
@@ -267,6 +278,13 @@ fn main() {
         Cmd::Issue { n, start } => here().and_then(|d| issue_ops::issue(&d, &n, start)),
         Cmd::EvidencePublish { n, dir } => here().and_then(|d| evidence::publish(&d, &n, &dir)),
         Cmd::EvidenceList { n } => here().and_then(|d| evidence::list(&d, &n)),
+        Cmd::WaitChecks {
+            pr,
+            timeout,
+            workflow,
+        } => here()
+            .and_then(|d| checks::wait(&d, &pr.to_string(), timeout, &workflow))
+            .map(|code| exit(code)),
         Cmd::TestChanges { base } => here().and_then(|d| report::test_changes(&d, &base)),
         Cmd::CheckReport { file } => report::check_report(&file),
         Cmd::Claude {
