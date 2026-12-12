@@ -80,9 +80,12 @@ Commit when you see fit. Write `Refs #<n>` in each commit message, and the compl
 9. When you changed only other things, commit and push with the `s10x:post` skill. Run the repo's tests and the lint of step 4 again. When the change touches code that a verified completion condition or scenario covers, run the `s10x:review` skill again. Then publish the evidence again with the `s10x:post` skill. A completion condition or scenario that fails there is a blocking problem: return to step 7.
 10. Run the `s10x:delivery-report` skill.
 
-## 5. Post the Gate card
+## 5. Sync and post the Gate card
 
-Mark the PR ready for review and post the card with the `s10x:post` skill. In the session, give the PR URL instead of the comment URL.
+1. Run `git fetch origin`. When `s10x/<n>` lacks a commit of `origin/<default>`, merge `origin/<default>` into it. Never rebase or force push. When the merge has conflicts, resolve them, commit and return to step 4 of section 4.
+2. Mark the PR ready for review and push with the `s10x:post` skill. When the repo has CI, wait for the checks, both as that skill says. When a check fails, fix it. When the fix adds a commit, return to step 4 of section 4. When you cannot fix it, or the time runs out, post an exception card. It has what the command printed and the link of each failed check. Its only option is waiting for the checks again.
+3. Run `git fetch origin` again. When `origin/<default>` has a new commit, return to step 1.
+4. Post the card with the `s10x:post` skill. In the session, give the PR URL instead of the comment URL.
 
 Card template:
 
@@ -91,7 +94,7 @@ Card template:
 Not tested (<number>). Approving accepts them as not tested:   (only when the verification report marks items as not tested)
 - <one line per item, with its reason>
 
-⚠️ This repo has no CI. Approving also agrees to merge without CI   (only when no workflow under `.github/workflows/` runs on this PR: none triggers on `pull_request` or on a push to `s10x/<n>`, after its branch and path filters)
+⚠️ This repo has no CI. Approving also agrees to merge without CI   (only when the repo has no CI, as the `s10x:post` skill defines it)
 Goal as the AI understands it: <one sentence on the requester's goal and the problem it solves>
 Next step: open the delivery report and check each change with its evidence: [delivery report](<PR URL>)
 Please check:
