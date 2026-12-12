@@ -3,14 +3,17 @@ use crate::R;
 use serde_json::Value;
 use std::{
     path::Path,
-    process::Command,
-    thread::sleep,
+    process::{Command, Stdio},
+    sync::mpsc,
+    thread::{self, sleep},
     time::{Duration, Instant},
 };
 
 /// The exit code when the time limit is reached, as `timeout` uses.
 const TIMED_OUT: i32 = 124;
 const INTERVAL: Duration = Duration::from_secs(15);
+/// Each `gh` call gets at least this long, so the wait ends at most this long after the time limit.
+const MIN_CALL: Duration = Duration::from_secs(10);
 
 #[derive(Debug, PartialEq)]
 enum Verdict {
@@ -62,18 +65,28 @@ fn verdict(checks: &[Check], workflows: &[String]) -> Verdict {
     }
 }
 
-/// The checks on the PR head. A PR with no check yet has none.
-fn fetch(dir: &Path, pr: &str) -> R<Vec<Check>> {
-    let o = Command::new("gh")
+/// The checks on the PR head. A PR with no check yet has none. A `gh` call that runs past `limit` is killed.
+fn fetch(dir: &Path, pr: &str, limit: Duration) -> R<Vec<Check>> {
+    let child = Command::new("gh")
         .args(["pr", "checks", pr, "--json", "name,bucket,workflow,link"])
         .current_dir(dir)
-        .output()
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
         .map_err(|e| format!("cannot run gh: {e}"))?;
+    let pid = child.id().to_string();
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || tx.send(child.wait_with_output()));
+    let Ok(o) = rx.recv_timeout(limit) else {
+        let _ = Command::new("kill").arg(&pid).status();
+        return Err(format!("gh did not answer within {} s", limit.as_secs()));
+    };
+    let o = o.map_err(|e| format!("cannot run gh: {e}"))?;
     let err = String::from_utf8_lossy(&o.stderr);
-    // gh exits with 8 while checks are pending, and fails when the head has no check yet.
     if err.contains("no checks reported") {
         return Ok(vec![]);
     }
+    // gh exits with 8 while checks are pending.
     match o.status.code() {
         Some(0 | 8) => parse(&String::from_utf8_lossy(&o.stdout)),
         _ => Err(err.trim().to_string()),
@@ -81,10 +94,13 @@ fn fetch(dir: &Path, pr: &str) -> R<Vec<Check>> {
 }
 
 /// Waits at most `minutes`, prints each check's name and result, and returns the exit code: 0 when all pass, 1 when one fails, [`TIMED_OUT`] otherwise.
+/// An error on the first `gh` call ends the wait; a later one is retried until the time limit.
 pub fn wait(dir: &Path, pr: &str, minutes: u64, workflows: &[String]) -> R<i32> {
     let end = Instant::now() + Duration::from_secs(minutes * 60);
+    let call_limit = || end.saturating_duration_since(Instant::now()).max(MIN_CALL);
+    let mut checks = fetch(dir, pr, call_limit())?;
+    let mut error = None;
     loop {
-        let checks = fetch(dir, pr)?;
         let v = verdict(&checks, workflows);
         let left = end.saturating_duration_since(Instant::now());
         if v != Verdict::Pending || left.is_zero() {
@@ -96,16 +112,23 @@ pub fn wait(dir: &Path, pr: &str, minutes: u64, workflows: &[String]) -> R<i32> 
                     println!("{w}: no check");
                 }
             }
+            if let Some(e) = error {
+                println!("last gh error: {e}");
+            }
             return Ok(match v {
                 Verdict::Pass => 0,
                 Verdict::Fail => 1,
                 Verdict::Pending => {
-                    println!("time limit of {minutes} minutes reached");
+                    println!("time limit reached after {minutes} min");
                     TIMED_OUT
                 }
             });
         }
         sleep(INTERVAL.min(left));
+        match fetch(dir, pr, call_limit()) {
+            Ok(c) => (checks, error) = (c, None),
+            Err(e) => error = Some(e),
+        }
     }
 }
 

@@ -179,8 +179,7 @@ enum Cmd {
     },
     #[command(name = "_wait-checks", hide = true)]
     WaitChecks {
-        #[arg(value_parser = issue_arg)]
-        pr: String,
+        pr: u32,
         /// The time limit in minutes
         #[arg(long, default_value_t = 30)]
         timeout: u64,
@@ -284,7 +283,7 @@ fn main() {
             timeout,
             workflow,
         } => here()
-            .and_then(|d| checks::wait(&d, &pr, timeout, &workflow))
+            .and_then(|d| checks::wait(&d, &pr.to_string(), timeout, &workflow))
             .map(|code| exit(code)),
         Cmd::TestChanges { base } => here().and_then(|d| report::test_changes(&d, &base)),
         Cmd::CheckReport { file } => report::check_report(&file),
