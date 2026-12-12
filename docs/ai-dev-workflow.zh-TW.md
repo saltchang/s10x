@@ -77,7 +77,7 @@ s10x 是一個指令列工具。它讓 AI（Claude Code 或 Codex）照固定流
 
 ## 2. 狀態與交接
 
-**階段 label 就是狀態**：`stage:building`、`stage:shipping` 表示目前在哪個階段。`stage:shipped` 表示上線流程走完，issue 已關閉。`needs:human` 表示在等你。還沒開始的 issue 另有三個 label。`agent-ready` 表示 `s10x triage` 判斷它可以開始。`s10x-blocked:external` 表示 `s10x triage` 判斷它被 issue 以外的事情擋住。你或 `create-issue` 加上 `s10x-hold`，讓 `s10x triage` 跳過這張 issue。release 或部署失敗、而且 issue 的變更之前的 commit 也以同樣方式失敗時，ship 在 issue 加上 `s10x-blocked:shared`。這種 issue 等待那個共同阻礙的唯一一張例外卡。公開 repo 上，外人沒有改 label 的權限。
+**階段 label 就是狀態**：`stage:building`、`stage:shipping` 表示目前在哪個階段。`stage:shipped` 表示上線流程走完，issue 已關閉。`needs:human` 表示在等你。還沒開始的 issue 另有三個 label。`agent-ready` 表示 `s10x triage` 判斷它可以開始。`s10x-blocked:external` 表示 `s10x triage` 判斷它被 issue 以外的事情擋住。你或 `create-issue` 加上 `s10x-hold`，讓 `s10x triage` 跳過這張 issue。release 或部署失敗、而且 issue 的變更之前的 commit 也以同樣方式失敗時，ship 在 issue 加上 `s10x-blocked:shared`。公開 repo 上，外人沒有改 label 的權限。
 
 **上線前多確認一次**：只看 label 不夠。開始上線前，s10x 確認核准者對 PR 目前的版本有 Gate 核准。核准後 PR 只做了同步預設 branch 時，s10x 照常上線。ship 自己解衝突的同步也算同步預設 branch。rebase 到較新的預設 branch、每個 patch 都與核准版本相同時，也算 PR 自己的內容沒變。PR 自己的內容改過時，s10x 貼例外卡退回開發。在開發階段，AI review 新增的改動後，重貼 Gate 卡。
 
@@ -484,7 +484,7 @@ doctor 不檢查上線監控排程和健康檢查指令。兩者目前沒有設�
 ## 附錄 C：s10x 對 GitHub／GitLab 做的操作
 
 1. 建立 issue
-2. 設定階段 label。加上或移除 `needs:human`（由 CLI 做）
+2. 設定階段 label。加上或移除 `needs:human`（由 CLI 做）。ship 加上或移除 `s10x-blocked:shared`
 3. 貼 Gate 卡與例外卡，收合同一階段較早的卡片（由 CLI 做）。原地更新狀態留言
 4. 建立與更新證據 release，也就是 draft release 與它的附件（由 CLI 做）。把交付報告的截圖上傳成 PR 的附件
 5. 寫入回覆紀錄（由 CLI 做）。讀最新的卡片和回覆（作者要符合第 8 節的條件）
