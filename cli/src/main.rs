@@ -187,6 +187,8 @@ enum Cmd {
         #[arg(long)]
         workflow: Vec<String>,
     },
+    #[command(name = "_rules", hide = true)]
+    Rules,
     #[command(name = "_test-changes", hide = true)]
     TestChanges { base: String },
     #[command(name = "_check-report", hide = true)]
@@ -285,6 +287,7 @@ fn main() {
         } => here()
             .and_then(|d| checks::wait(&d, &pr.to_string(), timeout, &workflow))
             .map(|code| exit(code)),
+        Cmd::Rules => here().and_then(|d| rules(&d)),
         Cmd::TestChanges { base } => here().and_then(|d| report::test_changes(&d, &base)),
         Cmd::CheckReport { file } => report::check_report(&file),
         Cmd::Claude {
@@ -397,6 +400,18 @@ fn exclude(main: &Path) -> R<(PathBuf, String, String)> {
         }
     }
     Ok((path, text, new))
+}
+
+/// Prints each standing rule: a file in `.s10x/rules/` of the main working tree that git does not track.
+/// A file that a commit put there is left out, because an account that is not an approver can write it.
+fn rules(dir: &Path) -> R<()> {
+    let main = main_dir(dir)?;
+    let files = git(&main, &["ls-files", "--others", "--", ".s10x/rules/"])?;
+    for file in files.lines() {
+        let text = fs::read_to_string(main.join(file)).map_err(|e| format!("{file}: {e}"))?;
+        println!("== {file}\n{}", text.trim_end());
+    }
+    Ok(())
 }
 
 /// Asks `question` on the terminal; true when the answer is yes or empty.
