@@ -14,6 +14,8 @@ Build is the stage where s10x does an issue's work. `/s10x:next <n>` runs it for
 - `build-test-resources`: names each branch pushed only for evidence `s10x/<n>-<name>`. Once build has the evidence, it deletes such branches and the other test resources, and lists them with their state under `Verification` in the delivery report.
 - `build-features`: when the change affects what a user sees, updates the files in `docs/features/`.
 - `build-gate`: marks the pull request ready and posts the Gate card.
+- `build-not-tested`: when the verification report marks items as not tested, posts no exception card for them. The Gate card lists them after its first line, each with its reason, and approving accepts them.
+- `build-after-release`: asks the requester nothing about a test that can run only after the merge or the release. The delivery report lists each such test under `Verification`.
 - `build-feedback`: applies feedback on the Gate card on the same branch, checks again, and posts a new Gate card that lists only what changed.
 
 ## How to get to it (user POV)
