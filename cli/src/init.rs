@@ -14,7 +14,7 @@ use std::{
 
 const SECTION: &str = "## s10x
 
-This repo uses s10x. Each issue moves through build and ship. The AI stops only at cards that need a person. Run an issue with `/s10x:next <issue number>`. Before you write docs, commit messages or code comments, or post text to an issue or PR, run the `s10x:writing` skill and follow it. Add instructions for one stage under a `## s10x: <stage>` heading, such as `## s10x: build`. `s10x init` leaves those sections alone. The requester, or a session that manages several issues for the requester, writes a standing rule for the sessions that work on issues as one file in `.s10x/rules/` of the repo's main working tree. Such a session deletes only the files it added.
+This repo uses s10x. Each issue moves through build and ship. The AI stops only at cards that need a person. Run an issue with `/s10x:next <issue number>`. Before you write docs, commit messages or code comments, or post text to an issue or PR, run the `s10x:writing` skill and follow it. Add instructions for one stage under a `## s10x: <stage>` heading, such as `## s10x: build`. `s10x init` leaves those sections alone. A standing rule for the sessions that work on issues is one file in `.s10x/rules/` of the repo's main working tree. Only the requester, or a session that manages several issues for the requester, adds one. Such a session deletes only the files it added.
 ";
 
 /// The repo config template, with every key set.
