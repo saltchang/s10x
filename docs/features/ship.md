@@ -10,7 +10,7 @@ After the requester approves the Gate card, ship takes the change to production.
   - there is no pull request from `s10x/<n>`;
   - the card the issue waits on is neither a Gate card nor a ship exception card.
 - `ship-approved`: after the approved commit, accepts only commits that merge the default branch cleanly. With any other commit, it posts an exception card whose only option is going back to build.
-- `ship-merge`: waits at most 30 minutes for CI, then merges with the subject `<PR title> (#<PR number>)`.
+- `ship-merge`: waits at most 30 minutes for CI, then merges with the subject `<PR title> (#<PR number>)`. When a check fails or the 30 minutes run out, it posts an exception card that links the failed run or says that the time ran out, and does not merge.
 - `ship-release`: runs the `release`, `deploy` and `smoke` that `[ship]` in `.s10x.toml` sets, and skips those not set. When a step fails, it rolls back when that is safe, and posts an exception card.
 - `ship-after-release`: after the smoke test, runs each test that the latest Gate card lists for after the release, and records each result in the shipping comment. When one fails, it posts an exception card.
 - `ship-finish`: comments the result, closes the issue as completed and adds the label `stage:shipped`. It deletes the remote branch, keeps the evidence release, then removes the worktree and the local branch.
