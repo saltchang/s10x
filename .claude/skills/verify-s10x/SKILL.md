@@ -44,11 +44,14 @@ Read-only; run it first and again after any failed drive:
 cli/target/debug/s10x 2>&1 | grep -q 's10x init'
 gh auth status --hostname github.com
 git -C <checkout> status --short --branch
-test_repo=$(gh repo set-default --view)
-gh repo view "$test_repo" --json isFork --jq .isFork
+this_repo=$(gh repo view "$(git -C <checkout> remote get-url origin)" --json nameWithOwner,parent \
+  --jq 'if .parent then "\(.parent.owner.login)/\(.parent.name)" else .nameWithOwner end')
+test_repo=$(git -C <checkout> config --get s10x.testRepo) &&
+  test_repo=$(gh repo view "$test_repo" --json nameWithOwner --jq .nameWithOwner) &&
+  [ -n "$this_repo" ] && [ "$test_repo" != "$this_repo" ] && echo "test repo: $test_repo"
 ```
 
-The built CLI prints its usage text, `gh` shows a logged-in account, and the checkout is on the branch under test. The last command prints `true`: `gh` uses a fork as its default repo, set up as `CONTRIBUTING.md` says. Every drive that changes GitHub runs against that fork, called `<test repo>` below. When no default repo is set, `test_repo` is empty or holds an error message, and the last command fails. When the last command prints anything else or fails, stop and tell the caller to set up a fork as `CONTRIBUTING.md` says.
+The built CLI prints its usage text, `gh` shows a logged-in account, and the checkout is on the branch under test. The last command prints `test repo: <owner>/<repo>`: the git config key `s10x.testRepo` names a repo that exists and is not this repo, set up as `CONTRIBUTING.md` says. This repo is the parent of `origin` when `origin` is a fork, and `origin` otherwise. Every drive that changes GitHub runs against that repo, called `<test repo>` below. When the key is not set, names a repo that does not exist, or names this repo, the last command prints nothing and fails. Then stop and tell the caller to set up a test repo as `CONTRIBUTING.md` says.
 
 ## Drive
 

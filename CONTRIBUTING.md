@@ -4,19 +4,19 @@
 
 s10x is a Claude Code plugin with a CLI. The repo root holds `.claude-plugin/plugin.json`. Each skill is `skills/<name>/SKILL.md`. Install the tools in the README's [Requirements](README.md#requirements) first. Everyone who takes part follows the [code of conduct](CODE_OF_CONDUCT.md). For questions, see [SUPPORT.md](SUPPORT.md).
 
-## Set up a fork
+## Set up a test repo
 
 A skill test opens issues and pull requests and can merge them. Run tests only against a repo that you use for testing, never against this repo.
 
-1. Fork this repo on GitHub. GitHub does not let the owner of this repo fork it into the same account, so a maintainer forks it into an organisation or a second account.
-2. Turn on Issues in the fork's settings. Forks start with Issues off.
-3. Clone the fork, then make it the default repo for `gh` in the clone:
+1. Make a test repo on GitHub. A fork of this repo or a new repo, public or private, both work. GitHub does not let the owner of this repo fork it into the same account, so the owner makes a new repo instead.
+2. Turn on Issues in the test repo's settings. Forks start with Issues off.
+3. In your clone of this repo, name the test repo in the local git config:
 
    ```sh
-   gh repo set-default <your-account>/s10x
+   git config s10x.testRepo <owner>/<repo>
    ```
 
-The verification skill, `.claude/skills/verify-s10x/SKILL.md`, checks that this default repo is a fork. It opens test issues there only.
+This leaves the default repo of `gh` in the clone unchanged, so `gh` commands there still reach this repo. The verification skill, `.claude/skills/verify-s10x/SKILL.md`, checks that `s10x.testRepo` names a repo other than this one. It opens test issues there only.
 
 ## Run the tests
 
@@ -38,7 +38,7 @@ Install Rust through rustup, which then installs the version in `rust-toolchain.
 
 ## Test a skill
 
-Run each skill you change in a fresh, non-interactive session, against the issues of your fork. Run the session as a background command and wait for it to exit:
+Run each skill you change in a fresh, non-interactive session, against the issues of your test repo. Run the session as a background command and wait for it to exit:
 
 ```sh
 CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 claude -p "/s10x:<skill> <args>" --plugin-dir <this checkout> --setting-sources project,local --permission-mode bypassPermissions --output-format json
