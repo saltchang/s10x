@@ -23,7 +23,7 @@ s10x 是一個指令列工具。它讓 AI（Claude Code 或 Codex）照固定流
    issue 本文只記你說過和決定過的事。AI 把自己做的決定寫進執行那個決定的 commit 訊息，交付報告的 Decisions 再列出來。
 3. **開發**：AI 在同一個 session 接著開發，依工作類型實作。修 bug 時，AI 先重現問題。新增或改變行為時，AI 先寫測試。只改結構時，AI 先確認測試固定了不能變的行為。變更改到使用者看得到的行為時，AI 更新 `docs/features/` 裡那個功能的檔案。接著，一個沒參與實作的 AI 在應用程式上逐條驗證完成條件與受影響的情境。這個 AI 留下驗證的證據。AI 把證據發布到這張 issue 的證據 release。最後，AI 把 PR 準備好。這段不需要你看。想看進度時，你可以隨時打開那個 session。
 4. **Gate：驗收**。AI 貼 Gate 卡。卡片寫出 AI 理解的目標、每條完成條件的結果、AI 自己做的決定。卡片連到交付報告。報告的每條變更都附上它改到的呈現在變更前後的截圖或實際輸出，以及證明。只改文件的變更不附截圖，因為 diff 已經顯示它。報告另有驗證摘要、AI 自己做的決定與受影響範圍。你看過每條變更。沒有問題時，你核准。
-5. **上線**：你核准後，AI 在同一個 session 依序 merge、發 release、部署，再執行一次唯讀的 smoke test（上線後檢查）。成功時，AI 關閉 issue。
+5. **上線**：你核准後，AI 在同一個 session 依序 merge、發 release、部署，再執行一次唯讀的 smoke test（上線後檢查），以及 Gate 卡列出的上線後測試。全部成功時，AI 關閉 issue。
 
 任何時候發生例外，AI 就貼一張「例外卡」。例外的例子是只有你能決定的問題、開發時才發現要做資料遷移，或上線失敗。例外卡列出 1 到 3 個處理方式讓你選。
 
@@ -61,7 +61,7 @@ s10x 是一個指令列工具。它讓 AI（Claude Code 或 Codex）照固定流
 | --- | --- | --- | --- | --- |
 | 待辦 | 發現問題時建立 issue，建立前先查有沒有重複。排程執行 `s10x triage` 時，判斷新的或內容有更新的 issue，啟動可以開始的 issue | 建立 issue，或執行 `s10x next 42` 表示「要做這張」 | issue、判斷留言 | — |
 | 開發 `stage:building` | 讀 issue 與現況 → issue 沒有完成條件時，`sharpen` 自己決定能決定的事，只有你能決定的問題才貼例外卡 → 建立 draft PR → 依工作類型實作 → `tidy` → 沒有驗證 skill 時貼例外卡，你同意後建立 → 行為改變時更新 `docs/features/` → lint → review（在應用程式上驗證）與修正：修正包含找出同類問題。修了 blocking 問題時再 review 一次，重複到沒有 blocking 問題。每次 review 後發布證據到證據 release → 交付報告 → PR 改成 ready | — | 程式碼、測試、feature file、證據、PR 說明 | **Gate：驗收** |
-| 上線 `stage:shipping` | 確認 PR 是 Gate 核准的版本 → 同步預設 branch → 等 CI → merge → release → 部署 → smoke test → 關閉 issue | — | release、檢查結果 | 完成。失敗時貼例外卡。有設定 rollback、而且沒有資料遷移時，先 rollback 再貼例外卡。同一個 workflow 對這張 issue 的變更之前的 commit 也失敗時，這次失敗是共同阻礙：它擋住的所有 issue 只給你一張例外卡，下一次成功的 release 會把它們一起完成 |
+| 上線 `stage:shipping` | 確認 PR 是 Gate 核准的版本 → 同步預設 branch → 等 CI → merge → release → 部署 → smoke test → 上線後測試 → 關閉 issue | — | release、檢查結果 | 完成。失敗時貼例外卡。有設定 rollback、而且沒有資料遷移時，先 rollback 再貼例外卡。同一個 workflow 對這張 issue 的變更之前的 commit 也失敗時，這次失敗是共同阻礙：它擋住的所有 issue 只給你一張例外卡，下一次成功的 release 會把它們一起完成 |
 
 - **一張 issue 對應一條 branch、一個 PR，過一次 Gate。** AI 自己決定 commit 的時機，commit 到同一條 branch。commit message 寫出這個 commit 完成的完成條件。中斷後，AI 依 branch 的 commit、狀態留言寫的下一步與完成條件，判斷從哪裡繼續。s10x 不另外建立 sub-issue。你只驗收整張 issue。
 - **套件更新**不經過 s10x。套件更新交給 Dependabot 或 Renovate。它們只自動合併 patch 和 minor 版本。
@@ -162,7 +162,7 @@ s10x 核心不綁 Remote Control。只要你看得到 launcher 啟動的 session
 - 違反 issue 寫的需求。
 - 破壞既有功能。
 - 完成條件或驗收情境在應用程式上驗證失敗。
-- 完成條件或驗收情境既沒有驗證，也沒有標成沒測到並寫明原因。
+- 完成條件或驗收情境既沒有驗證，也沒有標成上線後測試或沒測到並寫明原因。上線後測試指只能在 merge 或 release 之後執行的測試。
 - 有資料、安全或上線風險。
 
 **什麼時候貼例外卡**：
@@ -171,7 +171,7 @@ s10x 核心不綁 Remote Control。只要你看得到 launcher 啟動的 session
 - 只有你能決定的問題。AI 附上建議答案。回「核准」就接受全部建議答案。
 - 需要你動手操作。
 - 開發階段收到不清楚的意見。
-- smoke test 失敗。
+- smoke test 或上線後測試失敗。
 - 上線同步預設 branch 時，有衝突必須在兩邊之間選擇。
 - ship 解完衝突後，review 發現 blocking 問題。
 - 預設 branch 上有上次上線失敗、還沒修好的變更，這次上線會一併發布它們。release 會把預設 branch 上所有還沒發布的變更一起發出去，沒辦法只挑這次的。所以 AI 先問你要不要一起上線。其他還沒發布的變更已經 merge 進預設 branch。你也已經接受過這些變更。所以 AI 直接讓它們一起上線。AI 也把它們列在關閉 issue 的留言。
@@ -214,7 +214,7 @@ s10x 核心不綁 Remote Control。只要你看得到 launcher 啟動的 session
 
 | 卡片 | 檢查項目 | 時間 |
 | --- | --- | --- |
-| Gate 卡（驗收） | ① 交付報告的每條變更與它的前後截圖或實際輸出（只改文件的變更不附）：行為與產出是否符合預期 ② AI 理解的目標對不對 ③ 交付報告 Decisions 裡的決定要不要推翻。review 在應用程式上驗證每條完成條件與受影響的情境。review 留下驗證的證據。證據在證據 release | 約 10 分鐘 |
+| Gate 卡（驗收） | ① 交付報告的每條變更與它的前後截圖或實際輸出（只改文件的變更不附）：行為與產出是否符合預期 ② AI 理解的目標對不對 ③ 交付報告 Decisions 裡的決定要不要推翻 ④ 卡片列出的沒測到項目與各自的原因：核准就是接受它們沒測到。只能在 merge 或 release 之後執行的測試，AI 不問你。卡片列出這些測試，ship 在上線後執行它們。review 在應用程式上驗證每條完成條件與受影響的情境。review 留下驗證的證據。證據在證據 release | 約 10 分鐘 |
 | 例外卡 | ① 風險是什麼 ② 1 到 3 個有編號的選項和推薦，以及上線有風險時的還原方式 ③ 選一個。卡片只有一個選項時，回「核准」就照做 | 約 5 分鐘 |
 
 - **找出同類問題**：AI 改到一個地方時，要找出所有類似的地方。在這張 issue 範圍內的地方，AI 一起改。範圍外的地方，AI 不改。問題在真實使用的正常路徑上會發生、而且現有流程沒有處理它時，AI 把它寫在交付報告的 Followups，由你決定要不要開 issue。AI 不自己開 issue。不符合這兩個條件時，AI 把問題與理由寫在交付報告的 Decisions。

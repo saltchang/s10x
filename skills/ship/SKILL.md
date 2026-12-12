@@ -58,7 +58,7 @@ Only when `.s10x.toml` on `origin/<default>` sets `release` or `deploy` under `[
 ## 5. Wait for CI and merge
 
 1. When the repo has no CI, as the no-CI line of the Gate card in the `s10x:build` skill defines it, go to step 3.
-2. Wait until the PR head has a check from every workflow that runs on this PR, as that line defines it. Then wait for the checks with `gh pr checks <pr> --watch`. Wait at most 30 minutes in all. When a check fails or the time runs out, post an exception card that links the failed run. Its options are waiting for the checks again, or going back to development.
+2. Wait for the checks with `s10x _wait-checks <pr> --workflow <name>`, with one `--workflow` for each workflow that runs on this PR, as that line defines it. Name each workflow by its `name:`, or by its path from the repo root, such as `.github/workflows/ci.yml`, when it has no `name:`. When the command exits with a non-zero code, post an exception card with what it printed and the link of each failed check. Its options are waiting for the checks again, or going back to development.
 3. Run the check of section 2 again on the current PR head, without changing labels. Then merge with `gh pr merge <pr> --match-head-commit <PR head>`. When the repo does not allow squash, use a merge commit. Otherwise squash. Use the PR title, a space and `(#<PR number>)` as the subject, and `Refs #<n>` as the body.
 
 ## 6. Release, deploy and smoke test
@@ -68,6 +68,7 @@ Read `[ship]` in `.s10x.toml` on `origin/<default>`. `release`, `deploy` and `ro
 1. When `release` or `deploy` is set, note the head commit of the last successful run of the `release` workflow. When `release` is not set, use the `deploy` workflow instead. The commits on `origin/<default>` after that commit, other than this PR's, are the other changes this release ships.
 2. Run `release`, then `deploy`. Trigger the workflow on `<default>`, and find the run of that workflow created after you triggered it. Wait for it for at most 30 minutes.
 3. Run `smoke` in the worktree.
+4. Run `git fetch origin`. Then run in the worktree each test that the latest Gate card lists for after the release. Run only commands that read and change nothing.
 
 When any of these happens, handle it by the steps below:
 
@@ -75,6 +76,7 @@ When any of these happens, handle it by the steps below:
 - A run fails.
 - A run's 30 minutes run out.
 - The smoke test fails.
+- A test after the release fails.
 
 1. When all of these hold, trigger `rollback` the same way and wait for it:
    - `deploy` or the smoke test failed.
@@ -87,7 +89,7 @@ When any of these happens, handle it by the steps below:
    - Look for another open issue with that label and `needs:human` whose latest card is an exception card from this skill for a shared blocker. When there is one, that card is the shared blocker card. Update the status comment with a link to that card, with `needs_you=true`, and stop without posting a card.
 3. Post an exception card with the options of retrying the failed step, or handling it by hand. After a rollback, retrying starts from `deploy`. Handling it by hand leaves the issue open with `stage:shipping` for the requester to close when done. For a shared blocker, the risk links both failed runs. It lists the open issues with the label `s10x-blocked:shared`. It also links to the issue list filtered by that label, which shows the issues that join later.
 
-When every step of this section succeeded, the release also shipped the changes of the other open issues with the label `s10x-blocked:shared`. Finish each of them by section 7, as if you ran this skill for it.
+When every step of this section succeeded, the release also shipped the changes of the other open issues with the label `s10x-blocked:shared`. For each of them, run step 4 with its latest Gate card, then finish it by section 7, as if you ran this skill for it.
 
 ## 7. Finish
 
@@ -97,6 +99,7 @@ When every step of this section succeeded, the release also shipped the changes 
 2. Comment on the issue with the `s10x:post` skill, listing:
    - the merged PR
    - the results of the release, the deploy and the smoke test
+   - the result of each test after the release
    - the skipped steps
    - the other changes shipped
    - each `s10x/<n>-*` branch left, with the commit that has no `Refs #<n>`

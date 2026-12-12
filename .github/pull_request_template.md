@@ -11,5 +11,5 @@
 ## Tests
 
 - [ ] `scripts/check.sh` passes.
-- [ ] Each skill I changed ran in a test session against my fork, as CONTRIBUTING.md says. The test issues and their results are below.
+- [ ] Each skill I changed ran in a test session against my test repo, as CONTRIBUTING.md says. The test issues and their results are below.
 - [ ] When this changes a doc that has a `.zh-TW.md` version, both versions are updated.
