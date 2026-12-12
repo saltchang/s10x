@@ -23,7 +23,7 @@ Take #42 "Use magic links on the login page" as an example:
    The issue body records only what you said and decided. The AI writes each decision of its own in the message of the commit that carries it out. The delivery report lists them again under Decisions.
 3. **Development**: the AI goes on in the same session and implements by the kind of work. For a bug, the AI reproduces it first. For new or changed behaviour, the AI writes the tests first. For a change of structure only, the AI first checks that tests pin the behaviour that must stay the same. When the change touches behaviour a user sees, the AI updates that feature's file in `docs/features/`. Then an AI that took no part in the implementation verifies each completion condition and each affected scenario on the app. That AI keeps the evidence of the verification. The AI publishes the evidence to the issue's evidence release. Finally, the AI gets the PR ready. You do not need to watch this part. To see the progress, you can open that session at any time.
 4. **Gate: acceptance**. The AI posts the Gate card. The card states the goal as the AI understands it, the result of each completion condition and the decisions the AI made on its own. The card links to the delivery report. For each change, the report attaches screenshots or real output of what it changes, before and after, and the proof. A change to docs only gets no screenshot, because the diff already shows it. The report also has a verification summary, the AI's own decisions and the affected scope. You look at each change. When nothing is wrong, you approve.
-5. **Release**: after you approve, the AI goes on in the same session. It merges, releases and deploys, then runs a read-only smoke test, a check after release. When that succeeds, the AI closes the issue.
+5. **Release**: after you approve, the AI goes on in the same session. It merges, releases and deploys, then runs a read-only smoke test, a check after release, and the tests the Gate card lists for after the release. When they succeed, the AI closes the issue.
 
 Whenever an exception happens, the AI posts an exception card. Examples of an exception are a question only you can answer, a data migration found during development, and a failed release. An exception card lists 1 to 3 options for you to pick from.
 
@@ -162,7 +162,7 @@ Before it stops, the AI always leaves a state you can see. It may stop in only 4
 - It breaks a requirement written in the issue.
 - It breaks an existing feature.
 - A completion condition or an acceptance scenario fails verification on the app.
-- A completion condition or an acceptance scenario was neither verified nor marked as after the release or not tested with a reason. After the release means that a test can run only after the merge or the release. The AI does not ask you about such a test. Ship runs it after the release.
+- A completion condition or an acceptance scenario was neither verified nor marked as after the release or not tested with a reason. After the release means that a test can run only after the merge or the release.
 - It brings a data, security or release risk.
 
 **When to post an exception card**:
@@ -171,7 +171,7 @@ Before it stops, the AI always leaves a state you can see. It may stop in only 4
 - A question only you can answer. The AI attaches a recommended answer. `approve` accepts all recommended answers.
 - Work that needs you to do something by hand.
 - Unclear feedback in development.
-- A failed smoke test.
+- A failed smoke test or test after the release.
 - A conflict, while the release syncs with the default branch, that needs a choice between the two sides.
 - A blocking problem that review finds after ship resolved conflicts.
 - Changes on the default branch from an earlier failed release, not yet fixed, that this release would publish too. A release publishes every unpublished change on the default branch together; it cannot pick only this issue's change. So the AI first asks you whether to release them together. Other unpublished changes are already merged into the default branch, and you already accepted them. So the AI releases them together without asking, and lists them in the comment that closes the issue.
@@ -214,7 +214,7 @@ Reply: run s10x next 42 and type approve or your feedback
 
 | Card | What to check | Time |
 | --- | --- | --- |
-| Gate card (acceptance) | ① Each change in the delivery report with its before and after screenshots or real output (none for a change to docs only): do the behaviour and the output match what you expect? ② Is the goal as the AI understands it right? ③ Should any decision under Decisions in the delivery report be overturned? ④ The items not tested, each with its reason, listed on the card: approving accepts them as not tested. Review verifies each completion condition and each affected scenario on the app and keeps the evidence. The evidence is in the evidence release | about 10 minutes |
+| Gate card (acceptance) | ① Each change in the delivery report with its before and after screenshots or real output (none for a change to docs only): do the behaviour and the output match what you expect? ② Is the goal as the AI understands it right? ③ Should any decision under Decisions in the delivery report be overturned? ④ The items not tested, each with its reason, listed on the card: approving accepts them as not tested. The AI does not ask you about a test that can run only after the merge or the release. The card lists it, and ship runs it after the release. Review verifies each completion condition and each affected scenario on the app and keeps the evidence. The evidence is in the evidence release | about 10 minutes |
 | Exception card | ① What is the risk? ② 1 to 3 numbered options with a recommendation, and how to undo the release when the release is at risk ③ Pick one. When the card has only one option, `approve` carries it out | about 5 minutes |
 
 - **Find problems of the same kind**: when the AI changes one place, it finds every similar place. It changes those within the issue's scope, and leaves those outside it. When the problem happens on the normal path of real use, and the current flow does not handle it, the AI writes it under Followups in the delivery report, and you decide whether to open an issue. The AI never opens an issue itself. When the problem meets neither of these two conditions, the AI writes it with its reason under Decisions in the delivery report.

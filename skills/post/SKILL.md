@@ -70,7 +70,7 @@ A card is a Gate card or an exception card. An issue comment is a card only when
   The keywords offer approving or giving feedback on a Gate card, and picking option N or approving the recommendation on an exception card.
 - The card does not grow with the number of scenarios. Details are behind a link.
 - High risk means auth, payments, data migration or public API changes.
-- A reposted card lists only what changed since the previous card, with a blank line after the list. It links to the previous card. The next step, the recommendation, the commit it is based on and the reply line still appear in full.
+- A reposted card lists only what changed since the previous card, with a blank line after the list. It links to the previous card. The next step, the items not tested, the tests after the release, the recommendation, the commit it is based on and the reply line still appear in full.
 - Whenever you print a card in the session, follow it with one line per link on the card. Write each line as `<link text>: <bare URL>`, the URL exactly as on the card.
 
 Write the card, ending with the reply line, to a file in a `mktemp -d` directory. Post it with the command below. The command scans the card and adds the s10x marker and `needs:human`. It prints the comment URL. When it fails, stop and tell the requester what it printed.

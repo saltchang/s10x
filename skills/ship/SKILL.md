@@ -67,7 +67,7 @@ Read `[ship]` in `.s10x.toml` on `origin/<default>`. `release`, `deploy` and `ro
 1. When `release` or `deploy` is set, note the head commit of the last successful run of the `release` workflow. When `release` is not set, use the `deploy` workflow instead. The commits on `origin/<default>` after that commit, other than this PR's, are the other changes this release ships.
 2. Run `release`, then `deploy`. Trigger the workflow on `<default>`, and find the run of that workflow created after you triggered it. Wait for it for at most 30 minutes.
 3. Run `smoke` in the worktree.
-4. Run in the worktree each test that `Verification` in the PR description lists for after the release.
+4. Run `git fetch origin`. Then run in the worktree each test that the latest Gate card lists for after the release. Run only commands that read and change nothing.
 
 When any of these happens, handle it by the steps below:
 

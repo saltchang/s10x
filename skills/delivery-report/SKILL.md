@@ -69,7 +69,6 @@ Refs #<n>
   - when the PR branch's `.s10x.toml` sets no `lint` under `[build]`, that lint was skipped;
   - how many completion conditions and scenarios passed the verification on the app, with a link to the evidence release, whose text is the verification report;
   - each one not tested, with the reason;
-  - each test that ship runs after the release, from the items the verification report marks as after the release;
   - each test resource, as the `s10x:post` skill defines it, with its state: closed, deleted, or still there with the reason;
   - when the code changed after the evidence was captured, the commit the evidence was captured at;
   - the test changes. Run `s10x _test-changes origin/<default>` in the worktree. When all three numbers are 0, write that there are no test changes. Otherwise, write the command's numbers in words, without changing them.

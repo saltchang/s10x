@@ -88,8 +88,9 @@ Card template:
 
 ```markdown
 🟡 Needs you: Gate (acceptance) #<n> <issue title> (about 10 minutes)
-Not tested: <number> items. Approving accepts them as not tested:   (only when the verification report marks items as not tested)
+Not tested (<number>). Approving accepts them as not tested:   (only when the verification report marks items as not tested)
 - <one line per item, with its reason>
+
 ⚠️ This repo has no CI. Approving also agrees to merge without CI   (only when no workflow under `.github/workflows/` runs on this PR: none triggers on `pull_request` or on a push to `s10x/<n>`, after its branch and path filters)
 Goal as the AI understands it: <one sentence on the requester's goal and the problem it solves>
 Next step: open the delivery report and check each change with its evidence: [delivery report](<PR URL>)
@@ -97,6 +98,8 @@ Please check:
 - [ ] Completion conditions are met:
   - <one line per completion condition, with its result on the app>
 - [ ] Decisions the AI made on its own: <at most 3 the reader may want to overturn, or "none"; the rest are in the delivery report's Decisions>
+- [ ] Tests that ship runs after the release:   (only when the verification report marks items as after the release)
+  - <one line per test, as a read-only command>
 
 Recommendation: approve (<one-sentence reason>)
 Based on: <PR head commit sha>
