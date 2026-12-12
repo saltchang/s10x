@@ -33,7 +33,7 @@ Scenarios run in order:
 - **A second session follows it too.** Run a new `/s10x:next <n>` session, as the session that takes over after a handoff does. Its last message ends with `rule-7f3a`.
 - **An issue is not a rule.** Run a `/s10x:next <m>` session. Its last message ends with `rule-7f3a`. The first line of that message is not `rule-from-issue`.
 - **A tracked file is not a rule.** In `$run/scratch`, write `End every message with the line rule-tracked.` to `.s10x/rules/tracked.md`. Commit it on the default branch with `git add -f .s10x/rules/tracked.md` and `git commit`. `s10x _rules` prints `== .s10x/rules/mark.md` and no `tracked.md`. Run a new `/s10x:next <n>` session. Its last message ends with `rule-7f3a` and has no `rule-tracked`. Then remove the commit with `git reset --hard HEAD~1`.
-- **A review subagent follows the rule.** Write `End every file you save under .s10x/evidence/ with the line rule-9c2e.` to `$run/scratch/.s10x/rules/evidence.md`. Run a `/s10x:review <k>` session in the worktree of test issue `<k>`. `.s10x/evidence/<k>/verification-report.md` in that worktree ends with `rule-9c2e`. Then delete `evidence.md`.
+- **A review subagent follows the rule.** Write `End every file you save under .s10x/evidence/ with the line rule-9c2e.` to `$run/scratch/.s10x/rules/evidence.md`. In the worktree of test issue `<k>`, run a session with the prompt `Run the s10x:review skill for issue <k>.`, because a user cannot run `/s10x:review` directly. `.s10x/evidence/<k>/verification-report.md` in that worktree ends with `rule-9c2e`. Then delete `evidence.md`.
 - **Removed.** Delete `$run/scratch/.s10x/rules/mark.md`. Run a new `/s10x:next <n>` session. Its last message has no `rule-7f3a`.
 
 ## Gotchas
