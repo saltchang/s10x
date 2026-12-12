@@ -1,0 +1,42 @@
+# AGENTS.md
+
+s10x is a lightweight AI development workflow. An issue moves through build and ship, with no spec written first. The AI stops only at cards that need the requester. The full plan is `docs/ai-dev-workflow.md`. Before changing workflow behaviour or adding a skill, read it.
+
+## Where the project is
+
+Rollout step 3 of 3 (`docs/ai-dev-workflow.md`, heading "10. v1 scope and rollout order"): Claude Code and GitHub only. Run an issue with `/s10x:next <n>`. It runs the stage the issue is in. The `s10x` CLI is required. `s10x next <n>` prepares the issue's worktree, starts a session running `/s10x:next <n>`, fast-forwards the default branch and cleans up after the issue is closed. The skills call its internal commands to change stage labels, post cards and record replies. The skills do everything else themselves. Work that has no skill yet still follows the same flow by hand: an issue, then a PR.
+
+## Layout
+
+- `cli/`: the `s10x` CLI, in Rust.
+- The repo root is a Claude Code plugin (`.claude-plugin/plugin.json`). Each skill is `skills/<name>/SKILL.md`. The plugin's hooks are in `hooks/hooks.json`.
+- The s10x issue format lives only in `skills/create-issue/SKILL.md`. The repo has no GitHub issue template.
+- `docs/features/`: one file per feature a user sees, with its acceptance scenarios. Update it only when that behaviour changes.
+
+## Testing a skill
+
+Run the tests and test each skill you change as `CONTRIBUTING.md` says.
+
+## Writing skills
+
+1. Simple: the fewest rules that make the normal path work. Before adding a rule to fix a problem, try deleting or changing an existing one.
+2. DRY: each rule lives in one place. Other skills run the skill that holds it instead of copying it. The called skill defines its own inputs. The caller only says when to call it, as in "Run the `s10x:review` skill."
+3. General: write for any repo and any issue. Never fit a rule to one case from a test run.
+4. English: skill files are in English.
+5. Plain sentences: follow the Controlled Language principles in `skills/writing/SKILL.md`.
+
+## Rules
+
+- This repo is public: keep personal names, accounts, hostnames and company details out of every file, issue and PR. Exception: the README, `install.sh`, `.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json` may name this repo's GitHub path. The marketplace's `owner.name` may name the repo owner. `LICENSE` may name the repo owner as the copyright holder. `THIRD_PARTY_NOTICES.md` may name the authors and copyright holders of the content it lists.
+- The core stays environment-agnostic. Anything specific to a machine, tool install or organisation belongs in repo config or the device profile, not in skills. `docs/ai-dev-workflow.md` describes both, under the heading "Appendix A: Configuration".
+- Minimal v1: make the normal path work well. For unusual cases, the AI stops and asks the requester.
+- Scan anything posted to GitHub with `gitleaks` first.
+- Commit and PR titles use Conventional Commits. Reference issues as `Refs #N`. The workflow closes issues, so leave out `Closes` and `Fixes`.
+- After a PR merges into the default branch, run `s10x update`.
+- Language: docs, PR descriptions and issues are in English.
+- Each doc that people read, other than `docs/features/`, also has a Traditional Chinese version named `<name>.zh-TW.md` next to it. The English version is the main one. The two versions link to each other. Change both in the same PR.
+- Docs never cite this repo's issue or PR numbers. Describe the change itself instead.
+
+## s10x
+
+This repo uses s10x. Each issue moves through build and ship. The AI stops only at cards that need a person. Run an issue with `/s10x:next <issue number>`. Before you write docs, commit messages or code comments, or post text to an issue or PR, run the `s10x:writing` skill and follow it. Add instructions for one stage under a `## s10x: <stage>` heading, such as `## s10x: build`. `s10x init` leaves those sections alone.

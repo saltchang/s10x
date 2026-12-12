@@ -1,0 +1,15 @@
+version: 2
+# Conventional Commit prefixes, so that the PR title check passes.
+updates:
+  - package-ecosystem: cargo
+    directories: ["/cli", "/checks"]
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "build"
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "ci"

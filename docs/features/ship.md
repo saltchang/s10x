@@ -1,0 +1,55 @@
+# Ship
+
+After the requester approves the Gate card, ship takes the change to production. It checks that the pull request is still at the approved commit, waits for CI to finish, and merges. Then it runs the release, deploy and smoke test that the repo sets, closes the issue and cleans up. When something unexpected happens, it posts an exception card and stops.
+
+## Sub-features
+
+- `ship-approve`: starts when the requester replies `approve` to the Gate card.
+- `ship-guard`: stops without changing anything when any of these holds:
+  - the issue is closed;
+  - there is no pull request from `s10x/<n>`;
+  - the card the issue waits on is neither a Gate card nor a ship exception card.
+- `ship-approved`: after the approved commit, accepts only commits that merge the default branch cleanly. With any other commit, it posts an exception card whose only option is going back to build.
+- `ship-merge`: waits at most 30 minutes for CI, then merges with the subject `<PR title> (#<PR number>)`.
+- `ship-release`: runs the `release`, `deploy` and `smoke` that `[ship]` in `.s10x.toml` sets, and skips those not set. When a step fails, it rolls back when that is safe, and posts an exception card.
+- `ship-finish`: comments the result, closes the issue as completed and adds the label `stage:shipped`. It deletes the remote branch, keeps the evidence release, then removes the worktree and the local branch.
+- `ship-test-resources`: before it finishes, removes the test resources that build left. It deletes the `s10x/<n>-*` branches whose commits all have `Refs #<n>`. It keeps the others and lists them in the shipping comment.
+- `ship-back`: when the requester picks going back to build, marks the issue `stage:building` and hands it back to build.
+
+## How to get to it (user POV)
+
+- Reply `approve` in the session that printed the Gate card.
+- Run `/s10x:next <n> approve` or `s10x next <n> approve`.
+- Run `/s10x:next <n>` or `s10x next <n>` for an issue with `stage:shipping`.
+- Run `/s10x:ship <n> [reply]` in Claude Code.
+
+## Driving it with verify-s10x
+
+Preconditions:
+
+- Run in `$run/scratch`.
+- Build has taken test issue `<n>` of the throwaway repo to the Gate card. Every check on its pull request passes.
+- `.s10x.toml` in the throwaway repo sets no `release` or `deploy`, unless a scenario needs them.
+
+Scenarios:
+
+- **No Gate yet.** Run `/s10x:ship <second number>` for a second test issue. It has `stage:building` and no card. The session says what is missing, then stops. The labels stay the same, and no pull request is merged.
+- **Approve.** Run `/s10x:next <n> approve`. The issue has one more comment whose first line is `approve`. `gh pr view s10x/<n> --json state` shows `MERGED`. Run `git -C "$run/scratch" fetch origin`, then `git -C "$run/scratch" log -1 --format=%s origin/<default>`. It ends with `(#<PR number>)`.
+- **Finish.** After the session ends, `gh issue view <n> --json state,stateReason,labels` shows `CLOSED`, `COMPLETED` and `stage:shipped`. The issue's last comment names the merged pull request and the skipped steps. `git ls-remote origin s10x/<n>` prints nothing. `gh release list --json name,isDraft` still lists the draft `s10x evidence #<n>`. `$run/scratch/.worktrees/s10x/<n>` is gone.
+- **Test resources.** Take a fourth test issue to the Gate card. Push four branches and open a pull request for each:
+  - `s10x/<fourth number>-a`, whose commit messages have `Refs #<fourth number>`;
+  - `s10x/<fourth number>-b`, with one commit whose message does not have `Refs #<fourth number>`;
+  - `s10x/<fourth number>-c`, whose commit messages have only `Refs #<fourth number>0`;
+  - `s10x/<fourth number>0`, whose commit messages have `Refs #<fourth number>`.
+
+  Also create a label `s10x-test-<fourth number>`, and list it as still existing under `## Verification` in the pull request description. Run `/s10x:next <fourth number> approve`. After the session ends, `git ls-remote origin 'refs/heads/s10x/<fourth number>*'` prints only the three branches `-b`, `-c` and `0`. The pull request of `-a` is closed, and the other three stay open. The shipping comment lists `-b` and `-c`. `gh label list` has no `s10x-test-<fourth number>`.
+- **Change after approval.** Take a third test issue to the Gate card. Push a commit that is not a merge to its branch, then reply `approve`. The issue gains a card that starts with `🔴 Needs you: exception (ship)` and names that commit. Its only option is going back to build. The pull request stays open.
+- **Back to build.** Run `/s10x:next <third number> 'pick 1'`. The issue has `stage:building` and stays open. The session prints a handoff note that starts with `🔁 Handoff: #<third number>`.
+
+## Gotchas
+
+- Ship merges a real pull request into the default branch. Run it only in the throwaway repo.
+- When `[ship]` sets workflows, ship triggers them for real. Do not set them unless the scenario is about them.
+- When the repo has no CI, the Gate card has a line saying so. After approval, ship merges without waiting for CI.
+- Ship waits at most 30 minutes for CI. When a check fails or takes too long, ship posts an exception card and does not merge. When the throwaway repo's CI is broken, the scenario fails, with that reason.
+- Ship removes the worktree and the branch itself, so the cleanup of `verify-s10x` finds none of them for a shipped issue.

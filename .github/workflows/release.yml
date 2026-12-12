@@ -1,0 +1,45 @@
+name: release
+
+# After a release PR merges, release-please tags vX.Y.Z and publishes a pre-release; the beta channel then points at it.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+# Releases and promotions run one at a time, and none cancels another.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - id: release
+        uses: googleapis/release-please-action@5c625bfb5d1ff62eadeeb3772007f7f66fdcf071 # v4.4.1
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+      - if: ${{ steps.release.outputs.release_created }}
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # release-please marks a release as a pre-release only below 1.0.0; only promote makes a release a full one.
+      - name: Keep the release a pre-release
+        if: ${{ steps.release.outputs.release_created }}
+        run: gh release edit "$TAG" --prerelease --latest=false
+        env:
+          TAG: ${{ steps.release.outputs.tag_name }}
+          GH_TOKEN: ${{ github.token }}
+      # A channel is a branch: the beta branch is the newest release.
+      - name: Point the beta channel at the release
+        if: ${{ steps.release.outputs.release_created }}
+        # git gets the token through gh, which reads GH_TOKEN, and GH_TOKEN is set only in this step; the checkout keeps no credentials.
+        run: gh auth setup-git && git push --force origin "$(git rev-parse "$TAG^{commit}"):refs/heads/beta"
+        env:
+          TAG: ${{ steps.release.outputs.tag_name }}
+          GH_TOKEN: ${{ github.token }}

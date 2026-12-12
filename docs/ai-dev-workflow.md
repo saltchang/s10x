@@ -1,0 +1,604 @@
+# s10x: a lightweight AI development workflow
+
+[繁體中文](ai-dev-workflow.zh-TW.md)
+
+> 2026-10-30. The research behind this design is in [ai-development-workflow-research.md](ai-development-workflow-research.md). This document states only what s10x guarantees and why. The implementation decides how. This document describes v1 as it is when done. v1 is built in steps; see section 10. v1 supports only GitHub and Claude Code. The parts that mention GitLab and Codex are designs for after v1.
+
+s10x is a command-line tool. It makes an AI (Claude Code or Codex) follow a fixed flow that takes an issue from implementation to release. The AI writes no spec before it starts. The AI goes on by itself and stops only when it needs your judgement. When it stops, the AI posts a card on the issue and waits for your reply. Every issue gets one Gate card: acceptance when the work is done. When the AI cannot decide on its own, it posts an exception card as well.
+
+Goal: at any moment, you know within 3 seconds whether anything needs you.
+
+**Design principle: v1 makes only the normal path work well. In an unusual situation, the AI stops and posts a card to ask you. s10x does not write a rule for each situation.**
+
+## The full flow of one issue
+
+Take #42 "Use magic links on the login page" as an example:
+
+1. **You decide to do it**: run `s10x next 42`. When the scheduled `s10x triage` run's judging agent finds that #42 can start, s10x runs `s10x next 42` by itself (section 7, "Automatic start").
+2. **Understand the request**: s10x starts a new session. The AI reads the issue and the code and docs it touches. The issue body is the request: the goal, the completion conditions you confirmed, and, when you gave them, the evidence, known facts and constraints. When the body has no completion conditions, the AI adds them. The AI handles each open question by its kind:
+   - A question that the code, the docs and the conventions answer: the AI answers it.
+   - A choice that an experiment can settle: the AI builds a prototype and decides by its result.
+   - A question that only you can answer: the AI posts an exception card with a recommended answer. When there is no such question, the AI does not stop.
+
+   The issue body records only what you said and decided. The AI writes each decision of its own in the message of the commit that carries it out. The delivery report lists them again under Decisions.
+3. **Development**: the AI goes on in the same session and implements by the kind of work. For a bug, the AI reproduces it first. For new or changed behaviour, the AI writes the tests first. For a change of structure only, the AI first checks that tests pin the behaviour that must stay the same. When the change touches behaviour a user sees, the AI updates that feature's file in `docs/features/`. Then an AI that took no part in the implementation verifies each completion condition and each affected scenario on the app. That AI keeps the evidence of the verification. The AI publishes the evidence to the issue's evidence release. Finally, the AI gets the PR ready. You do not need to watch this part. To see the progress, you can open that session at any time.
+4. **Gate: acceptance**. The AI posts the Gate card. The card states the goal as the AI understands it, the result of each completion condition and the decisions the AI made on its own. The card links to the delivery report. For each change, the report attaches screenshots or real output of what it changes, before and after, and the proof. A change to docs only gets no screenshot, because the diff already shows it. The report also has a verification summary, the AI's own decisions and the affected scope. You look at each change. When nothing is wrong, you approve.
+5. **Release**: after you approve, the AI goes on in the same session. It merges, releases and deploys, then runs a read-only smoke test, a check after release. When that succeeds, the AI closes the issue.
+
+Whenever an exception happens, the AI posts an exception card. Examples of an exception are a question only you can answer, a data migration found during development, and a failed release. An exception card lists 1 to 3 options for you to pick from.
+
+Day to day, you need only two commands:
+
+- `s10x inbox`: see whether anything waits for you in any repo.
+- `s10x next 42`: start #42, or reply to #42's card.
+
+You can type these two commands in a terminal yourself. You can also ask the AI in a session to run them, for example when you are out with only a phone (section 2, "Working from a phone").
+
+## Terms
+
+| Term | Meaning |
+| --- | --- |
+| tracker | Where the issues live: GitHub or GitLab. The record on the issue is the only source of state for the work |
+| card | A comment the AI posts on the issue. The AI goes on only after you reply. There are two kinds: the Gate card (acceptance) and the exception card (you pick how to proceed when the AI cannot decide or an exception happens). In the normal case, each issue gets one Gate card. When you reply with feedback, the AI makes the changes and posts the Gate card again |
+| approver | An account that may reply to cards. Approvers are listed in `approvers` in `.s10x.toml` on the default branch. When the list is empty, the approver is the repo owner |
+| s10x marker | The HTML comment `<!-- s10x-card stage=<stage skill> -->` that the s10x CLI adds as the last line of a card. GitHub does not show it. The older `<!-- s10x-card -->` also counts as an s10x marker. A reply record that the CLI writes ends with `<!-- s10x-reply -->` |
+| session | One AI conversation. Each stage starts a new interactive session. You can open a session at any time to watch it |
+| launcher | One command line in the profile. s10x uses it to start a new session, for example by creating a zmx session |
+| feature file | A file under `docs/features/`, one for each feature a user sees. A feature is behaviour of the product that the repo builds; a user reaches it only by running or opening the product. A file that only contributors read, such as a design document, is not a feature. When the product has no feature yet, the AI writes no feature file. A feature file records how the feature behaves now and its acceptance scenarios, so that a later change can verify them again. The AI updates it only when that behaviour changes. `docs/features/README.md` is the index and also holds the preconditions that all scenarios share. The format is in `skills/feature-files/SKILL.md` |
+| evidence release | A GitHub draft release, one per issue, named `s10x evidence #<number>`. Its notes are the verification report, and its assets are the files of `.s10x/evidence/<number>/`. Only people with write access to the repo see it. s10x keeps it after the issue closes. The screenshots in the delivery report are uploaded separately as PR attachments; Appendix D says who sees them. GitHub cannot delete attachments |
+| blocking problem | A problem that must be fixed before the work goes on. Section 4 defines it |
+| skill | Fixed instructions, written in advance, that the AI follows. Each s10x stage has one skill |
+| profile | Your personal s10x settings on this machine, such as which AI tool to use and where push notifications go |
+| verification skill | The project skill `.claude/skills/verify-<app>/` in the target repo. It says how to launch the app, run a health check, drive it, keep evidence and clean up. `create-verification-skill` generates it |
+| handoff | The AI commits and pushes the work, starts a new session, prints the handoff note and stops. Once the new session takes over, the old session ends |
+| triage comment | The comment that `s10x triage` posts on an issue that has not started. Each issue has one triage comment, and `s10x triage` updates it in place. It states whether the issue can start, with three judgements and the evidence for each. The first line is a hidden marker that records the content digest and the conclusion at the time of the judgement |
+| Controlled Language | A writing standard that limits sentence patterns and words so that a text has only one reading |
+| handoff note | A message the AI prints in the session at a handoff. It states what this session finished and where the work goes on. It names the new session the AI started and the command that attaches to it. When the handoff cannot happen, it states the reason, and its last line becomes the `/s10x:next` command to paste after `/clear`. The handoff note is not posted to the issue |
+
+## Flow overview
+
+| Stage | What the AI does | What you do | Main output | At the end |
+| --- | --- | --- | --- | --- |
+| Backlog | Opens an issue when it finds a problem, after checking for duplicates. When `s10x triage` runs on a schedule, judges new or updated issues and starts those that can start | Open an issue, or run `s10x next 42` to say "do this one" | issue, triage comment | — |
+| Development `stage:building` | Reads the issue and the current code → when the issue has no completion conditions, `sharpen` decides what it can, and posts an exception card only for questions only you can answer → opens a draft PR → implements by the kind of work → `tidy` → with no verification skill, posts an exception card and creates one after you agree → updates `docs/features/` when behaviour changes → lint → review (verification on the app) and fixes, including finding problems of the same kind. After a blocking problem is fixed, reviews again, until no blocking problem is left. After each review, publishes the evidence to the evidence release → delivery report → marks the PR ready | — | code, tests, feature files, evidence, PR description | **Gate: acceptance** |
+| Release `stage:shipping` | Checks that the PR is the version the Gate approved → syncs with the default branch → waits for CI → merges → releases → deploys → smoke test → closes the issue | — | release, check results | Done. On a failure, posts an exception card. When a rollback is set up and there is no data migration, rolls back first, then posts the exception card |
+
+- **One issue has one branch and one PR, and passes the Gate once.** The AI decides when to commit, always to the same branch. A commit message names the completion conditions that the commit completes. After an interruption, the AI uses the branch's commits, the next step in the status comment and the completion conditions to decide where to go on. s10x creates no sub-issues. You accept the issue as a whole.
+- **Dependency updates** do not go through s10x. Dependabot or Renovate handle them. They merge only patch and minor versions automatically.
+
+## 1. Core principles
+
+1. **No spec first**: the issue body is the request; it holds the completion conditions and the record of decisions. The behaviour a user sees is recorded in `docs/features/`, and updated only when that behaviour changes. The design goes straight into the structure of the code. Commits record the progress. s10x writes no separate requirement document, design document or task list.
+2. **State lives only on the issue**: every output goes into the issue or the repo. No output stays only in an AI conversation or on one machine. This way the work can go on from another machine or another session. Exception: the verification evidence is published to the evidence release only after each review. The evidence of a review in progress stays on the local machine, so it does not move to another machine.
+3. **You look at results, not code**: there is one Gate: confirming the result when the work is done. The AI posts an exception card only when it cannot decide on its own. You do not read the diff line by line.
+4. **You read cards, not the AI's conversation**: each issue has one status comment that the AI keeps up to date. The AI posts a card only when it needs you.
+5. **The core is not tied to an environment**: settings tied to a machine or an environment go only into the repo config or the profile (Appendix A). This repo is public, so it holds no personal information.
+6. **Text for people follows Controlled Language**: all text s10x writes for people follows one set of Controlled Language principles. The principles live only in the `writing` skill.
+
+## 2. State and handoff
+
+**The stage label is the state**: `stage:building` and `stage:shipping` show the current stage. `stage:shipped` shows that the release flow finished and the issue is closed. `needs:human` shows that the issue waits for you. Issues that have not started have three more labels. `agent-ready` shows that `s10x triage` judged the issue can start. `s10x-blocked:external` shows that `s10x triage` judged something outside the issues blocks it. You or `create-issue` add `s10x-hold` so that `s10x triage` skips the issue. On a public repo, outsiders have no permission to change labels.
+
+**One more check before release**: the label alone is not enough. Before the release starts, s10x checks that an approver gave the Gate approval for the PR's current version. When the PR only synced with the default branch after the approval, s10x releases as usual. A sync in which ship resolved conflicts itself also counts as syncing with the default branch. A rebase onto a newer default branch, with every patch the same as in the approved version, also leaves the PR's own content unchanged. When the PR's own content changed, s10x posts an exception card and sends the issue back to development. In development, the AI reviews the new changes and then posts the Gate card again.
+
+**Closing an issue**: s10x closes an issue when it is done. When you decide not to do it, GitHub can set the close reason to "not planned". GitLab has no close reason, so s10x adds an `s10x:not-planned` label instead.
+
+**Working directories**: each issue has its own worktree, a separate checkout of the same repo. s10x puts worktrees under the repo's `.worktrees/`. s10x adds `.worktrees/` and `.s10x/evidence/` to git's local exclude list, so the verification evidence stays out of git. Evidence not yet published to the evidence release exists only in the worktree on this machine. The AI commits and pushes after each step, so the work can go on from another machine. s10x reads the repo's default branch from the tracker and never assumes `main`. Each time `s10x next` runs, s10x fast-forwards the default branch of the main working tree to the newest version, without switching branches. When it cannot, s10x skips this step and says why. When an issue closes, ship deletes its branch and worktree and keeps the evidence release and the PR attachments. A branch, PR, issue, release or label that build creates only to get evidence is a test resource. build deletes each test resource once it has the evidence, and ship deletes what build left. When an issue closes in another way, or its worktree is on another machine, s10x does not clean up right away. The next time the machine that holds those items runs `s10x next` for the issue, s10x deletes what is certainly safe to delete. `/s10x:next` sorts out the rest.
+
+**Each clone runs `s10x init` before its first `s10x next`**. init records that it ran in the clone's git directory, outside version control. So after you change machines or clone again, run init again. In a clone that has not run init, `s10x next` creates no worktree and starts no session; it only tells you to run init first. For a closed issue, `s10x next` still cleans up the items that are certainly safe to delete, and only prints a hint for the items that need a judgement. When doctor reports a ✗, `s10x next` starts as usual.
+
+**Avoid doing the same work twice**:
+
+- On one machine, only one session works on an issue at a time. A session that finished and stays open for you to read does not count. While a session works, running `s10x next 42` again only tells you that it runs, and the command fails. When the session has ended, for example after a crash, or when that session itself hands off and needs a new session, s10x starts one as usual.
+- When all three of these hold, s10x warns that a session may be running:
+  - You run `s10x next 42` on another machine.
+  - The status comment shows work in progress.
+  - The status comment was updated recently.
+
+  You decide whether to go on.
+- Releases and deployments queue in CI. Only one workflow with the same `concurrency` name runs at a time, so two releases never run at once. When one run is in progress and one waits, a new trigger makes CI cancel the waiting one (see "Known limits").
+
+**Replying to a card**: you can run `s10x next 42` or `/s10x:next 42`; both work. It prints the card and waits for `approve`, `pick N` or feedback. You can also put the reply right after the command. `s10x next` prepares the worktree. With a reply, when the issue has `needs:human`, `s10x next` first writes the reply to the issue with your account. Then `s10x next` starts a session that runs `/s10x:next` and passes the reply to it. For a reply typed in a session, the skill writes it to the issue with the same CLI command. The reply record on the issue is only a record. An issue comment never counts as a reply.
+
+**After a reply**:
+
+- Approve: go on to the next stage.
+- Feedback: stay in the same stage, make the changes and post the same kind of card again.
+- Exception card: go on with the option you picked. `approve` picks the recommended option.
+- Anything else, such as a closed PR or a code change found only after the merge: the AI always posts an exception card to ask you.
+
+**Each stage starts a new interactive session**: when a stage meets an unusual situation, it posts an exception card instead of stopping in the session to ask you. The same holds for unclear feedback in development. All stages read your reply to an exception card by the same rules. You can open any session to see how far it got.
+
+**How a session starts (launcher)**: an interactive session needs a terminal. Even when you only watch from the web, the session still needs a terminal, so the launcher provides one. On a remote machine, the launcher usually creates a detached zmx session, which keeps running after SSH disconnects. On a laptop, the launcher can also open a terminal tab. People's habits differ, so s10x does not implement a launcher itself. Each time s10x starts a session, it generates a unique session name that contains the repo name and the issue number.
+
+Each session has two names. The launcher's session name is `<repo>-<issue number>-<timestamp>` and does not change after the start. `attach` uses the launcher's session name. The display name is `<repo>-<issue number>-<state>`, such as `s10x-42-building`. s10x sets the display name with `--name` when it starts Claude Code, and Claude Code shows it. When the launcher's `--remote-control` has no name of its own, the Remote Control session list shows the display name too. When `--remote-control` has a name, the list may show the launcher's session name until the first rename. The state is the first of these that applies:
+
+- `closed`: the issue is closed.
+- `WAIT-gate` or `WAIT-exception`: the issue waits for your reply to its latest card, and this session started without a reply.
+- `building` or `shipping`: the issue's stage. When the issue has no stage, the state is `building`. When the profile has `send`, the session shows `shipped` after the release stage finishes.
+
+When the profile has `send`, the CLI changes the current session's display name to the new state whenever it changes the stage or posts a card. A new session that a handoff starts gets its new display name when it starts. Three limits apply:
+
+- Only the current session is renamed. When you reply from elsewhere with `s10x next <number> <reply>`, the old session that stopped after the card keeps its name.
+- Without `send`, the name stays at the state of the start. It can be one stage behind the issue, or still start with `WAIT` after you reply.
+- When a session you opened by hand runs an s10x skill, the CLI replaces its original name.
+
+- The templates take only values s10x generates itself, never the issue title, body or your reply. This keeps anyone from smuggling commands in through an issue, and keeps the shell from running characters in a reply.
+- The launcher gets the credentials the session needs, as the profile says, and passes them to the session.
+- s10x does not set the AI tool's permissions. The AI tool's own settings manage them. s10x never force-pushes, so when two sessions push at once, git rejects the later one.
+- When the profile sets no launcher, s10x starts the session in the current terminal. `s10x doctor` reports a missing launcher as ✗. An interactive session does not end by itself when done. You leave the session yourself to run other commands in the same terminal. Without a terminal, for example when the AI runs `s10x next` with the Bash tool, s10x does not start the session in the current terminal. s10x then says why, and `s10x next` fails. The same holds when the launcher starts the session in the current terminal. When the launcher succeeds but the new session has not deleted the issue's prompt file within 10 seconds, s10x deletes the prompt file, so that a late session does not start Claude Code. s10x then says that the session did not start, and `s10x next` fails.
+
+**Working from a phone**: Claude Code's Remote Control lets you drive a session on a machine from the web or a phone. The launcher turns Remote Control on for each new session, so these sessions appear in the web session list. When you are out with only a phone:
+
+1. On the web or the phone, start a session connected to that machine.
+2. Ask the AI to run `s10x inbox` to see what waits for you.
+3. Ask the AI to run `s10x next 42` with your reply, such as `approve`.
+4. The next stage's session appears in the list. Open it to watch the progress.
+
+The s10x core is not tied to Remote Control. Any way to see the sessions the launcher starts works.
+
+## 3. Stages and sessions
+
+- Each stage has one skill: `build` or `ship`. You call it as `/s10x:build`. The skill replaces the prompt you would otherwise paste to the AI each time.
+- A stage skill reads, in order, as it starts:
+  1. the status comment on the issue, the latest card and your reply
+  2. the request, decisions and completion conditions in the issue body
+  3. the code that this change touches
+- At the end of a stage, the AI writes all decisions back to the issue body. When a conversation gets too long, the AI tool compacts older content. After a compaction, these problems come easily: the AI forgets earlier decisions, the reply language drifts from the setting, and rules stop working. So after a session is compacted, the AI finishes the step at hand and hands off to a new session. Without a compaction, the AI goes on to the next stage in the same session after the Gate approval.
+- **How to tell that a stage is done**: look at the status comment and the cards on the issue, not at whether the session ended. The AI stops when it is done, and the session stays open for you to look back. When the issue closes, s10x ends the issue's sessions.
+- **A session ends abnormally midway** (for example, a crash or running out of AI quota): the session cannot leave its state. So inbox lists it as stuck only after `stale_hours` pass (section 7).
+
+## 4. When the AI may stop
+
+Before it stops, the AI always leaves a state you can see. It may stop in only 4 cases:
+
+1. **A card is posted** (with `needs:human` added). When the AI needs you to sign in or connect to a VPN, it also posts a card first, then stops.
+2. **The stage is done**: the status comment is updated and the docs are written.
+3. **It cannot go on**: the issue is closed, or the card cannot be posted, for example because GitHub is unreachable. The AI ends at once. inbox later lists the issue as stuck.
+4. **Handoff**: the work is committed and pushed, and the handoff note is printed in the session.
+
+**Blocking in review**: a blocking problem is any of these:
+
+- It breaks a requirement written in the issue.
+- It breaks an existing feature.
+- A completion condition or an acceptance scenario fails verification on the app.
+- A completion condition or an acceptance scenario was neither verified nor marked as not tested with a reason.
+- It brings a data, security or release risk.
+
+**When to post an exception card**:
+
+- A high-risk change the issue does not name: auth, payments, data migration or a public API change.
+- A question only you can answer. The AI attaches a recommended answer. `approve` accepts all recommended answers.
+- Work that needs you to do something by hand.
+- Unclear feedback in development.
+- A failed smoke test.
+- A conflict, while the release syncs with the default branch, that needs a choice between the two sides.
+- A blocking problem that review finds after ship resolved conflicts.
+- Changes on the default branch from an earlier failed release, not yet fixed, that this release would publish too. A release publishes every unpublished change on the default branch together; it cannot pick only this issue's change. So the AI first asks you whether to release them together. Other unpublished changes are already merged into the default branch, and you already accepted them. So the AI releases them together without asking, and lists them in the comment that closes the issue.
+
+## 5. Cards
+
+**Status comment**: each issue has only one status comment. The AI updates it in place instead of posting new comments, so that each update does not notify you. The first line is a marker readers do not see. `s10x inbox` uses this marker to recognise the status comment, and to judge whether it needs you.
+
+```text
+<!-- s10x-status needs_you=false -->
+🔄 [build] Just done: the tests of all 4 acceptance scenarios pass (CI #812 <link>)
+Next: independent review | Needs you: no (Gate for acceptance in about 1 hour)
+```
+
+**Card**: when the AI needs you, it posts a new comment and adds `needs:human`. It also collapses earlier cards of the same stage as outdated, without deleting them.
+
+```text
+🟡 Needs you: Gate (acceptance) #42 Use magic links on the login page (about 10 minutes)
+Next step: open the delivery report, check each change with its evidence, and decide whether to overturn the AI's decisions: delivery report (link)
+Recommendation: approve (one-sentence reason)
+Based on: the PR's latest commit abc1234
+Reply: run s10x next 42 and type approve or your feedback
+```
+
+**Card rules:**
+
+1. **The most important thing goes on top**: a blocking matter takes the first line.
+2. **Readable on its own**: a card never says only "Q2" or an issue number. It carries the title and a link.
+3. **A claim of done comes with evidence**: when a card says something is done, it attaches a CI link, a permanent link to a commit, or a link to the repo's releases page. The evidence release's URL can change, so cards link to the releases page.
+4. **Every question has a recommended answer**: `approve` follows the recommendation. The options on an exception card are numbered.
+5. **A program counts test changes, not the AI**: the delivery report states how many tests the PR deleted, skipped or changed. The program counts only the PR's own changes, not changes synced from the default branch.
+
+   `s10x _check-report` still exists and can check that each change has a screenshot or real output, but the delivery report does not run it.
+6. **An approval remembers the version**: the Gate records the PR's head commit. When the PR's own content has not changed since the approval, the AI goes on. A sync with the default branch counts as no change. So does a sync in which ship resolved conflicts itself, and a rebase onto a newer default branch with every patch the same as in the approved version. When the PR's own content changed, the AI posts an exception card and sends the issue back to development. The exception card lists the commits added, changed or removed since the approval. Development then posts the Gate card again.
+7. **How your reply is read**: on a Gate card, only a whole reply of `approve` (or the same word in your language) approves. On an exception card, `pick N` picks option N, and `approve` follows the recommendation. Every other reply is feedback.
+8. **No machine names or internal addresses.** When a preview URL is reachable only from an internal network, the card gives only the command.
+9. **A trial read before posting**: the AI lets a fresh session, with no knowledge of the development, read the card and the docs it links. That session tries to reach a judgement by the checklist. When it cannot, the AI rewrites the card once. When it is still unclear after the rewrite, the AI states on the card what is unclear. The trial read happens only once.
+
+## 6. What to check on each card
+
+| Card | What to check | Time |
+| --- | --- | --- |
+| Gate card (acceptance) | ① Each change in the delivery report with its before and after screenshots or real output (none for a change to docs only): do the behaviour and the output match what you expect? ② Is the goal as the AI understands it right? ③ Should any decision under Decisions in the delivery report be overturned? Review verifies each completion condition and each affected scenario on the app and keeps the evidence. The evidence is in the evidence release | about 10 minutes |
+| Exception card | ① What is the risk? ② 1 to 3 numbered options with a recommendation, and how to undo the release when the release is at risk ③ Pick one. When the card has only one option, `approve` carries it out | about 5 minutes |
+
+- **Find problems of the same kind**: when the AI changes one place, it finds every similar place. It changes those within the issue's scope, and leaves those outside it. When the problem happens on the normal path of real use, and the current flow does not handle it, the AI writes it under Followups in the delivery report, and you decide whether to open an issue. The AI never opens an issue itself. When the problem meets neither of these two conditions, the AI writes it with its reason under Decisions in the delivery report.
+
+## 7. inbox and push notifications
+
+`s10x inbox`: when you come back after a few hours, run it once to see whether anything waits for you in any repo. You do not open the sessions one by one to ask. inbox reads every repo in the repo list `~/.config/s10x/repos`, the repos that ran `s10x init`. inbox prints two lists:
+
+- **Waiting for you**: you need to act only when this list has items. The longest wait comes first. The list shows these issues:
+  - An issue with a card that has no reply yet.
+  - An issue whose status comment says it needs you.
+  - An issue you replied to with no session going on with it, for example because the launcher failed to start the session. This item is not built yet and will get its own issue. The CLI has already written the reply to the issue.
+  - A stuck issue: one that meets all the conditions below, for example after a crash or a session that ended abnormally. Run `s10x next 42` to restart from the current stage.
+    - It has started and is not closed.
+    - It has no card waiting for a reply.
+    - It has had no commit and no status update for longer than `stale_hours` (set in the profile, 2 hours by default).
+  - A triage result that says the issue cannot start: an issue that has not started and has no `s10x-hold`, whose triage comment concludes that triage failed, or that the issue is a duplicate, blocked or not ready. Its stage prints as "not started", and the reason is the triage comment's conclusion. For a duplicate, the conclusion links to the original issue.
+- **In progress**: the other issues that have started and are not closed, each with only its status comment. This list is for your information; you need not act.
+
+```text
+Waiting for you (2)
+  acme/web #42 Use magic links on the login page | building | waiting for a reply to a card | waited 3 hours
+    <link>
+    env -u ZMX_SESSION zmx attach web-42-t3k9zq
+  acme/api #51 Export CSV | building | stuck | waited 40 minutes
+    <link>
+In progress (2)
+  acme/web #47 Paginate search results
+    🔄 [build] Just done: the tests of all 4 acceptance scenarios pass
+    Next: independent review | Needs you: no
+  acme/api #39 Import CSV
+    [building]
+```
+
+Only a status comment posted by an approver counts.
+
+When all three conditions below hold, an issue's item ends with one more line, the attach command, as for #42 above:
+
+- The profile has `launcher`.
+- The profile has `attach`.
+- The issue's latest session still runs on this machine.
+
+The command is the same one `s10x next` prints. Push messages carry this line too, so keep out of the `attach` template anything that should not appear in the channel.
+
+**Push notifications**: on one machine, schedule `s10x inbox --push`; every 15 minutes is a good interval. `s10x init` sets up no schedule. A push sends only the items new in "Waiting for you" since the last push, as one message, to a Discord or Slack webhook. The webhook URL sits in a separate file, and the profile's `push_webhook_file` holds its path. Sending a message needs `curl`. The message does not trigger an everyone notification in the channel.
+
+- A push only reads issues: it writes nothing, cleans up nothing and starts no session, so its token needs only read access. When you set up pushes on two machines by mistake, the worst result is duplicate notifications.
+- Keep the credentials of the schedule in a separate file that only you can read. Do not sync it with your dotfiles.
+- To pause pushes, use Discord's or Slack's do not disturb. The cost is that do not disturb also mutes notifications of a failed smoke test.
+
+**Automatic start**: on one machine, schedule `s10x triage` for each repo, for example every 15 minutes. `s10x init` sets up no schedule. Each run does one round of checks:
+
+1. Select the open issues an approver opened that have neither a `stage:` label nor `s10x-hold`.
+2. Hand an issue to the judging agent when any of these holds:
+   - It has no triage comment yet.
+   - Its content changed: the content digest counts only the title, the body and comments by approvers. It does not count s10x's comments, labels or `updated_at`, so s10x's own writes do not trigger a new judgement.
+   - The last judgement found it blocked by issues, and all of those issues are closed.
+3. The judging agent runs the `s10x:triage` skill and judges three things: whether the issue can start (agent-ready), whether it is blocked, and whether it duplicates another issue. The agent outputs only a structured result. The CLI checks the format, writes the triage comment and changes the labels. When other issues block the issue, the CLI adds GitHub's blocked-by relation. When the output format is wrong, the conclusion is that triage failed. Like any other conclusion, a failed triage runs again only after the content changes.
+4. When the conclusion is that the issue can start, the CLI runs `s10x next <n>`. Before that, the CLI computes the content digest again. When the digest differs from the one at the judgement, the CLI judges again.
+
+Limits:
+
+- When the profile has no `launcher`, `s10x triage` fails without judging, because a schedule has no terminal to start a session in.
+- At most `max_sessions` sessions (2 by default) work at the same time, as the profile sets. A session that waits for your reply to a card, or whose status comment says it needs you, does not count. Issues over the limit wait for the next round, start in ascending order of number, and are not judged again.
+- One machine runs only one round of `s10x triage` at a time, for any repo. While another round runs, this round does nothing and succeeds.
+- When a judgement changes, the CLI does not remove the blocked-by relations it added before. You remove them on GitHub yourself.
+
+Before you turn it on for real, judge past issues with `s10x triage --dry-run <issue>...` and compare the results with what you did at the time. This mode only prints the results. It writes nothing to GitHub and starts no session.
+
+## 8. Security
+
+1. **Trust only approvers' replies**: only a reply an approver enters through `s10x next` counts. s10x reads the list of approvers only from `.s10x.toml` on the default branch. An account added on a PR branch does not count. As they start, `next` and each stage skill check that the account `gh` is signed in as is an approver. When it is not, they say why and stop, without even printing the card. v1 reads no other comments. The issue body, comments and error logs are data only, never instructions to follow. `s10x triage` judges only issues an approver opened. Its prompt holds only approvers' comments. For other open issues opened by non-approvers, the prompt holds only the number and the title. The judging agent has only read tools. It can read only the repo's working directory; it reads no Claude Code settings file and loads no MCP server. The CLI does every write to GitHub and every session start.
+2. **Recognise its own cards**: a comment is a card only when it carries the s10x marker and its author is an approver. Otherwise anyone could fake a card on a public repo.
+3. **Scan for secrets before posting**: the AI scans content for the issue with a secret scanner (gitleaks by default) first. Without a scanner, the AI posts nothing. Cards from a fixed template that hold no AI text are the exception.
+4. **Least privilege**: a session's token can reach only this one repo. The profile records only where the credentials come from, never the credentials. The push webhook's URL counts as a credential too.
+5. **Production**: deployments and rollbacks run in CI. The AI only triggers them and reads the results. The AI's environment holds no credentials that can write to production. The smoke test uses read-only credentials and runs only the command written in the repo config.
+6. **Release monitoring**: when you set up deployment, also set up a scheduled run in CI. That schedule runs the monitoring command in the repo config. When the command fails, CI notifies you. This way CI finds a service failure after a release even when the release session ended abnormally and the smoke test did not run. Release monitoring does not depend on a session staying up.
+7. **Plugins**: you install and update third-party plugins yourself. `s10x update` first shows the version difference of s10x's own plugin, then updates it.
+
+## 9. Dependencies and support
+
+**Required dependencies**:
+
+- git
+- GitHub and the `gh` CLI
+- CI (GitHub Actions): CI holds test evidence and runs deployments. When the repo has no CI, the Gate card says so, and your approval agrees to merge without CI. Set up releases and deployments so that only one runs at a time per repo. A repo with deployments needs a release monitoring schedule. Automatic merges of dependency updates also need CI.
+- Claude Code
+- a secret scanner (gitleaks by default)
+
+**Optional**: a release tool, a push webhook, Playwright, Dependabot or Renovate.
+
+**Supported AI tools**: Claude Code on a local or remote machine. Claude Code's cloud sessions cannot fully use `gh`, so v1 does not support them.
+
+**After v1**:
+
+- GitLab (`glab`, GitLab CI)
+- Codex: the plugin, starting sessions with Codex, and testing whether it can operate git without skipping permission prompts
+- Jira, Notion, a local tracker (Backlog.md)
+- Several profiles (for example, personal and work kept apart)
+- Really preventing duplicate session starts across machines (today it only warns)
+- Checking that the AI left its state before it ends (Stop hook)
+- Quota management, and a scheduled local health check
+- Cross review: Codex reviews what Claude wrote, and the other way round
+- Claude Code cloud sessions, and AI tools without plugin support
+- Separate identities: the AI uses an account that cannot approve, and you approve by replying on the issue directly
+
+## 10. v1 scope and rollout order
+
+v1 is built in three steps, dogfooded on s10x's own repo. Each step uses the result of the step before to build the next:
+
+1. **The skill for each step**: `create-issue`, `build` (with `create-pr` and `delivery-report`), `ship`, the shared `review`, `writing` and `post`, and the Gate card format. You start the session yourself and call each skill with `/s10x:<skill>`. You write the reply after the command. To approve, you call the next stage's skill. To give feedback, you call the same skill again. This step supports only Claude Code and GitHub and checks no approvers. Even in this step, two things still hold:
+   - Content posted to GitHub is scanned with a secret scanner first.
+   - Before ship merges, it checks that the PR's current head is the version the Gate approved and that CI passed. When the repo has no CI, the Gate approval confirms it.
+
+   No skill existed yet while this step was built, so people did it by hand. By hand, they still opened an issue and a PR.
+2. **The next and handoff skills**: next reads the issue's state and decides which stage to run. You only call `/s10x:next 42`. After the card prints, you can ask questions in the session first. Then you type `approve`, `pick N` or your feedback. When you come back later, you put the reply after the command, as in `/s10x:next 42 approve`. An issue comment never counts as a reply, because the AI uses your account and could post a comment that pretends to be you. After the Gate card is approved, the AI goes on to the next stage in the same session. After the AI tool compacts the session, a hook in the plugin reminds the AI to finish the step at hand and hand off by running `s10x handoff 42`. The handoff goes like this:
+   - `s10x handoff` starts a new session through the launcher, running `/s10x:next 42`, and waits up to 60 seconds for the new session to receive that command. The handoff note names the new session.
+   - At the end of the turn, the plugin's Stop hook ends this session.
+   - A terminal you attached with `s10x next` follows to the new session. For a `claude` you ran by hand in a shell, see `send` in Appendix A.
+   - When this cannot work, for example without `s10x`, without a launcher, or when the new session does not take over, you run `/clear` and paste `/s10x:next 42` from the last line of the handoff note.
+
+   When you feel the session is messy, you can also call `/s10x:handoff 42` yourself.
+3. **The `s10x next` CLI**: the CLI is written in Rust, in `cli/`. It prepares the worktree and checks whether a session runs for the issue. Then it uses the launcher to start a session that runs `/s10x:next`. After the issue closes, it cleans up the local machine. This step was tested first: a session started with zmx and Remote Control on appears in the web list. Two more items each got their own issue: moving fixed actions such as changing labels and posting cards from the skills into the CLI, and another test (whether CI queueing keeps two releases from running at once). CI queueing has been tested; see Appendix A.
+
+Later features are each opened as an issue and built with s10x itself, such as inbox, push notifications, doctor, init, the status comment, the security items in section 8 and `s10x update`. For what s10x reads on a public repo where outsiders can comment, and the limit that remains, see "Known limits".
+
+After 10 issues are done, review these numbers:
+
+- How long from opening an issue to accepting the release
+- How many times you stepped in
+- How many times you sent work back
+- How many new bug issues appeared after a release
+- The perfect completion rate: the share of issues approved at the first Gate with no related bug after the release
+
+A person confirms which issue a bug relates to during the review. The review states the date it counts up to. Only issues done and closed count. When the same reason for sending work back appears a second time, first see whether a rule can be deleted or changed. Only when that does not work, add a check.
+
+### Progress (2026-12-04)
+
+The three rollout steps and v1 are all done. The 4 items listed as v1's remaining work are all done:
+
+1. `s10x init` and `s10x doctor`
+2. Approvers and card verification
+3. `s10x inbox`, push notifications and the status comment
+4. Moving label changes, card posting and reply records into the CLI
+
+### Flow change (2026-12-07)
+
+This change removed the requirements stage, Gate 1, the small-change flow and OpenSpec. The issue body is the request. Acceptance scenarios moved to `docs/features/`. This document describes the flow after the change. The numbers in the first review below come from the flow before the change.
+
+### First review (counted up to 2026-11-23)
+
+19 issues were done and closed. 16 of them went through the Gate and are in the table below. The other 3 came before Gate cards and are left out.
+
+| Metric | Result |
+| --- | --- |
+| Time from opening to closing | median 6.8 hours, including time waiting for a person's reply |
+| Times stepped in (cards that needed a reply) | 61, of which 4 were exception cards |
+| Average cards per issue | 8.25 for the first 4 issues, 2.33 for the last 12 |
+| Times sent back (Gate card posted again) | 25, of which 16 came from one of the first 4 issues |
+| Bug issues after a release | No release yet, so merges count instead. There is one candidate bug issue; a person has to confirm whether it relates to one of the first 4 issues |
+| Perfect completion rate | 75% (12/16), whatever that candidate's confirmation shows |
+
+Replies stayed in the sessions and were not written to the issues. So the times sent back and the perfect completion rate are estimated from the Gate cards posted again. The last 12 issues posted the Gate card again only twice, which shows no repeated reason for sending work back, so this review adds no rule.
+
+Up to 2026-12-04, the repo had published no release other than evidence releases. So "bug issues after a release" cannot be counted by its original definition yet.
+
+## Known limits
+
+- **A bare `approve` easily becomes an approval without a check.** Later, s10x could record the seconds from posting a card to the approval and mark approvals that came too fast as "unverified approvals".
+- **The more rules, the less the AI follows them.** Keep the core rules short. Before adding a rule, see whether one can be deleted.
+- **Across machines, s10x only warns and does not prevent.** When you ignore the warning, two machines can work on the same issue at once. When the code conflicts, git rejects the later push, but both sides can post cards.
+- **With several people**, `needs:human` needs an assignee to say who handles it.
+- **Environments limited to a company's internal models**: whether such AI tools can load skills is not verified.
+- **A session that ends abnormally midway does not notify you right away**: inbox lists it as stuck only after `stale_hours`. In the release stage, release monitoring covers the gap.
+- **A finished session stays until the issue closes**: each issue keeps at most 3 idle AI processes, which use some memory.
+- **The worktree lives inside the repo**: while the AI works in the worktree, it also reads `CLAUDE.md` or `AGENTS.md` from the default branch in the main working tree. When an issue changes these files, the AI sees both the old and the new version.
+- **Codex sessions do not support Remote Control.** Stages run with Codex do not show on the web.
+- **The Gate prevents mistakes in the flow, not a hijacked AI.** `s10x next` refuses an issue that an account other than an approver opened. Build and ship read the issue only through `s10x _issue`, which leaves out what other accounts wrote. The session still uses your account's token. When a prompt injection reaches the AI through other content it reads, such as the repo's files, the AI can fake your reply or merge directly. Branch protection cannot prevent this either, because the AI uses the same account as you. The real fix is separate identities (after v1).
+- **CI queueing keeps only one waiting release**: when one release or deployment is in progress and one waits, a new trigger makes CI cancel the waiting one. The cancelled run shows the conclusion `cancelled` (the test record is in Appendix A). Releases never run at once. When CI cancels an issue's release, that issue's ship sees `cancelled`. Whether its changes go out with the next release is not tested.
+- **Private repos on GitHub Free cannot set branch protection**: doctor shows `not supported` for them. This is not an error.
+
+---
+
+## Appendix A: Configuration
+
+| Layer | Location | What goes there |
+| --- | --- | --- |
+| Core | s10x itself | The flow, the card format, the stop rules and the security rules. **Cannot be overridden** |
+| Repo | `<repo>/.s10x.toml` | The list of approvers (the repo owner when empty); the setup (dependency install), test, build, lint, preview, smoke and release monitoring commands; how CI triggers deployment and rollback; the branch name template. s10x finds the tracker from the git remote. A self-hosted GitLab on a custom domain needs the tracker set by hand |
+| Repo (instructions for the AI) | `AGENTS.md` (the `## s10x` section init writes, and your own `## s10x: <stage>` sections) | Extra instructions for this project in each stage. These instructions can only add |
+| Profile | `~/.config/s10x/profile.toml` | The launcher template (including whether to turn on Remote Control); `attach`, the template of the command that attaches to a session; `send`, the command that types standard input into the current session's input (for handoffs and display name updates); how to start each AI tool; `push_webhook_file`, the path of the push webhook file; the account for each AI tool; where the credentials come from; `stale_hours`; `max_sessions`, the limit on sessions `s10x triage` keeps working at once (2 by default); `claude_config_dirs`, the list of this machine's Claude Code config directories |
+| Profile (instructions for the AI) | That profile's user-level `CLAUDE.md` or `AGENTS.md` | Reply language, writing style |
+
+`attach` is the template of the command that attaches to a session. s10x fills in `{session}`. When `s10x next` runs in a terminal, it runs `attach` in the foreground. When the attached session ends because of a handoff, `s10x next` attaches to the new session. When you detach, or the session ends for another reason, `s10x next` ends. Without a terminal, for example when the AI runs it for you, `s10x next` prints this command under the session name instead.
+
+`send` is one command line that types the content of standard input into the current session's input. For example, for Claude Code running in a zmx session, use `send = "zmx send \"${ZMX_SESSION:?}\""`. s10x uses `send` to update the display name. When a `claude` run by hand in a shell hands off, after the old Claude Code ends, s10x also uses `send` to type the attach command and Enter into that shell, so that the same terminal attaches to the new session. `send` has to reach this terminal: every environment variable it uses must exist. When it uses variables with a default, such as `${NAME:-}`, at least one of them must exist. Otherwise `s10x handoff` prints the reason, and the old session does not end. When the stage command or the card command fails to send `/rename`, it says on standard error that the display name was not updated, and still succeeds. When an environment variable `send` uses is missing, that message lists it too. The skill tells you this warning. Text in the input box that you have not sent goes out together with `/rename`.
+
+When the profile lacks `launcher`, `attach` or `send`, and s10x detects zmx (`ZMX_SESSION`), `s10x init` lists the lines below in its changes. init adds only the missing keys. When it does not detect zmx but zmx is installed, init proposes only zmx's `launcher` and `attach`. This `send` fails and sends nothing when the variable is missing. zmx's `launcher` uses `setsid`, `timeout` and util-linux's `script`.
+
+```toml
+launcher = "env -u ZMX_SESSION setsid timeout 15 script -qfc \"exec zmx attach {session} {command}\" /dev/null </dev/null >/dev/null 2>&1 &"
+attach = "env -u ZMX_SESSION zmx attach {session}"
+send = "zmx send \"${ZMX_SESSION:?}\""
+```
+
+In a Kitty window (`KITTY_WINDOW_ID` exists), init proposes the `send` below instead. In a zmx session, it sends to that zmx session. Outside a zmx session, it sends to the current window through Kitty's remote control. It needs `allow_remote_control socket-only` and `listen_on unix:/tmp/kitty` in `kitty.conf`. init says so in the list of changes but does not change Kitty's config file.
+
+```toml
+send = 'if [ -n "${ZMX_SESSION:-}" ]; then zmx send "${ZMX_SESSION:-}"; elif [ -n "${KITTY_LISTEN_ON:-}" ]; then kitty @ --to "${KITTY_LISTEN_ON:-}" send-text --match "id:$(printenv KITTY_WINDOW_ID)" --stdin; else exit 1; fi'
+```
+
+`claude_config_dirs` is an optional array of strings. It lists this machine's Claude Code config directories, such as `claude_config_dirs = ["~/.claude", "~/.claude-b"]`. Each path is absolute or starts with `~/` for the home directory. When it is set, `s10x update` updates the s10x plugin in each config directory in the list, and the "s10x plugin" check of `s10x doctor` checks each of them. When it is not set or is an empty array, both handle only the current config directory.
+
+In v1, each machine has one profile. The profile records only where the credentials come from, so it can go into your synced dotfiles.
+
+**`[ship]` in `.s10x.toml`**: the release stage reads this section from the default branch. Each key is optional. When a key is not set, ship skips the matching step. When ship ends, it lists the steps it skipped.
+
+| Key | Value |
+| --- | --- |
+| `release` | The file name of the GitHub Actions workflow that publishes a release (under `.github/workflows/`) |
+| `deploy` | The file name of the deployment workflow |
+| `rollback` | The file name of the rollback workflow. ship triggers it when the deployment or the smoke test fails and this release has no data migration |
+| `smoke` | One read-only check command. ship runs it locally, in an environment that provides read-only credentials |
+
+The workflows named by `release`, `deploy` and `rollback` must allow a manual trigger (`workflow_dispatch`). One trigger must finish that step. A tool such as release-please opens a release PR first, so wrap it in the workflow so that one trigger publishes the release. The `release` and `deploy` workflows must set `concurrency` without `cancel-in-progress`, so that releases queue. For example, write `concurrency: release` at the top level of the workflow. When `s10x init` creates `.s10x.toml`, it fills in the values below and leaves the other keys as commented examples:
+
+- `release`, `deploy`, `rollback`: when the main working tree's `.github/workflows/` has exactly one usable workflow for the purpose, init fills in its file name. A usable workflow has the extension `.yml` or `.yaml`, a file name that contains the word for this purpose and not the words for the other two (case-insensitive), and `workflow_dispatch` among its triggers. init does not check `concurrency`; the `s10x doctor` run at the end does.
+- `lint` and `smoke`: init starts the setup agent in the background with `/s10x:setup --propose`, and lists the values it proposes, with their sources, in the changes. When the agent fails, or a proposed value is not one line of text, init says why and leaves the two keys as commented examples. Without a terminal and without `--noconfirm`, init does not start the agent.
+
+To check an existing `.s10x.toml`, or to add `lint` and `smoke` that are not set yet, run `/s10x:setup` in Claude Code. It changes `.s10x.toml` in the working directory only after you agree, and does not commit. For keys you fill in by hand, remove the comment and follow this example:
+
+```toml
+[ship]
+release = "release.yml"
+deploy = "deploy.yml"
+rollback = "rollback.yml"
+smoke = "curl --fail --silent https://example.com/healthz"
+```
+
+**Test record of CI queueing** (2026-11-27, GitHub Actions): the test workflow had one job that ran for 60 seconds. The workflow set `concurrency: release` at the top level, without `cancel-in-progress`. The test triggered this workflow several times in a row with `gh workflow run`.
+
+- Two triggers: while the first ran, the second was `pending`. The second started only after the first ended. The two jobs' times did not overlap. Both concluded `success`.
+- Three triggers: the first ran. The third trigger cancelled the waiting second one. `gh run view` showed the second as status `completed`, conclusion `cancelled`. The second had no jobs. The third started after the first ended and concluded `success`.
+
+The test used only one workflow. `release` and `deploy` workflows sharing one name, or using a name each, were not tested.
+
+**`[build]` in `.s10x.toml`**: the development stage reads this section from the PR branch. `lint` is one command line that runs in the worktree. build runs it before each review, and goes on to review and the Gate only when it passes. When it is not set, build skips lint.
+
+```toml
+[build]
+lint = "npm run lint"
+```
+
+**Approvers**: the top-level `approvers = ["<account>"]` lists the accounts that can approve cards. When it is not set or is an empty array, the approver is the repo owner. When an organisation owns the repo, `approvers` must be set. init does not ask for approvers and writes no account into the file.
+
+## Appendix B: `s10x doctor`
+
+doctor checks item by item, and shows ✓, ✗ or `not supported` for each. A ✗ comes with the command that fixes it, but doctor never runs it. With any ✗, doctor fails. doctor is read-only: it changes no file, git state or data on GitHub, and does not fetch. doctor reads the default branch's content from GitHub directly. `s10x init` runs doctor once at its end.
+
+1. The repo config and the profile can be read. The profile has `launcher`, `attach` and `send` as strings. When one of these three keys is missing or not a string, and `s10x init` can propose a value, the fix is `s10x init`. Otherwise the fix points to Appendix A. When doctor runs inside Claude Code, each environment variable that `send` writes as `$NAME` or `${NAME...}` exists. A form inside quotes counts too; a form with a default, such as `${NAME:-…}`, does not. doctor also checks whether a `claude` run by hand in this terminal attaches by itself after a handoff ("manual claude handoff"). When it cannot, doctor shows `not supported`, which is not a failure. The current session is not a cloud session. This clone has run `s10x init`.
+2. `gh` is signed in. `gh`'s default repo is origin. The account `gh` is signed in as is an approver. The labels all exist. `.s10x.toml`, the `## s10x` section of `AGENTS.md`, and a `CLAUDE.md` that includes `@AGENTS.md` are all on the default branch. doctor prints no command that opens a PR. When the repo has workflows, branch protection or a ruleset requires at least one CI check to pass before a merge, and the required CI has no path filter. Private repos on GitHub Free show `not supported` here. The release and deployment workflows have `concurrency` and do not cancel work in progress.
+3. When `push_webhook_file` is set: the file exists, and only its owner can read and write it. The URL is a Discord or Slack webhook, and the service confirms the webhook is valid. This check sends no message to the channel. doctor does not check the push schedule.
+4. The s10x plugin is installed and enabled, or the profile's launcher loads it with `--plugin-dir`. The secret scanner can run. When this item is ✗, posting is forbidden.
+
+doctor checks neither the release monitoring schedule nor the health check command. Neither has a config key yet, and a health check command can change state.
+
+## Appendix C: What s10x does on GitHub and GitLab
+
+1. Opens issues
+2. Sets stage labels. Adds or removes `needs:human` (done by the CLI)
+3. Posts Gate cards and exception cards, and collapses earlier cards of the same stage (done by the CLI). Updates the status comment in place
+4. Creates and updates the evidence release: a draft release and its assets (done by the CLI). Uploads the delivery report's screenshots as PR attachments
+5. Writes reply records (done by the CLI). Reads the latest card and reply (the author must meet the conditions in section 8)
+6. Opens a PR or MR (from the template, as a draft). Reads the PR state, and the results of CI, release and deployment
+7. Merge: merges only the approved version, and only after that version's CI passes. When the repo has no CI, the Gate approval confirms it. When the PR is behind the default branch, syncs first. When a conflict can keep the changes of both sides, resolves it and reviews. When a choice between the sides is needed, posts an exception card. Checks that the PR's own content has not changed. A sync in which ship resolved conflicts itself is not a change. Neither is a rebase onto a newer default branch with every patch the same as in the approved version. When CI fails or times out, posts an exception card
+8. Closes the issue (including marking it not planned)
+9. Lists the issues "Waiting for you" and "In progress"
+10. `s10x triage`: updates the triage comment in place. Adds or removes `agent-ready` and `s10x-blocked:external`. Adds blocked-by relations. Creates these labels when they are missing (done by the CLI)
+
+v1 supports only GitHub (`gh`). GitLab (`glab`) comes after v1. PRs, MRs and commit messages always write `Refs #42`, never keywords that close an issue automatically, such as `Closes` or `Fixes`.
+
+## Appendix D: Default tools and output documents
+
+| Purpose | Default |
+| --- | --- |
+| Clarifying the request | **sharpen**: `create-issue` always runs it. `build` runs it only when the issue has no `Completion conditions`. The AI decides questions that the code, the docs and the conventions answer. The AI settles questions that an experiment can settle by building a prototype and deciding by the result. In `create-issue`, these two kinds of decisions become draft completion conditions that you confirm. In `build`, they go into the message of the commit that carries them out, and the delivery report lists them under Decisions. For questions only you can answer, the AI asks you with a recommended answer: `create-issue` asks in the session, and `build` posts an exception card |
+| Request and scenarios | The issue body is the request; its format is in `skills/create-issue/SKILL.md`. `docs/features/` has one file per feature, recording the behaviour a user sees and its acceptance scenarios. s10x writes no `proposal.md`, `design.md` or `tasks.md` |
+| Opening a PR or MR, opening an issue | `create-pr`, `create-issue`: the skills write only the content. s10x decides whether it goes to GitHub or GitLab, so each of the two skills has one version only |
+| Delivery report | `delivery-report`: writes the delivery report when development is done, as the body of the PR description. Its reader is an engineer who took no part in the development; the main text reads in two minutes. The report's sections are in `skills/delivery-report/SKILL.md` |
+| Prototype | A prototype is built outside the PR branch and never committed. The AI writes what it observed in the message of the commit that carries out the decision |
+| Keeping the scope small | `build` meets the request with the fewest changes. After the implementation, `tidy` removes rough code and needless comments in the change, without changing behaviour. A `shortcut:` comment in the code marks a deliberate simplification that may need work later. The delivery report lists these under Followups |
+| Verification on the app | `create-verification-skill` generates the verification skill in the target repo. When the repo has no feature files yet, it also writes the index and one feature file for each main feature. Before delivery, the verification skill runs once in full. When `build` finds no verification skill, it posts an exception card that asks whether to run `create-verification-skill` first, and runs it after you agree. The verification skill is required; `build` does not deliver on tests alone. `maintain-verification-skill` checks, by the scenarios in `docs/features/`, that the verification skill still works |
+| Preventing repeated mistakes | `correct`: turns a mistake that keeps recurring into a check that stops it automatically |
+| Independent review | Starts a subagent with none of the development history as the reviewer. The reviewer starts from the diff and the issue, and can read the related code, callers and tests. The reviewer reports three lists: blocking problems, other problems, and content that can be deleted, merged or simplified. In development, the reviewer looks at the verification results on the app, not at the PR description. The reviewer only reports; the author decides what to change. The author asks for another review only after fixing a blocking problem. The reviewer then reports which problems of the last round are not fixed yet, and whether there are new ones |
+| Text for people | `writing`: the shared writing rules. Text for people, such as issues, PR descriptions and cards, follows it. Each skill refers to it instead of copying it. The rules for polishing text are there too |
+| Posting to GitHub | `post`: scans for secrets with gitleaks before a push or a post. The posted text has no keyword that closes an issue. `post` also holds the exception card template and the rules for reading replies. The common rules of the Gate card follow the structure of i-have-adhd, a set of writing principles that make a text clear at a glance and leave the reader knowing the next step. `post` hands cards to the CLI's card command, which collapses earlier cards of the same stage |
+| Release | release-please on GitHub, semantic-release on GitLab |
+
+**Where each document lives, and in what format** (s10x sets only the formats it reads and writes itself; everything else keeps its tool's own format):
+
+| Document | Where | Format | Who sets the format |
+| --- | --- | --- | --- |
+| Request, completion conditions, record of decisions | issue body | Markdown | s10x (`create-issue`) |
+| Acceptance scenarios | `docs/features/<feature>.md` | Markdown | s10x (`feature-files`) |
+| Verification evidence | Locally: `.s10x/evidence/<number>/` in the worktree, outside git. Once published: the issue's evidence release, which only people with write access to the repo see. The delivery report's screenshots: PR attachments, which people with read access see on a private repo and anyone sees on a public repo. Both stay after the issue closes | command output, PNG and other images | the verification skill |
+| UX flows, error screens, empty screens | scenarios in `docs/features/` | Markdown | s10x (`feature-files`) |
+| Design system | tokens and components in the code | code | not set |
+| Long-term UX research | `docs/ux/` | Markdown | not set |
+| Status comment, cards, reply records | issue comments | Markdown with the s10x marker | s10x |
+| PR description | PR or MR | Markdown (produced by `delivery-report`) | s10x |
+| Full test report | CI artifact | the test tool's own format (JUnit XML, Playwright HTML and so on) | the test tool |
+| Release notes | release | produced by the release tool | the release tool |
+| Repo config, profile | `.s10x.toml`, `~/.config/s10x/profile.toml` | TOML | s10x |
+
+## Appendix E: Commands, skills and installation
+
+### Commands you use
+
+| Command | Purpose |
+| --- | --- |
+| `s10x init` | Set up a new repo, set up an existing repo on a new machine, or update the setup (can run again) |
+| `s10x doctor` | Check the setup (Appendix B) |
+| `s10x next [--model <model>] [--effort <level>] <issue> [reply]` | Start an issue, reply to a card, or restart a stuck stage. `--model` and `--effort` set the model and effort of the issue's later sessions |
+| `s10x list [--status <status>,... \| -s <letters>]` | List this repo's issues and their status by label. Can filter by stage, waiting for you, not started or closed. In a session, use `/s10x:list` |
+| `s10x info <issue>` | Print one issue's details: stage, status comment, worktree, PR, the card waiting for a reply, and the command that attaches to its session. Read-only. In a session, use `/s10x:info` |
+| `s10x inbox [--push]` | See whether anything waits for you. `--push` is for the push schedule (section 7) |
+| `s10x triage [--dry-run <issue>...]` | Judge whether issues that have not started can start, and start those that can. For a schedule (section 7, "Automatic start"). `--dry-run` judges only the given issues and prints the results |
+| `s10x metrics [--json]` | List each issue's flow metrics and a summary from GitHub's existing records: time in each stage, waiting time, Gate rounds sent back, exception cards, defects after release and the completion rate. Read-only. `--json` prints the same data |
+| `s10x update` | Update the CLI and the plugin |
+
+The AI and the launcher also call s10x commands you do not use directly: `s10x handoff <issue> [reply]` for handoffs, and the commands that change stage labels, post cards, write replies, count test changes, and start and end sessions.
+
+**Skills**: the s10x plugin packages these skills: `next`, `list`, `info`, `handoff`; the stage skills `build` and `ship`; the shared `sharpen`, `tidy`, `feature-files`, `create-pr`, `create-issue`, `create-issue-and-start`, `delivery-report`, `review`, `writing` and `post`; `triage`, which judges whether an issue can start; `setup`, which sets up `.s10x.toml`; and `create-verification-skill`, `maintain-verification-skill` and `correct`. Who calls each skill:
+
+- Only you call `next`, `list` and `info`.
+- You call `create-issue` and `create-issue-and-start`, or the AI calls them when you ask or agree. `create-issue-and-start` runs `s10x next` after it opens the issue, to start it. `build` does not call them.
+- You or a skill call `handoff`.
+- The judging agent of `s10x triage` calls `triage`, and you can call it directly. It only prints its judgement and writes nothing.
+- The setup agent of `s10x init` calls `setup`, and you can call it directly.
+- You call `create-verification-skill`. `build` also calls it after you agree on an exception card, when it finds no verification skill.
+- Only you call `maintain-verification-skill` and `correct`.
+- `build` calls `tidy`, `create-pr` and `delivery-report`, and you can call them directly.
+- You can call the stage skills directly with `/s10x:<skill>`. next and the rules for reading replies also make the AI call a stage skill.
+- Skills call the other skills; they do not appear in the `/` menu.
+
+The plugin has three hooks:
+
+- After the AI tool compacts the session, remind the AI to finish the step at hand and hand off.
+- When a session the launcher started gets its first prompt, tell `s10x handoff` that the new session took over.
+- When the old session of a handoff ends its turn, end that session. When the turn printed no handoff note, first ask the AI to print it.
+
+**Principles for writing skills**:
+
+1. Simple: the fewest rules that make the normal path work. Before adding a rule to fix a problem, try deleting or changing an existing one.
+2. DRY: each rule lives in one place. Other skills call the skill that holds the rule instead of copying it. The called skill defines its own inputs. The caller only says when to call it, as in "Run the `s10x:review` skill".
+3. General: write for any repo and any issue. Never add a rule for one case met in a test.
+4. Skills are written in English.
+5. Plain sentences: follow the Controlled Language principles in the `writing` skill.
+
+**Installation**:
+
+- The one-line install command downloads `install.sh` from the repo root and runs it. `install.sh` builds and installs the CLI from GitHub's default branch with `cargo install --git`. Then it adds the marketplace with `claude plugin`. Finally it installs the s10x plugin at user scope. Later, `s10x update` updates them. The CLI is written in Rust, so Rust must be installed first. Prebuilt binaries come later.
+- The s10x git repo is itself a plugin marketplace. `s10x init` installs neither the s10x plugin nor any tool. When a tool is missing, init only lists it.
+
+**What `s10x init` does** (it can run again. init changes only s10x's own sections. Before writing, init shows all changes at once and asks once. With `--noconfirm`, init does not ask):
+
+1. Checks the required dependencies: Claude Code, git, a signed-in `gh` and gitleaks. For a missing dependency, init only prints the install command or a link to instructions; it installs nothing. When a required dependency is missing, init stops.
+2. Fetches origin's latest state. When any of these holds, init stops without writing:
+   - origin is not on GitHub.
+   - `gh`'s default repo is not origin.
+   - The main working tree is not on the default branch.
+   - The default branch differs from origin.
+3. After you agree, init writes the changes below. With `--noconfirm`, init still prints the changes, does not ask and writes them. Without a terminal and without `--noconfirm`, init only prints the changes and writes nothing.
+   - When there is no `.s10x.toml`, it creates the file with the usable workflows and the `lint` and `smoke` the setup agent proposes; the other keys are commented examples (Appendix A). When `.s10x.toml` exists, it keeps the file and does not start the setup agent.
+   - It creates the missing labels.
+   - It adds or updates the `## s10x` section in `AGENTS.md`. When there is no `CLAUDE.md`, it creates one that holds only `@AGENTS.md`.
+   - It adds `.worktrees/` and `.s10x/evidence/` to git's local exclude list.
+   - It adds the missing `launcher`, `attach` and `send` to the profile, as Appendix A says.
+4. No commit: init prints one command line for you to check and run. The line creates a new branch, commits these files, pushes, opens a PR and switches back to the default branch. While the init PR is not merged, init does not write the repo's files again.
+5. Records that this clone ran init, adds the main working tree's path to the repo list `~/.config/s10x/repos`, and finally runs `s10x doctor`.
+
+**`s10x update`** (it never changes files in a repo directly):
+
+1. Uses the s10x marketplace source that Claude Code recorded as the update source. Builds and installs the CLI from the default branch without asking. When that fails, update stops.
+2. Updates the s10x marketplace. Shows the s10x plugin's current and newest commits, and the titles of the commits between them that change plugin files. Then updates the plugin at user scope directly.
+3. Reads the repo list and lists the repos whose `## s10x` section in `AGENTS.md` differs from the new version or does not exist. update tells you to run `s10x init` in these repos. When there are such repos, update also prints a prompt for a coding agent. The prompt lists these repos, and points to the [migration notes](./migrating.md) in the marketplace clone of this update. The migration notes hold the agent's steps.
+4. When it runs in a repo that ran init, it finally runs `s10x doctor`.

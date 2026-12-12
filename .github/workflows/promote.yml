@@ -1,0 +1,31 @@
+name: promote
+
+# A maintainer runs this to point the stable channel at a released version.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version to make stable, as X.Y.Z
+        required: true
+
+permissions:
+  contents: write
+
+# Releases and promotions run one at a time, and none cancels another.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # git gets the token through gh, which reads GH_TOKEN, and GH_TOKEN is set only in this step; the checkout keeps no credentials.
+      - run: gh auth setup-git && scripts/promote.sh "$VERSION"
+        env:
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}

@@ -1,0 +1,17 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "s10x",
+  "description": "Lightweight AI development workflow for Claude Code and GitHub: each issue moves through build and ship, and the AI stops only at cards that need you",
+  "owner": {
+    "name": "saltchang"
+  },
+  "plugins": [
+    {
+      "name": "s10x",
+      "description": "Lightweight AI development workflow for Claude Code and GitHub: each issue moves through build and ship, and the AI stops only at cards that need you",
+      "source": "./",
+      "repository": "https://github.com/saltchang/s10x",
+      "homepage": "https://github.com/saltchang/s10x"
+    }
+  ]
+}
