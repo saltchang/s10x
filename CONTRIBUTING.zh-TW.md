@@ -4,19 +4,19 @@
 
 s10x 是一個附帶 CLI 的 Claude Code plugin。repo 根目錄有 `.claude-plugin/plugin.json`。每個 skill 是 `skills/<名稱>/SKILL.md`。請先安裝 README 的[需求](README.zh-TW.md#需求)列出的工具。所有參與的人都遵守[行為準則](CODE_OF_CONDUCT.zh-TW.md)。有問題時，見 [SUPPORT.zh-TW.md](SUPPORT.zh-TW.md)。
 
-## 設定 fork
+## 設定測試 repo
 
 測試 skill 時會開 issue 與 pull request，也可能 merge。只對專門用來測試的 repo 測試，不要對這個 repo 測試。
 
-1. 在 GitHub 上 fork 這個 repo。GitHub 不讓這個 repo 的擁有者 fork 到同一個帳號，所以維護者 fork 到組織或第二個帳號。
-2. 在 fork 的設定裡開啟 Issues。fork 預設關閉 Issues。
-3. clone 你的 fork，在這個 clone 裡把它設成 `gh` 的預設 repo：
+1. 在 GitHub 上建立一個測試 repo。這個 repo 的 fork 或一個新 repo 都可以，公開或私人都可以。GitHub 不讓這個 repo 的擁有者 fork 到同一個帳號，所以擁有者改建一個新 repo。
+2. 在測試 repo 的設定裡開啟 Issues。fork 預設關閉 Issues。
+3. 在你這個 repo 的 clone 裡，把測試 repo 寫進本機的 git 設定：
 
    ```sh
-   gh repo set-default <你的帳號>/s10x
+   git config s10x.testRepo <擁有者>/<repo>
    ```
 
-驗證 skill `.claude/skills/verify-s10x/SKILL.md` 會確認這個預設 repo 是 fork，只在那裡開測試 issue。
+這樣不會改變 clone 裡 `gh` 的預設 repo，所以在 clone 裡執行的 `gh` 指令仍然送到這個 repo。驗證 skill `.claude/skills/verify-s10x/SKILL.md` 會確認 `s10x.testRepo` 指向這個 repo 以外的 repo，只在那裡開測試 issue。
 
 ## 執行測試
 
@@ -38,7 +38,7 @@ scripts/check.sh
 
 ## 測試 skill
 
-對你改到的每個 skill，在全新的非互動 session 裡、對你的 fork 的 issue 執行一次。以背景指令執行 session，等它結束：
+對你改到的每個 skill，在全新的非互動 session 裡、對你的測試 repo 的 issue 執行一次。以背景指令執行 session，等它結束：
 
 ```sh
 CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 claude -p "/s10x:<skill> <參數>" --plugin-dir <這份 checkout> --setting-sources project,local --permission-mode bypassPermissions --output-format json

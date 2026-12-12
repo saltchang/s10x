@@ -26,7 +26,7 @@ This directory records the s10x features a user sees, one file per feature. When
 - The Launch and health check of `verify-s10x` are done. The CLI is built and `$run` exists.
 - For the whole run, the built CLI comes first on `PATH`, and the skills' sessions also call it. Run `export PATH="<checkout>/cli/target/debug:$PATH"`. Then `command -v s10x` prints `<checkout>/cli/target/debug/s10x`.
 - `$run/clone` is a clone of this repo's origin, made as "The CLI" in `verify-s10x` says. Scenarios that change only local state and write nothing to GitHub run there.
-- A throwaway repo is a GitHub repo used only for tests, such as the fork that `CONTRIBUTING.md` describes. Its issues, PRs, labels and merges can all be discarded. These docs do not name it.
+- A throwaway repo is a GitHub repo used only for tests, such as the test repo that `CONTRIBUTING.md` describes. Its issues, PRs, labels and merges can all be discarded. These docs do not name it.
 - `$run/scratch` is a clone of the throwaway repo. In it, run `gh repo set-default <owner>/<repo>` so that it points to the throwaway repo itself. Then run `s10x init --noconfirm`.
 - The following scenarios run only in `$run/scratch`, never in this repo itself:
   - opening an issue or PR;
