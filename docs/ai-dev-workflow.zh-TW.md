@@ -54,6 +54,8 @@ s10x 是一個指令列工具。它讓 AI（Claude Code 或 Codex）照固定流
 | 判斷留言 | `s10x triage` 貼在還沒開始的 issue 上的留言。每張 issue 只有一則判斷留言，`s10x triage` 原地更新它。它寫出這張 issue 能不能開始，以及三項判斷與各自的證據。第一行是隱藏標記，記錄判斷時的內容摘要與結論 |
 | Controlled Language | 限制句型與用詞、讓文字只有一種讀法的寫作規範 |
 | 交接說明 | 交接時 AI 印在 session 裡的一段訊息。交接說明寫明這個 session 做完了什麼、接下來從哪裡接。交接說明寫出 AI 啟動的新 session 名稱與接上指令。無法交接時，交接說明寫明原因，最後一行改為 `/clear` 後要貼上的 `/s10x:next` 指令。交接說明不貼到 issue |
+| 常設規則 | 你給的、適用於多張 issue 的指示，例如「跑測試時加上某個前綴」。每條常設規則是 repo 主目錄 `.s10x/rules/` 裡的一個檔案（附錄 A） |
+| orchestrator | 代你管理多張 issue 的 session |
 
 ## 流程總覽
 
@@ -83,7 +85,7 @@ s10x 是一個指令列工具。它讓 AI（Claude Code 或 Codex）照固定流
 
 **關閉 issue**：issue 做完時，s10x 關閉它。決定不做時，GitHub 可以把關閉原因設成「not planned」。GitLab 沒有關閉原因，所以 s10x 改加一個 `s10x:not-planned` label，表示不做了。
 
-**工作目錄**：每張 issue 有自己的 worktree，也就是同一個 repo 另外 checkout 出來的工作目錄。s10x 把 worktree 放在 repo 的 `.worktrees/` 底下。s10x 把 `.worktrees/` 與 `.s10x/evidence/` 加進 git 的本機排除清單，所以驗證證據不進 git。還沒發布到證據 release 的證據只在這台機器的 worktree 裡。AI 每做完一步就 commit 並 push，所以換機器也能繼續進行。s10x 從 tracker 讀取 repo 的預設 branch，不寫死 `main`。每次執行 `s10x next` 時，s10x 把主目錄的預設 branch fast-forward 到最新版本，不切換 branch。做不到時，s10x 跳過這一步。s10x 會說明跳過的原因。issue 關閉時，ship 刪除它的 branch 和 worktree，保留證據 release 與 PR 的附件。build 為取得證據另外建立的 branch、PR、issue、release 或 label 叫測試資源。build 取得證據後就刪除測試資源，ship 再刪除 build 留下的。issue 在其他情況關閉時，以及 worktree 留在其他機器上時，s10x 不會馬上清理留下的項目。留下這些項目的那台機器下次對這張 issue 執行 `s10x next` 時，s10x 刪除確定可以刪的項目。其餘項目交給 `/s10x:next` 判斷。
+**工作目錄**：每張 issue 有自己的 worktree，也就是同一個 repo 另外 checkout 出來的工作目錄。s10x 把 worktree 放在 repo 的 `.worktrees/` 底下。s10x 把 `.worktrees/`、`.s10x/evidence/` 與 `.s10x/rules/` 加進 git 的本機排除清單，所以驗證證據與常設規則不進 git。還沒發布到證據 release 的證據只在這台機器的 worktree 裡。AI 每做完一步就 commit 並 push，所以換機器也能繼續進行。s10x 從 tracker 讀取 repo 的預設 branch，不寫死 `main`。每次執行 `s10x next` 時，s10x 把主目錄的預設 branch fast-forward 到最新版本，不切換 branch。做不到時，s10x 跳過這一步。s10x 會說明跳過的原因。issue 關閉時，ship 刪除它的 branch 和 worktree，保留證據 release 與 PR 的附件。build 為取得證據另外建立的 branch、PR、issue、release 或 label 叫測試資源。build 取得證據後就刪除測試資源，ship 再刪除 build 留下的。issue 在其他情況關閉時，以及 worktree 留在其他機器上時，s10x 不會馬上清理留下的項目。留下這些項目的那台機器下次對這張 issue 執行 `s10x next` 時，s10x 刪除確定可以刪的項目。其餘項目交給 `/s10x:next` 判斷。
 
 **每個 clone 第一次用 `s10x next` 前，要先執行 `s10x init`**。init 把「執行過」記在這個 clone 的 git 目錄，不進版控。所以換機器或重新 clone 後，都要再執行一次 init。在沒執行過 init 的 clone 上，`s10x next` 不建立 worktree、不啟動 session，只提示你先執行 init。已關閉 issue 能確定刪除的項目，`s10x next` 照常清理。需要判斷的項目，`s10x next` 也改為提示。doctor 有 ✗ 時，`s10x next` 照常啟動。
 
@@ -405,6 +407,7 @@ bug 跟哪張 issue 有關，由人在檢討時確認。檢討要註明統計到
 | 核心 | s10x 本身 | 流程、卡片格式、停止規則、安全規則。**不能覆寫** |
 | Repo | `<repo>/.s10x.toml` | 核准者名單（沒填時是 repo owner）；setup（安裝依賴）、test、build、lint、preview、smoke、上線監控指令；部署和 rollback 的 CI 觸發方式；branch 名稱範本。s10x 從 git remote 判斷 tracker。自架 GitLab 用自訂網域時，要手動指定 tracker |
 | Repo（給 AI 的指示） | `AGENTS.md`（init 寫入的 `## s10x` 段落，以及你自己加的 `## s10x: <階段>` 小節） | 這個專案在各階段的額外指示。這些指示只能追加 |
+| Clone（給 AI 的指示） | repo 主目錄的 `.s10x/rules/`，每條常設規則一個檔案 | 這個 repo 在這台機器上、不進 git 的指示。這些指示只能追加 |
 | Profile | `~/.config/s10x/profile.toml` | launcher 範本（含要不要開啟 Remote Control）；接上 session 的指令範本 `attach`；把標準輸入送進目前 session 輸入的指令 `send`（交接與更新顯示名稱用）；各 AI 工具的啟動方式；推播 webhook 檔案的路徑 `push_webhook_file`；各 AI 工具的帳號；憑證從哪裡取得；`stale_hours`；`s10x triage` 同時正在工作的 session 上限 `max_sessions`（預設 2）；這台機器的 Claude Code 設定目錄清單 `claude_config_dirs` |
 | Profile（給 AI 的指示） | 該 profile 的使用者層 `CLAUDE.md` 或 `AGENTS.md` | 回覆語言、寫作風格 |
 
@@ -427,6 +430,12 @@ send = 'if [ -n "${ZMX_SESSION:-}" ]; then zmx send "${ZMX_SESSION:-}"; elif [ -
 ```
 
 `claude_config_dirs` 是選填的字串陣列。它列出這台機器的 Claude Code 設定目錄，例如 `claude_config_dirs = ["~/.claude", "~/.claude-b"]`。每個路徑是絕對路徑，或以 `~/` 開頭代表家目錄。有設定時，`s10x update` 只更新清單裡每個設定目錄的 s10x plugin。有設定時，`s10x doctor` 的「s10x plugin」檢查也逐一檢查清單。沒有設定或是空陣列時，兩者只處理當下的設定目錄。
+
+**常設規則**：每條常設規則寫成 repo 主目錄 `.s10x/rules/` 裡的一個檔案。檔名由你決定。session 每次執行 `/s10x:next` 時，讀這裡的每個檔案，並在整個執行過程遵守。`s10x next` 啟動的 session 與交接後接手的 session 都從 `/s10x:next` 開始，所以不必再傳一次規則。review 的 subagent 讀同一批檔案。你刪掉檔案之後才啟動的 session 不遵守那條規則。
+
+- `.s10x/rules/` 只存在這個 clone，git 的本機排除清單讓它不進 git。只有能在這台機器寫檔的人能加規則。session 不把 issue 的內文或留言當成常設規則。
+- orchestrator 加一個檔案來加規則。任務結束時，它刪掉自己加的檔案，其他檔案保持不變。
+- 三個放指示的位置按指示的適用範圍分工。`AGENTS.md` 放適用於所有在這個 repo 工作的人的指示，會進 git。`.s10x/rules/` 放只適用於這台機器上這個 repo 的指示，例如跑測試時的記憶體上限。使用者層的 `CLAUDE.md` 或 `AGENTS.md` 放適用於這台機器上每個 repo 的指示，例如回覆語言。
 
 v1 每台機器只有一個 profile。profile 只記錄憑證從哪裡取得，所以可以放進 dotfiles 同步。
 
@@ -591,7 +600,7 @@ plugin 自帶三個 hook：
    - 沒有 `.s10x.toml` 時，建立檔案，填入可用的 workflow 與 setup agent 提議的 `lint`、`smoke`，其他鍵是註解範例（附錄 A）。已經有 `.s10x.toml` 時，就沿用，也不啟動 setup agent。
    - 建立缺少的 label。
    - 在 `AGENTS.md` 加上或更新 `## s10x` 段落。沒有 `CLAUDE.md` 時，建立只含 `@AGENTS.md` 的檔案。
-   - 把 `.worktrees/` 與 `.s10x/evidence/` 加進 git 的本機排除清單。
+   - 把 `.worktrees/`、`.s10x/evidence/` 與 `.s10x/rules/` 加進 git 的本機排除清單。
    - 照附錄 A 補上 profile 缺少的 `launcher`、`attach` 與 `send`。
 4. 不 commit：init 印出一行指令，由你檢查後執行。這行指令開新 branch、commit 這些檔案、push、開 PR，再切回預設 branch。init PR 還沒合併時，init 不重新寫入 repo 的檔案。
 5. 記錄這個 clone 執行過 init。把主目錄的路徑加進 repo 清單 `~/.config/s10x/repos`。最後執行 `s10x doctor`。

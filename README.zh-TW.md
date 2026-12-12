@@ -67,7 +67,7 @@ skill 呼叫 `s10x` CLI 來改階段 label、貼卡片，並把每則回覆記�
 - repo 沒有 `.s10x.toml` 時，它建立一個。它填入找到的 `release`、`deploy` 與 `rollback` workflow，以及 `s10x:setup` skill 提議的 `lint` 與 `smoke`。其他鍵是註解範例。repo 已有這個檔案時，它不改動。之後要檢查時，在 Claude Code 執行 `/s10x:setup`。
 - 它建立缺少的 label：`stage:building`、`stage:shipping`、`stage:shipped` 與 `needs:human`。
 - 它新增或更新 `AGENTS.md` 的 `## s10x` 段落，不動檔案的其他部分，包括你自己的 `## s10x: <階段>` 小節。repo 沒有 `CLAUDE.md` 時，它建立一個只含 `@AGENTS.md` 的檔案。
-- 它把 `.worktrees/` 與 `.s10x/evidence/` 加進這個 clone 的本機排除清單。
+- 它把 `.worktrees/`、`.s10x/evidence/` 與 `.s10x/rules/` 加進這個 clone 的本機排除清單。
 
 要不經詢問就寫入時，執行 `s10x init --noconfirm`。它仍然印出變更。沒有終端機時，例如 AI 替你執行，不帶 `--noconfirm` 的 `s10x init` 只印出變更，然後以失敗結束。它從不 commit。它改為印出一行指令：用 gitleaks 掃描它的檔案、在新 branch 上 commit、push、開 pull request，再切回預設 branch。這個 pull request 包含它列出的每個檔案的全部內容，包括你對這些檔案還沒 commit 的修改。執行這行指令前，先用 `git diff HEAD` 檢查。檢查檔案、執行這行指令、merge 這個 pull request，然後執行 `git pull --ff-only`。這個 pull request 還開著時，`s10x init` 不寫入 repo 的檔案。
 

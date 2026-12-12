@@ -535,13 +535,13 @@ fn leaves_an_existing_claude_md_alone() {
 // 本機排除清單
 
 #[test]
-fn adds_worktrees_and_evidence_to_the_exclude_list() {
+fn adds_worktrees_evidence_and_rules_to_the_exclude_list() {
     let t = T::new("init");
     t.write(".git/info/exclude", "*.log\n");
     init(&t, "y\n");
     assert_eq!(
         t.read(".git/info/exclude"),
-        "*.log\n.worktrees/\n.s10x/evidence/\n"
+        "*.log\n.worktrees/\n.s10x/evidence/\n.s10x/rules/\n"
     );
 }
 

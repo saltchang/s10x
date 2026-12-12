@@ -254,7 +254,7 @@ fn starts_a_new_issue_from_the_latest_default_branch() {
         t.sh(&t.repo, "git rev-parse origin/main")
     );
     let exclude = t.sh(&t.repo, "cat .git/info/exclude");
-    for line in [".worktrees/", ".s10x/evidence/"] {
+    for line in [".worktrees/", ".s10x/evidence/", ".s10x/rules/"] {
         assert!(exclude.lines().any(|l| l == line), "{exclude}");
     }
     assert_eq!(t.claude_args().unwrap(), ["/s10x:next 7"]);

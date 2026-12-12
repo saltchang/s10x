@@ -371,8 +371,8 @@ fn repo_list_text() -> String {
 
 const NOT_INIT: &str = "s10x init has not run in this clone: run s10x init in the repo first";
 
-/// What the local exclude list must hold: s10x's worktrees, and verification evidence, which stays out of git.
-const EXCLUDED: [&str; 2] = [".worktrees/", ".s10x/evidence/"];
+/// What the local exclude list must hold: s10x's worktrees, and the verification evidence and standing rules, which stay out of git.
+const EXCLUDED: [&str; 3] = [".worktrees/", ".s10x/evidence/", ".s10x/rules/"];
 
 /// The local exclude list: its path, its text, and its text with every line of `EXCLUDED` in it.
 fn exclude(main: &Path) -> R<(PathBuf, String, String)> {
