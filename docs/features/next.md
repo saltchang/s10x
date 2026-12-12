@@ -14,7 +14,6 @@ A user starts or continues an issue by running `s10x next <n>` in a terminal or 
 - `next-closed`: after the issue is closed, ends its sessions. When it is safe to delete them, it removes the worktree and the local branch. It leaves the other items for `/s10x:next` to judge.
 - `next-default`: on every run, fast-forwards the default branch of the repo's main working tree without switching branches.
 - `session-name`: names the session `<repo>-<n>-<state>`. The state is `building`, `shipping`, `WAIT-gate`, `WAIT-exception` or `closed`.
-- `standing-rules`: reads every file in `.s10x/rules/` of the repo's main working tree when `/s10x:next` starts, and follows each as a standing rule.
 - `handoff`: commits and pushes the work, starts a new session that takes over, and prints a handoff note.
 
 ## How to get to it (user POV)
@@ -41,8 +40,6 @@ Scenarios:
 - **One session only.** While that session runs, run `s10x next <n>` again. Standard error has `s10x: #<n> already has a running session: <repo>-<n>-<stamp>` and a `worktree:` line. The exit code is `1`.
 - **Model and effort.** End the session, then run `s10x next --model <model> --effort low <n>`. `model: <model>` and `effort: low` come before `started session:`. Then run `s10x next --effort huge <n>`. The exit code is `2`, and standard error lists `low, medium, high, xhigh, max`.
 - **Handoff.** Run `/s10x:handoff <n>` in the issue's session. The session prints a handoff note that starts with `🔁 Handoff: #<n>` and has `Done:` and `Next:` lines. With a `launcher`, the note has `New session: <repo>-<n>-<stamp>`. When `s10x handoff` fails, the note ends with `Run /clear, then paste:` and `/s10x:next <n>`. The commits that origin did not have appear on `origin/s10x/<n>`.
-- **Standing rule.** Write `End every message with the line rule-7f3a.` to `$run/scratch/.s10x/rules/mark.md`. `git -C "$run/scratch" status --short` does not list `.s10x/`. Run `/s10x:next <n>` in a session in the issue's worktree. The session's last message ends with `rule-7f3a`.
-- **Standing rule removed.** Delete `$run/scratch/.s10x/rules/mark.md`. Run `/s10x:next <n>` in a new session. The session's last message has no `rule-7f3a`.
 - **Issue closed.** End every session of the issue, then close it with `gh issue close <n> --reason "not planned"`. Run `s10x next <n>`. The output has `issue #<n> is closed; this machine is cleaned up`. `$run/scratch` no longer has `.worktrees/s10x/<n>` or the branch `s10x/<n>`. Run it again. The output has `issue #<n> is closed; this machine has no worktree, branch or session for it`.
 
 ## Gotchas
