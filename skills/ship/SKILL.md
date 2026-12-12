@@ -89,7 +89,7 @@ When any of these happens, handle it by the steps below:
    - Look for another open issue with that label and `needs:human` whose latest card is an exception card from this skill for a shared blocker. When there is one, that card is the shared blocker card. Update the status comment with a link to that card, with `needs_you=true`, and stop without posting a card.
 3. Post an exception card with the options of retrying the failed step, or handling it by hand. After a rollback, retrying starts from `deploy`. Handling it by hand leaves the issue open with `stage:shipping` for the requester to close when done. For a shared blocker, the risk links both failed runs. It lists the open issues with the label `s10x-blocked:shared`. It also links to the issue list filtered by that label, which shows the issues that join later.
 
-When every step of this section succeeded, the release also shipped the changes of the other open issues with the label `s10x-blocked:shared`. For each of them, run step 4 with its latest Gate card, then finish it by section 7, as if you ran this skill for it.
+When every step of this section succeeded, the release also shipped the changes of the other open issues with the label `s10x-blocked:shared`. For each of them, run step 4 with its latest Gate card. Then finish it by section 7, as if you ran this skill for it.
 
 ## 7. Finish
 
