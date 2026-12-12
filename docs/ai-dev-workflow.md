@@ -175,7 +175,7 @@ Before it stops, the AI always leaves a state you can see. It may stop in only 4
 - Unclear feedback in development.
 - A failed smoke test or test after the release.
 - A check on the PR that development cannot fix before the Gate card.
-- Behaviour that clearly differs from what you approved, after the release syncs with the default branch: a conflict that cannot keep both sides, or a blocking problem that review finds after ship resolved conflicts. A sync after your approval causes no other card.
+- Behaviour that clearly differs from what you approved, after the release syncs with the default branch: a conflict that cannot keep both sides, or a blocking problem that review finds after ship resolved conflicts.
 - Changes on the default branch from an earlier failed release, not yet fixed, that this release would publish too. A release publishes every unpublished change on the default branch together; it cannot pick only this issue's change. So the AI first asks you whether to release them together. Other unpublished changes are already merged into the default branch, and you already accepted them. So the AI releases them together without asking, and lists them in the comment that closes the issue.
 
 ## 5. Cards
