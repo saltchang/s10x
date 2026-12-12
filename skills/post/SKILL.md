@@ -35,6 +35,12 @@ Push the branch by name to the same name on origin.
 
 Name each branch other than `s10x/<n>` that you push for issue `<n>` as `s10x/<n>-<name>`, such as `s10x/<n>-proof-lint`.
 
+## Checks
+
+The repo has CI when a workflow under `.github/workflows/` runs on the issue's PR. Such a workflow triggers on `pull_request` or on a push to `s10x/<n>`, after its branch and path filters.
+
+Wait for the checks on the PR head with `s10x _wait-checks <pr> --workflow <name>`, with one `--workflow` for each such workflow. Name each workflow by its `name:`, or by its path from the repo root, such as `.github/workflows/ci.yml`, when it has no `name:`. When a check fails or the time runs out, the command exits with a non-zero code.
+
 ## Test resources
 
 A test resource is anything you create on GitHub only to get evidence. Examples are a branch other than `s10x/<n>`, its PR, and a test issue, release or label. Once you have its evidence, delete it. Deleting a branch closes its PR. A CI run's link stays valid after its PR closes.

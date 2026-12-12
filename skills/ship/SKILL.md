@@ -50,15 +50,21 @@ Only when `.s10x.toml` on `origin/<default>` sets `release` or `deploy` under `[
 
 ## 4. Sync
 
-1. When `s10x/<n>` is behind `origin/<default>`, merge `origin/<default>` into it. Never rebase or force push. On conflicts, judge each one:
-   - When every conflict can keep both sides' changes, resolve them so and commit with the trailer `S10x-Ship: resolved-conflicts`. Push with the `s10x:post` skill, then run the `s10x:review` skill with `<n>`. Act only on its blocking problems. When there are any, post an exception card based on the merge commit. Its only option is going back to development.
-   - Otherwise abort the merge. Examples are contradictory changes to the same behaviour on the two sides, or one side deleting a file the other modifies. Post an exception card that lists each conflict that cannot keep both sides, with both sides' changes. Its options are taking the PR's side for all of them, taking `<default>`'s side for all of them, or going back to development. After the requester picks a side, merge again. Resolve the listed conflicts by the pick and the others as above, then carry on as in the first case.
-2. Push with the `s10x:post` skill.
+When `s10x/<n>` is behind `origin/<default>`, merge `origin/<default>` into it. Never rebase or force push.
+
+- With no conflict, push with the `s10x:post` skill.
+- On conflicts, resolve each one yourself, so that the behaviour the requester approved and the changes of `<default>` both hold. Commit with the trailer `S10x-Ship: resolved-conflicts`. Push with the `s10x:post` skill, then run the `s10x:review` skill with `<n>`. Act only on its blocking problems.
+
+Because of a sync, post an exception card only in these cases:
+
+- A conflict has no resolution that keeps both, such as contradictory changes to the same behaviour on the two sides. Then the behaviour clearly differs from what the requester approved. Abort the merge. The card lists each such conflict with both sides' changes. Its only option is going back to development.
+- The review reports a blocking problem. Then the behaviour also clearly differs. The card is based on the merge commit and lists each blocking problem. Its only option is going back to development.
+- A check fails or runs late on the merge commit. Section 5 holds that card.
 
 ## 5. Wait for CI and merge
 
-1. When the repo has no CI, as the no-CI line of the Gate card in the `s10x:build` skill defines it, go to step 3.
-2. Wait for the checks with `s10x _wait-checks <pr> --workflow <name>`, with one `--workflow` for each workflow that runs on this PR, as that line defines it. Name each workflow by its `name:`, or by its path from the repo root, such as `.github/workflows/ci.yml`, when it has no `name:`. When the command exits with a non-zero code, post an exception card with what it printed and the link of each failed check. Its options are waiting for the checks again, or going back to development.
+1. When the repo has no CI, as the `s10x:post` skill defines it, go to step 3.
+2. Wait for the checks, as that skill says. When the command exits with a non-zero code, post an exception card with what it printed and the link of each failed check. Its options are waiting for the checks again, or going back to development.
 3. Run the check of section 2 again on the current PR head, without changing labels. Then merge with `gh pr merge <pr> --match-head-commit <PR head>`. When the repo does not allow squash, use a merge commit. Otherwise squash. Use the PR title, a space and `(#<PR number>)` as the subject, and `Refs #<n>` as the body.
 
 ## 6. Release, deploy and smoke test
