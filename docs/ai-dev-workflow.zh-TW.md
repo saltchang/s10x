@@ -61,7 +61,7 @@ s10x 是一個指令列工具。它讓 AI（Claude Code 或 Codex）照固定流
 | --- | --- | --- | --- | --- |
 | 待辦 | 發現問題時建立 issue，建立前先查有沒有重複。排程執行 `s10x triage` 時，判斷新的或內容有更新的 issue，啟動可以開始的 issue | 建立 issue，或執行 `s10x next 42` 表示「要做這張」 | issue、判斷留言 | — |
 | 開發 `stage:building` | 讀 issue 與現況 → issue 沒有完成條件時，`sharpen` 自己決定能決定的事，只有你能決定的問題才貼例外卡 → 建立 draft PR → 依工作類型實作 → `tidy` → 沒有驗證 skill 時貼例外卡，你同意後建立 → 行為改變時更新 `docs/features/` → lint → review（在應用程式上驗證）與修正：修正包含找出同類問題。修了 blocking 問題時再 review 一次，重複到沒有 blocking 問題。每次 review 後發布證據到證據 release → 交付報告 → PR 改成 ready | — | 程式碼、測試、feature file、證據、PR 說明 | **Gate：驗收** |
-| 上線 `stage:shipping` | 確認 PR 是 Gate 核准的版本 → 同步預設 branch → 等 CI → merge → release → 部署 → smoke test → 關閉 issue | — | release、檢查結果 | 完成。失敗時貼例外卡。有設定 rollback、而且沒有資料遷移時，先 rollback 再貼例外卡 |
+| 上線 `stage:shipping` | 確認 PR 是 Gate 核准的版本 → 同步預設 branch → 等 CI → merge → release → 部署 → smoke test → 上線後測試 → 關閉 issue | — | release、檢查結果 | 完成。失敗時貼例外卡。有設定 rollback、而且沒有資料遷移時，先 rollback 再貼例外卡 |
 
 - **一張 issue 對應一條 branch、一個 PR，過一次 Gate。** AI 自己決定 commit 的時機，commit 到同一條 branch。commit message 寫出這個 commit 完成的完成條件。中斷後，AI 依 branch 的 commit、狀態留言寫的下一步與完成條件，判斷從哪裡繼續。s10x 不另外建立 sub-issue。你只驗收整張 issue。
 - **套件更新**不經過 s10x。套件更新交給 Dependabot 或 Renovate。它們只自動合併 patch 和 minor 版本。
@@ -162,7 +162,7 @@ s10x 核心不綁 Remote Control。只要你看得到 launcher 啟動的 session
 - 違反 issue 寫的需求。
 - 破壞既有功能。
 - 完成條件或驗收情境在應用程式上驗證失敗。
-- 完成條件或驗收情境既沒有驗證，也沒有標成沒測到並寫明原因。
+- 完成條件或驗收情境既沒有驗證，也沒有標成上線後測試或沒測到並寫明原因。上線後測試指只能在 merge 或 release 之後執行的測試。AI 不為這種測試問你。ship 在上線後執行它。
 - 有資料、安全或上線風險。
 
 **什麼時候貼例外卡**：
@@ -214,7 +214,7 @@ s10x 核心不綁 Remote Control。只要你看得到 launcher 啟動的 session
 
 | 卡片 | 檢查項目 | 時間 |
 | --- | --- | --- |
-| Gate 卡（驗收） | ① 交付報告的每條變更與它的前後截圖或實際輸出（只改文件的變更不附）：行為與產出是否符合預期 ② AI 理解的目標對不對 ③ 交付報告 Decisions 裡的決定要不要推翻。review 在應用程式上驗證每條完成條件與受影響的情境。review 留下驗證的證據。證據在證據 release | 約 10 分鐘 |
+| Gate 卡（驗收） | ① 交付報告的每條變更與它的前後截圖或實際輸出（只改文件的變更不附）：行為與產出是否符合預期 ② AI 理解的目標對不對 ③ 交付報告 Decisions 裡的決定要不要推翻 ④ 卡片列出的沒測到項目與各自的原因：核准就是接受它們沒測到。review 在應用程式上驗證每條完成條件與受影響的情境。review 留下驗證的證據。證據在證據 release | 約 10 分鐘 |
 | 例外卡 | ① 風險是什麼 ② 1 到 3 個有編號的選項和推薦，以及上線有風險時的還原方式 ③ 選一個。卡片只有一個選項時，回「核准」就照做 | 約 5 分鐘 |
 
 - **找出同類問題**：AI 改到一個地方時，要找出所有類似的地方。在這張 issue 範圍內的地方，AI 一起改。範圍外的地方，AI 不改。問題在真實使用的正常路徑上會發生、而且現有流程沒有處理它時，AI 把它寫在交付報告的 Followups，由你決定要不要開 issue。AI 不自己開 issue。不符合這兩個條件時，AI 把問題與理由寫在交付報告的 Decisions。

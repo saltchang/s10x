@@ -41,7 +41,7 @@ Before you start the Check subagent, start the verification subagent with the br
 
    Before saving any evidence, check that it shows no host name, internal address, local account name, secret or real personal data. When it does, edit, retake or crop it. When you cannot, leave it out and say why.
 4. Clean up as the verification skill says, keeping the evidence.
-5. Report each completion condition and each scenario as passed, failed or not tested, with the reason and where its evidence is. Save the report, with the commit you verified, as `.s10x/evidence/<n>/verification-report.md`.
+5. Report each completion condition and each scenario as passed, failed, after the release or not tested, with the reason and where its evidence is. After the release means that a test can run only after the merge or the release. For each such item, give the test that ship runs after the release. Save the report, with the commit you verified, as `.s10x/evidence/<n>/verification-report.md`.
 
 ## Check
 
@@ -56,7 +56,7 @@ Report three lists, each item with its file and line or section:
 1. Blocking problems. Prove each one by a run against the real code, such as a failing test or command output that shows the wrong behaviour. Give the command, its output and the output the issue requires. Keep the files of a run under `.s10x/evidence/<n>/`. A blocking problem is one of these:
    - a change that breaks or lacks what the requester asked for;
    - broken existing behaviour;
-   - a completion condition or scenario that failed on the app, or that was neither verified nor marked as not tested with a reason;
+   - a completion condition or scenario that failed on the app, or that was neither verified nor marked as after the release or not tested with a reason;
    - a data, security or release risk.
 2. Other problems: everything else. List here each problem you could not prove by a run, with what stopped the run.
 3. Content in the code and docs the PR changes that is unneeded or repeated and can be deleted, merged or simplified. Give each item one sentence on why. Feature files are also the list of scenarios a later change reruns to find regressions. Therefore never list a scenario only because it goes beyond the issue's `Completion conditions`.

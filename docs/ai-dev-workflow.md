@@ -61,7 +61,7 @@ You can type these two commands in a terminal yourself. You can also ask the AI 
 | --- | --- | --- | --- | --- |
 | Backlog | Opens an issue when it finds a problem, after checking for duplicates. When `s10x triage` runs on a schedule, judges new or updated issues and starts those that can start | Open an issue, or run `s10x next 42` to say "do this one" | issue, triage comment | — |
 | Development `stage:building` | Reads the issue and the current code → when the issue has no completion conditions, `sharpen` decides what it can, and posts an exception card only for questions only you can answer → opens a draft PR → implements by the kind of work → `tidy` → with no verification skill, posts an exception card and creates one after you agree → updates `docs/features/` when behaviour changes → lint → review (verification on the app) and fixes, including finding problems of the same kind. After a blocking problem is fixed, reviews again, until no blocking problem is left. After each review, publishes the evidence to the evidence release → delivery report → marks the PR ready | — | code, tests, feature files, evidence, PR description | **Gate: acceptance** |
-| Release `stage:shipping` | Checks that the PR is the version the Gate approved → syncs with the default branch → waits for CI → merges → releases → deploys → smoke test → closes the issue | — | release, check results | Done. On a failure, posts an exception card. When a rollback is set up and there is no data migration, rolls back first, then posts the exception card |
+| Release `stage:shipping` | Checks that the PR is the version the Gate approved → syncs with the default branch → waits for CI → merges → releases → deploys → smoke test → tests planned for after the release → closes the issue | — | release, check results | Done. On a failure, posts an exception card. When a rollback is set up and there is no data migration, rolls back first, then posts the exception card |
 
 - **One issue has one branch and one PR, and passes the Gate once.** The AI decides when to commit, always to the same branch. A commit message names the completion conditions that the commit completes. After an interruption, the AI uses the branch's commits, the next step in the status comment and the completion conditions to decide where to go on. s10x creates no sub-issues. You accept the issue as a whole.
 - **Dependency updates** do not go through s10x. Dependabot or Renovate handle them. They merge only patch and minor versions automatically.
@@ -162,7 +162,7 @@ Before it stops, the AI always leaves a state you can see. It may stop in only 4
 - It breaks a requirement written in the issue.
 - It breaks an existing feature.
 - A completion condition or an acceptance scenario fails verification on the app.
-- A completion condition or an acceptance scenario was neither verified nor marked as not tested with a reason.
+- A completion condition or an acceptance scenario was neither verified nor marked as after the release or not tested with a reason. After the release means that a test can run only after the merge or the release. The AI does not ask you about such a test. Ship runs it after the release.
 - It brings a data, security or release risk.
 
 **When to post an exception card**:
@@ -214,7 +214,7 @@ Reply: run s10x next 42 and type approve or your feedback
 
 | Card | What to check | Time |
 | --- | --- | --- |
-| Gate card (acceptance) | ① Each change in the delivery report with its before and after screenshots or real output (none for a change to docs only): do the behaviour and the output match what you expect? ② Is the goal as the AI understands it right? ③ Should any decision under Decisions in the delivery report be overturned? Review verifies each completion condition and each affected scenario on the app and keeps the evidence. The evidence is in the evidence release | about 10 minutes |
+| Gate card (acceptance) | ① Each change in the delivery report with its before and after screenshots or real output (none for a change to docs only): do the behaviour and the output match what you expect? ② Is the goal as the AI understands it right? ③ Should any decision under Decisions in the delivery report be overturned? ④ The items not tested, each with its reason, listed on the card: approving accepts them as not tested. Review verifies each completion condition and each affected scenario on the app and keeps the evidence. The evidence is in the evidence release | about 10 minutes |
 | Exception card | ① What is the risk? ② 1 to 3 numbered options with a recommendation, and how to undo the release when the release is at risk ③ Pick one. When the card has only one option, `approve` carries it out | about 5 minutes |
 
 - **Find problems of the same kind**: when the AI changes one place, it finds every similar place. It changes those within the issue's scope, and leaves those outside it. When the problem happens on the normal path of real use, and the current flow does not handle it, the AI writes it under Followups in the delivery report, and you decide whether to open an issue. The AI never opens an issue itself. When the problem meets neither of these two conditions, the AI writes it with its reason under Decisions in the delivery report.

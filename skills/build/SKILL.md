@@ -78,8 +78,7 @@ Commit when you see fit. Write `Refs #<n>` in each commit message, and the compl
 7. Fix the blocking problems. For each one, look for the same problem elsewhere. Fix the other problems that need work too. Fix each problem within the issue's scope. Never open an issue.
 8. When you fixed a blocking problem, commit, push with the `s10x:post` skill and return to step 4.
 9. When you changed only other things, commit and push with the `s10x:post` skill. Run the repo's tests and the lint of step 4 again. When the change touches code that a verified completion condition or scenario covers, run the `s10x:review` skill again. Then publish the evidence again with the `s10x:post` skill. A completion condition or scenario that fails there is a blocking problem: return to step 7.
-10. The verification report may mark completion conditions or scenarios as not tested. Then post an exception card that gives their number. It links to the verification report as the `s10x:post` skill says. The report gives the reason for each. Its options are to verify them once the reason is resolved, or to go on with them marked as not tested. After the requester picks going on, post no such card again for them.
-11. Run the `s10x:delivery-report` skill.
+10. Run the `s10x:delivery-report` skill.
 
 ## 5. Post the Gate card
 
@@ -89,6 +88,8 @@ Card template:
 
 ```markdown
 🟡 Needs you: Gate (acceptance) #<n> <issue title> (about 10 minutes)
+Not tested: <number> items. Approving accepts them as not tested:   (only when the verification report marks items as not tested)
+- <one line per item, with its reason>
 ⚠️ This repo has no CI. Approving also agrees to merge without CI   (only when no workflow under `.github/workflows/` runs on this PR: none triggers on `pull_request` or on a push to `s10x/<n>`, after its branch and path filters)
 Goal as the AI understands it: <one sentence on the requester's goal and the problem it solves>
 Next step: open the delivery report and check each change with its evidence: [delivery report](<PR URL>)

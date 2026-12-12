@@ -67,6 +67,7 @@ Read `[ship]` in `.s10x.toml` on `origin/<default>`. `release`, `deploy` and `ro
 1. When `release` or `deploy` is set, note the head commit of the last successful run of the `release` workflow. When `release` is not set, use the `deploy` workflow instead. The commits on `origin/<default>` after that commit, other than this PR's, are the other changes this release ships.
 2. Run `release`, then `deploy`. Trigger the workflow on `<default>`, and find the run of that workflow created after you triggered it. Wait for it for at most 30 minutes.
 3. Run `smoke` in the worktree.
+4. Run in the worktree each test that `Verification` in the PR description lists for after the release.
 
 When any of these happens, handle it by the steps below:
 
@@ -74,6 +75,7 @@ When any of these happens, handle it by the steps below:
 - A run fails.
 - A run's 30 minutes run out.
 - The smoke test fails.
+- A test after the release fails.
 
 1. When all of these hold, trigger `rollback` the same way and wait for it:
    - `deploy` or the smoke test failed.
@@ -91,6 +93,7 @@ When any of these happens, handle it by the steps below:
 2. Comment on the issue with the `s10x:post` skill, listing:
    - the merged PR
    - the results of the release, the deploy and the smoke test
+   - the result of each test after the release
    - the skipped steps
    - the other changes shipped
    - each `s10x/<n>-*` branch left, with the commit that has no `Refs #<n>`
