@@ -57,7 +57,7 @@ Only when `.s10x.toml` on `origin/<default>` sets `release` or `deploy` under `[
 ## 5. Wait for CI and merge
 
 1. When the repo has no CI, as the no-CI line of the Gate card in the `s10x:build` skill defines it, go to step 3.
-2. Wait for the checks with `s10x _wait-checks <pr> --workflow <name>`, with one `--workflow` for each workflow that runs on this PR, as that line defines it. Name each workflow by its `name:`, or by its file path under `.github/workflows/` when it has no `name:`. When the command exits with a non-zero code, post an exception card with what it printed and the link of each failed check. Its options are waiting for the checks again, or going back to development.
+2. Wait for the checks with `s10x _wait-checks <pr> --workflow <name>`, with one `--workflow` for each workflow that runs on this PR, as that line defines it. Name each workflow by its `name:`, or by its path from the repo root, such as `.github/workflows/ci.yml`, when it has no `name:`. When the command exits with a non-zero code, post an exception card with what it printed and the link of each failed check. Its options are waiting for the checks again, or going back to development.
 3. Run the check of section 2 again on the current PR head, without changing labels. Then merge with `gh pr merge <pr> --match-head-commit <PR head>`. When the repo does not allow squash, use a merge commit. Otherwise squash. Use the PR title, a space and `(#<PR number>)` as the subject, and `Refs #<n>` as the body.
 
 ## 6. Release, deploy and smoke test

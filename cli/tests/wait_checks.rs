@@ -15,7 +15,7 @@ fn run(tag: &str, gh: &str, args: &[&str]) -> Output {
     let p = dir.join("gh");
     fs::write(&p, format!("#!/bin/sh\n{gh}\n")).unwrap();
     fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
-    for tool in ["sh", "sleep", "kill"] {
+    for tool in ["sh", "sleep"] {
         let found = ["/bin", "/usr/bin"]
             .iter()
             .map(|d| PathBuf::from(d).join(tool))
