@@ -38,7 +38,7 @@ The commit the latest Gate card is based on is the approved version. When the PR
 The PR's own content is unchanged only when each commit to check is one of these:
 
 - a merge of `origin/<default>` for which `git show --remerge-diff <commit>` shows no diff
-- a merge of `origin/<default>` with the trailer `S10x-Ship: resolved-conflicts` that no exception card of this skill for a sync is based on
+- a merge of `origin/<default>` with the trailer `S10x-Ship: resolved-conflicts` that no exception card of this skill for blocking review problems is based on
 
 Otherwise post an exception card that lists the other commits, with going back to development as its only option. Leave the labels as they are.
 
@@ -55,12 +55,11 @@ When `s10x/<n>` is behind `origin/<default>`, merge `origin/<default>` into it. 
 - With no conflict, push with the `s10x:post` skill.
 - On conflicts, resolve each one yourself, so that the behaviour the requester approved and the changes of `<default>` both hold. Commit with the trailer `S10x-Ship: resolved-conflicts`. Push with the `s10x:post` skill, then run the `s10x:review` skill with `<n>`. Act only on its blocking problems.
 
-Because of a sync, post an exception card only when the behaviour clearly differs from what the requester approved. That is one of these cases:
+Because of a sync, post an exception card only in these cases:
 
-- A conflict has no resolution that keeps both, such as contradictory changes to the same behaviour on the two sides. Abort the merge. The card lists each such conflict with both sides' changes.
-- The review reports a blocking problem. The card is based on the merge commit and lists each blocking problem.
-
-The card's only option is going back to development.
+- A conflict has no resolution that keeps both, such as contradictory changes to the same behaviour on the two sides. Then the behaviour clearly differs from what the requester approved. Abort the merge. The card lists each such conflict with both sides' changes. Its only option is going back to development.
+- The review reports a blocking problem. Then the behaviour also clearly differs. The card is based on the merge commit and lists each blocking problem. Its only option is going back to development.
+- A check fails or runs late on the merge commit. Section 5 holds that card.
 
 ## 5. Wait for CI and merge
 
