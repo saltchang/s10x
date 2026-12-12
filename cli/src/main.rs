@@ -187,6 +187,8 @@ enum Cmd {
         #[arg(long)]
         workflow: Vec<String>,
     },
+    #[command(name = "_rules", hide = true)]
+    Rules,
     #[command(name = "_test-changes", hide = true)]
     TestChanges { base: String },
     #[command(name = "_check-report", hide = true)]
@@ -285,6 +287,7 @@ fn main() {
         } => here()
             .and_then(|d| checks::wait(&d, &pr.to_string(), timeout, &workflow))
             .map(|code| exit(code)),
+        Cmd::Rules => here().and_then(|d| rules(&d)),
         Cmd::TestChanges { base } => here().and_then(|d| report::test_changes(&d, &base)),
         Cmd::CheckReport { file } => report::check_report(&file),
         Cmd::Claude {
@@ -371,8 +374,8 @@ fn repo_list_text() -> String {
 
 const NOT_INIT: &str = "s10x init has not run in this clone: run s10x init in the repo first";
 
-/// What the local exclude list must hold: s10x's worktrees, and verification evidence, which stays out of git.
-const EXCLUDED: [&str; 2] = [".worktrees/", ".s10x/evidence/"];
+/// What the local exclude list must hold: s10x's worktrees, and the verification evidence and standing rules, which stay out of git.
+const EXCLUDED: [&str; 3] = [".worktrees/", ".s10x/evidence/", ".s10x/rules/"];
 
 /// The local exclude list: its path, its text, and its text with every line of `EXCLUDED` in it.
 fn exclude(main: &Path) -> R<(PathBuf, String, String)> {
@@ -397,6 +400,22 @@ fn exclude(main: &Path) -> R<(PathBuf, String, String)> {
         }
     }
     Ok((path, text, new))
+}
+
+/// Prints each standing rule: a file in `.s10x/rules/` of the main working tree that git does not track.
+/// A file that a commit put there is left out, because an account that is not an approver can write it.
+fn rules(dir: &Path) -> R<()> {
+    let main = main_dir(dir)?;
+    // -z keeps a name with non-ASCII characters as it is; without it git quotes the name.
+    let files = git(&main, &["ls-files", "--others", "-z", "--", ".s10x/rules/"])?;
+    for file in files.split('\0').filter(|f| !f.is_empty()) {
+        // A file that is not text, such as an editor's swap file, must not hide the other rules.
+        match fs::read_to_string(main.join(file)) {
+            Ok(text) => println!("== {file}\n{}", text.trim_end()),
+            Err(e) => eprintln!("s10x: skipped {file}: {e}"),
+        }
+    }
+    Ok(())
 }
 
 /// Asks `question` on the terminal; true when the answer is yes or empty.

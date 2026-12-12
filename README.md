@@ -67,7 +67,7 @@ It then shows every change it will make and asks once:
 - When the repo has no `.s10x.toml`, it creates one. It fills in the `release`, `deploy` and `rollback` workflows it finds, and the `lint` and `smoke` that the `s10x:setup` skill proposes. The other keys are commented examples. When the repo has one, it keeps it as it is. To check it later, run `/s10x:setup` in Claude Code.
 - It creates whichever of the labels `stage:building`, `stage:shipping`, `stage:shipped` and `needs:human` are missing.
 - It adds or updates the `## s10x` section of `AGENTS.md` and leaves the rest of the file alone, including your own `## s10x: <stage>` sections. When the repo has no `CLAUDE.md`, it creates one holding `@AGENTS.md`.
-- It adds `.worktrees/` and `.s10x/evidence/` to the clone's local exclude list.
+- It adds `.worktrees/`, `.s10x/evidence/` and `.s10x/rules/` to the clone's local exclude list.
 
 To write without being asked, run `s10x init --noconfirm`. It still prints the changes. Without a terminal, as when an AI runs it for you, `s10x init` without `--noconfirm` only prints the changes and fails. It never commits. Instead, it prints one command line that scans its files with gitleaks, commits them on a new branch, pushes it, opens a pull request and switches back to the default branch. The pull request carries the whole of each file it lists, including any edits of yours to them that are not committed yet. Before you run the line, check them with `git diff HEAD`. Review the files, run the line and merge the pull request, then run `git pull --ff-only`. While that pull request is open, `s10x init` writes no repo files.
 
