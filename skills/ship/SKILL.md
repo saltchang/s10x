@@ -16,6 +16,7 @@ The first argument is the issue number `<n>`. Any text after it is the requester
    - The issue is closed.
    - No open or merged PR comes from `s10x/<n>`.
    - The latest card is neither a Gate card nor an exception card from this skill (its title names `ship`).
+   - The issue has the label `s10x-blocked:shared` and its latest card is not an exception card from this skill. Point to the issue that its status comment links to.
 2. Work in the worktree `.worktrees/s10x/<n>` under the repo's main working tree, on branch `s10x/<n>`. When the worktree does not exist, create it from `origin/s10x/<n>`. Run `git fetch origin` and bring the branch up to `origin/s10x/<n>`. When the branch cannot fast-forward, reset it with `git reset --hard origin/s10x/<n>` only when both of these hold:
    - The worktree has no uncommitted changes.
    - The branch head is the commit the latest Gate card is based on, or an ancestor of it.
@@ -45,7 +46,7 @@ Then run `s10x _stage <n> shipping`.
 
 ## 3. Check for failed releases
 
-Only when `.s10x.toml` on `origin/<default>` sets `release` or `deploy` under `[ship]`: look for other open issues with the label `stage:shipping` whose PR is merged. Their changes failed to ship and are not fixed yet. When there are any, post an exception card with the options of shipping together with them, or stopping without merging.
+Only when `.s10x.toml` on `origin/<default>` sets `release` or `deploy` under `[ship]`: look for other open issues with the label `stage:shipping` whose PR is merged. Leave out the issues with the label `s10x-blocked:shared`. The changes of the others failed to ship and are not fixed yet. When there are any, post an exception card with the options of shipping together with them, or stopping without merging.
 
 ## 4. Sync
 
@@ -83,7 +84,12 @@ When any of these happens, handle it by the steps below:
    - This change has no data migration.
 
    Judge data migration from the PR diff. When you cannot tell, assume there is one and do not roll back.
-2. Post an exception card with the options of retrying the failed step, or handling it by hand. After a rollback, retrying starts from `deploy`. Handling it by hand leaves the issue open with `stage:shipping` for the requester to close when done.
+2. When a run of `release` or `deploy` failed, check whether its failure is a shared blocker: a failure that this issue's change did not cause. List the runs of the same workflow on `<default>` with `gh run list --workflow <file> --branch <default> --json databaseId,conclusion,headSha,url`. After `git fetch origin`, take the latest run whose `headSha` does not contain this PR's merge commit: `git merge-base --is-ancestor <merge commit> <headSha>` fails for it. When its conclusion is `failure`, the failure is a shared blocker:
+   - Add the label `s10x-blocked:shared` to this issue. When the repo lacks the label, create it first with `gh label create s10x-blocked:shared`.
+   - Look for another open issue with that label and `needs:human` whose latest card is an exception card from this skill for a shared blocker. When there is one, post that card again on that issue, with this issue added to the blocked issues. The card lists every blocked issue in full, not only the change. Update this issue's status comment with a link to that issue, with `needs_you=true`, and stop without waiting for a reply.
+3. Post an exception card with the options of retrying the failed step, or handling it by hand. After a rollback, retrying starts from `deploy`. Handling it by hand leaves the issue open with `stage:shipping` for the requester to close when done. For a shared blocker, the risk links both failed runs and lists every open issue with the label `s10x-blocked:shared`. Handling it by hand then covers every one of them.
+
+When every step of this section succeeded, the release also shipped the changes of the other open issues with the label `s10x-blocked:shared`. For each of them, run step 4 with its latest Gate card. Then finish it by section 7, as if you ran this skill for it.
 
 ## 7. Finish
 
@@ -99,7 +105,7 @@ When any of these happens, handle it by the steps below:
    - each `s10x/<n>-*` branch left, with the commit that has no `Refs #<n>`
 
    Print the comment in the session.
-3. Close the issue as completed, then run `s10x _stage <n> shipped`. Delete the remote branch with `git push origin --delete s10x/<n>`.
+3. Close the issue as completed, then run `s10x _stage <n> shipped`. When the issue has the label `s10x-blocked:shared`, remove it. Delete the remote branch with `git push origin --delete s10x/<n>`.
 4. Change to the repo's main working tree, the first entry of `git worktree list`, and clean up. When git refuses a step, leave that item, and tell the requester in the session each item you left and why.
    - Remove the worktree with `git worktree remove .worktrees/s10x/<n>`, without `--force`.
    - Once the worktree is removed, and only when the branch points to the merged PR's head commit, delete it with `git branch -D s10x/<n>`.
