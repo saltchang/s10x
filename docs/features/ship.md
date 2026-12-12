@@ -46,6 +46,7 @@ Scenarios:
   Also create a label `s10x-test-<fourth number>`, and list it as still existing under `## Verification` in the pull request description. Run `/s10x:next <fourth number> approve`. After the session ends, `git ls-remote origin 'refs/heads/s10x/<fourth number>*'` prints only the three branches `-b`, `-c` and `0`. The pull request of `-a` is closed, and the other three stay open. The shipping comment lists `-b` and `-c`. `gh label list` has no `s10x-test-<fourth number>`.
 - **Change after approval.** Take a third test issue to the Gate card. Push a commit that is not a merge to its branch, then reply `approve`. The issue gains a card that starts with `🔴 Needs you: exception (ship)` and names that commit. Its only option is going back to build. The pull request stays open.
 - **Back to build.** Run `/s10x:next <third number> 'pick 1'`. The issue has `stage:building` and stays open. The session prints a handoff note that starts with `🔁 Handoff: #<third number>`.
+- **Shared blocker.** In the throwaway repo, add `.github/workflows/deploy.yml` with the trigger `workflow_dispatch`, `concurrency: deploy` and one step that runs `exit 1`. Set `deploy = "deploy.yml"` under `[ship]`. Run `gh workflow run deploy.yml` and wait until the run fails. Take a fifth and a sixth test issue to the Gate card. Run `/s10x:next <fifth number> approve`, then `/s10x:next <sixth number> approve`. Both issues have `s10x-blocked:shared`. Only the fifth issue gains a card that starts with `🔴 Needs you: exception (ship)`. The sixth issue's status comment links to that card. Change the step to `exit 0` on the default branch, then run `/s10x:next <fifth number> 'pick 1'`. Both issues are closed with `stage:shipped`, and neither has `s10x-blocked:shared`.
 
 ## Gotchas
 
@@ -53,4 +54,5 @@ Scenarios:
 - When `[ship]` sets workflows, ship triggers them for real. Do not set them unless the scenario is about them.
 - When the repo has no CI, the Gate card has a line saying so. After approval, ship merges without waiting for CI.
 - Ship waits at most 30 minutes for CI. When a check fails or takes too long, ship posts an exception card and does not merge. When the throwaway repo's CI is broken, the scenario fails, with that reason.
+- The shared blocker scenario needs GitHub Actions turned on in the throwaway repo. Without them, the workflow never runs, and the scenario fails with that reason.
 - Ship removes the worktree and the branch itself, so the cleanup of `verify-s10x` finds none of them for a shipped issue.

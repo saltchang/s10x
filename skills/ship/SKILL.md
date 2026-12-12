@@ -46,7 +46,7 @@ Then run `s10x _stage <n> shipping`.
 
 ## 3. Check for failed releases
 
-Only when `.s10x.toml` on `origin/<default>` sets `release` or `deploy` under `[ship]`: look for other open issues with the label `stage:shipping` whose PR is merged, other than those with the label `s10x-blocked:shared`. Their changes failed to ship and are not fixed yet. When there are any, post an exception card with the options of shipping together with them, or stopping without merging.
+Only when `.s10x.toml` on `origin/<default>` sets `release` or `deploy` under `[ship]`: look for other open issues with the label `stage:shipping` whose PR is merged. Leave out the issues with the label `s10x-blocked:shared`, which wait for their shared blocker card. The changes of the others failed to ship and are not fixed yet. When there are any, post an exception card with the options of shipping together with them, or stopping without merging.
 
 ## 4. Sync
 
@@ -85,7 +85,7 @@ When any of these happens, handle it by the steps below:
 2. When a run of `release` or `deploy` failed, check whether its failure is a shared blocker: a failure that this issue's change did not cause. List the runs of the same workflow on `<default>` with `gh run list --workflow <file> --branch <default> --json databaseId,conclusion,headSha,url`. Take the latest run whose `headSha` is not the commit your run used. When its conclusion is `failure`, the failure is a shared blocker:
    - Add the label `s10x-blocked:shared` to this issue.
    - Look for another open issue with that label whose latest card is an exception card from this skill. When there is one, its card is the shared blocker card. Update the status comment with a link to that card, with `needs_you=true`, and stop without posting a card.
-3. Post an exception card with the options of retrying the failed step, or handling it by hand. After a rollback, retrying starts from `deploy`. Handling it by hand leaves the issue open with `stage:shipping` for the requester to close when done. For a shared blocker, the risk links both failed runs. It lists the open issues with the label `s10x-blocked:shared`, and links to the issue list filtered by that label, which also shows the issues that join later.
+3. Post an exception card with the options of retrying the failed step, or handling it by hand. After a rollback, retrying starts from `deploy`. Handling it by hand leaves the issue open with `stage:shipping` for the requester to close when done. For a shared blocker, the risk links both failed runs. It lists the open issues with the label `s10x-blocked:shared`. It also links to the issue list filtered by that label, which shows the issues that join later.
 
 When every step of this section succeeded, the release also shipped the changes of the other open issues with the label `s10x-blocked:shared`. Finish each of them by section 7, as if you ran this skill for it, then remove the label from it.
 
