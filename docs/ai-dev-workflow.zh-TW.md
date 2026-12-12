@@ -61,7 +61,7 @@ s10x 是一個指令列工具。它讓 AI（Claude Code 或 Codex）照固定流
 | --- | --- | --- | --- | --- |
 | 待辦 | 發現問題時建立 issue，建立前先查有沒有重複。排程執行 `s10x triage` 時，判斷新的或內容有更新的 issue，啟動可以開始的 issue | 建立 issue，或執行 `s10x next 42` 表示「要做這張」 | issue、判斷留言 | — |
 | 開發 `stage:building` | 讀 issue 與現況 → issue 沒有完成條件時，`sharpen` 自己決定能決定的事，只有你能決定的問題才貼例外卡 → 建立 draft PR → 依工作類型實作 → `tidy` → 沒有驗證 skill 時貼例外卡，你同意後建立 → 行為改變時更新 `docs/features/` → lint → review（在應用程式上驗證）與修正：修正包含找出同類問題。修了 blocking 問題時再 review 一次，重複到沒有 blocking 問題。每次 review 後發布證據到證據 release → 交付報告 → PR 改成 ready | — | 程式碼、測試、feature file、證據、PR 說明 | **Gate：驗收** |
-| 上線 `stage:shipping` | 確認 PR 是 Gate 核准的版本 → 同步預設 branch → 等 CI → merge → release → 部署 → smoke test → 關閉 issue | — | release、檢查結果 | 完成。失敗時貼例外卡。有設定 rollback、而且沒有資料遷移時，先 rollback 再貼例外卡。同一個 workflow 對較早的 commit 也失敗時，這次失敗是共同阻礙：它擋住的所有 issue 只給你一張例外卡，下一次成功的 release 會把它們一起完成 |
+| 上線 `stage:shipping` | 確認 PR 是 Gate 核准的版本 → 同步預設 branch → 等 CI → merge → release → 部署 → smoke test → 關閉 issue | — | release、檢查結果 | 完成。失敗時貼例外卡。有設定 rollback、而且沒有資料遷移時，先 rollback 再貼例外卡。同一個 workflow 對這張 issue 的變更之前的 commit 也失敗時，這次失敗是共同阻礙：它擋住的所有 issue 只給你一張例外卡，下一次成功的 release 會把它們一起完成 |
 
 - **一張 issue 對應一條 branch、一個 PR，過一次 Gate。** AI 自己決定 commit 的時機，commit 到同一條 branch。commit message 寫出這個 commit 完成的完成條件。中斷後，AI 依 branch 的 commit、狀態留言寫的下一步與完成條件，判斷從哪裡繼續。s10x 不另外建立 sub-issue。你只驗收整張 issue。
 - **套件更新**不經過 s10x。套件更新交給 Dependabot 或 Renovate。它們只自動合併 patch 和 minor 版本。
@@ -77,7 +77,7 @@ s10x 是一個指令列工具。它讓 AI（Claude Code 或 Codex）照固定流
 
 ## 2. 狀態與交接
 
-**階段 label 就是狀態**：`stage:building`、`stage:shipping` 表示目前在哪個階段。`stage:shipped` 表示上線流程走完，issue 已關閉。`needs:human` 表示在等你。還沒開始的 issue 另有三個 label。`agent-ready` 表示 `s10x triage` 判斷它可以開始。`s10x-blocked:external` 表示 `s10x triage` 判斷它被 issue 以外的事情擋住。你或 `create-issue` 加上 `s10x-hold`，讓 `s10x triage` 跳過這張 issue。release 或部署失敗、而且較早的 commit 也以同樣方式失敗時，ship 在 issue 加上 `s10x-blocked:shared`。這種 issue 等待那個共同阻礙的唯一一張例外卡。公開 repo 上，外人沒有改 label 的權限。
+**階段 label 就是狀態**：`stage:building`、`stage:shipping` 表示目前在哪個階段。`stage:shipped` 表示上線流程走完，issue 已關閉。`needs:human` 表示在等你。還沒開始的 issue 另有三個 label。`agent-ready` 表示 `s10x triage` 判斷它可以開始。`s10x-blocked:external` 表示 `s10x triage` 判斷它被 issue 以外的事情擋住。你或 `create-issue` 加上 `s10x-hold`，讓 `s10x triage` 跳過這張 issue。release 或部署失敗、而且 issue 的變更之前的 commit 也以同樣方式失敗時，ship 在 issue 加上 `s10x-blocked:shared`。這種 issue 等待那個共同阻礙的唯一一張例外卡。公開 repo 上，外人沒有改 label 的權限。
 
 **上線前多確認一次**：只看 label 不夠。開始上線前，s10x 確認核准者對 PR 目前的版本有 Gate 核准。核准後 PR 只做了同步預設 branch 時，s10x 照常上線。ship 自己解衝突的同步也算同步預設 branch。rebase 到較新的預設 branch、每個 patch 都與核准版本相同時，也算 PR 自己的內容沒變。PR 自己的內容改過時，s10x 貼例外卡退回開發。在開發階段，AI review 新增的改動後，重貼 Gate 卡。
 
