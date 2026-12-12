@@ -54,7 +54,7 @@ s10x 是一個指令列工具。它讓 AI（Claude Code 或 Codex）照固定流
 | 判斷留言 | `s10x triage` 貼在還沒開始的 issue 上的留言。每張 issue 只有一則判斷留言，`s10x triage` 原地更新它。它寫出這張 issue 能不能開始，以及三項判斷與各自的證據。第一行是隱藏標記，記錄判斷時的內容摘要與結論 |
 | Controlled Language | 限制句型與用詞、讓文字只有一種讀法的寫作規範 |
 | 交接說明 | 交接時 AI 印在 session 裡的一段訊息。交接說明寫明這個 session 做完了什麼、接下來從哪裡接。交接說明寫出 AI 啟動的新 session 名稱與接上指令。無法交接時，交接說明寫明原因，最後一行改為 `/clear` 後要貼上的 `/s10x:next` 指令。交接說明不貼到 issue |
-| 常設規則 | 你給的、適用於多張 issue 的指示，例如「跑測試時加上某個前綴」。每條常設規則是 repo 主目錄 `.s10x/rules/` 裡的一個檔案（附錄 A） |
+| 常設規則 | 你給的、適用於多張 issue 的指示，例如「跑測試時加上某個前綴」。寫在哪裡見附錄 A |
 | orchestrator | 代你管理多張 issue 的 session |
 
 ## 流程總覽
@@ -431,9 +431,9 @@ send = 'if [ -n "${ZMX_SESSION:-}" ]; then zmx send "${ZMX_SESSION:-}"; elif [ -
 
 `claude_config_dirs` 是選填的字串陣列。它列出這台機器的 Claude Code 設定目錄，例如 `claude_config_dirs = ["~/.claude", "~/.claude-b"]`。每個路徑是絕對路徑，或以 `~/` 開頭代表家目錄。有設定時，`s10x update` 只更新清單裡每個設定目錄的 s10x plugin。有設定時，`s10x doctor` 的「s10x plugin」檢查也逐一檢查清單。沒有設定或是空陣列時，兩者只處理當下的設定目錄。
 
-**常設規則**：每條常設規則寫成 repo 主目錄 `.s10x/rules/` 裡的一個檔案。檔名由你決定。session 每次執行 `/s10x:next` 時，讀這裡的每個檔案，並在整個執行過程遵守。`s10x next` 啟動的 session 與交接後接手的 session 都從 `/s10x:next` 開始，所以不必再傳一次規則。review 的 subagent 讀同一批檔案。你刪掉檔案之後才啟動的 session 不遵守那條規則。
+**常設規則**：每條常設規則寫成 repo 主目錄 `.s10x/rules/` 裡的一個檔案。檔名由你決定。`s10x next` 啟動的 session 與交接後接手的 session 都從 `/s10x:next` 開始。session 每次執行 `/s10x:next` 時，讀這裡的每個檔案，並在整個執行過程遵守，所以不必再傳一次規則。review 的 subagent 讀同一批檔案。你刪掉檔案之後才啟動的 session 不遵守那條規則。
 
-- `.s10x/rules/` 只存在這個 clone，git 的本機排除清單讓它不進 git。只有能在這台機器寫檔的人能加規則。session 不把 issue 的內文或留言當成常設規則。
+- `.s10x/rules/` 只存在這個 clone，git 的本機排除清單讓它不進 git。只有能在這台機器寫檔的人能加規則。不要 commit 這裡的檔案：已合併的 PR 放進這裡的檔案，session 也會當成常設規則來讀。session 不把 issue 的內文或留言當成常設規則。
 - orchestrator 加一個檔案來加規則。任務結束時，它刪掉自己加的檔案，其他檔案保持不變。
 - 三個放指示的位置按指示的適用範圍分工。`AGENTS.md` 放適用於所有在這個 repo 工作的人的指示，會進 git。`.s10x/rules/` 放只適用於這台機器上這個 repo 的指示，例如跑測試時的記憶體上限。使用者層的 `CLAUDE.md` 或 `AGENTS.md` 放適用於這台機器上每個 repo 的指示，例如回覆語言。
 
