@@ -165,6 +165,17 @@ stale_hours = 2
 
 要收到通知時，自己排程執行 `s10x inbox --push`，例如用 cron 每 15 分鐘一次。`s10x init` 不設定排程。`s10x doctor` 檢查 webhook，但不送訊息。
 
+### 一次跑一份 issue 清單
+
+`s10x run [--authorization <檔案>] <issue 編號>...` 開始一個 run：一個 orchestrator session 推進清單上的每張 issue，直到它已上線、已關閉、無法開始或停在等你的卡片。它需要 profile 裡有 `launcher`。`s10x board` 印出 run 的狀態。不帶 issue 編號的 `s10x run` 為未結束的 run 啟動新的 orchestrator session，`s10x run --stop` 停止 run。授權是一個 TOML 檔，說明 orchestrator 不必問你就可以做什麼。沒有這個檔案時，orchestrator 不回覆任何卡片，也不修任何東西：
+
+```toml
+reply = ["gate"]
+fix = "重啟測試資料庫。"
+```
+
+[流程文件](docs/ai-dev-workflow.zh-TW.md#7-inbox-與推播)在「一次跑一份 issue 清單（run）」說明 run。
+
 ### 衡量流程
 
 `s10x metrics` 印出 repo 每張 issue 走過 s10x 的情形，最後是彙總。它只讀 GitHub 已有的紀錄，例如階段 label 的變更、卡片與已合併的 PR。它不改 GitHub 或 repo 上的任何東西。時間的單位是小時。

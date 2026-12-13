@@ -15,6 +15,7 @@ Source: <https://github.com/cursor/plugins/tree/4d5593ed7f5d978ab643800443aad3d8
 | `skills/architect/SKILL.md` | `skills/build/SKILL.md`, the design steps in section 3 |
 | `skills/no-comments/SKILL.md`, `agents/comment-sicko.md` | `skills/tidy/SKILL.md` |
 | `skills/unslop/SKILL.md` | `skills/writing/SKILL.md` |
+| `skills/poteto-mode/playbooks/autopilot-full.md`, `skills/poteto-mode/playbooks/autonomous-run.md` | `skills/run/SKILL.md` |
 
 ```text
 MIT License

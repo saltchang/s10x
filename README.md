@@ -165,6 +165,17 @@ stale_hours = 2
 
 To get notified, schedule `s10x inbox --push` yourself, for example every 15 minutes with cron. `s10x init` sets up no schedule. `s10x doctor` checks the webhook without sending a message.
 
+### Run a list of issues
+
+`s10x run [--authorization <file>] <issue number>...` starts a run: an orchestrator session advances every issue on the list until it is shipped, is closed, cannot start or waits for you at a card. It needs a `launcher` in the profile. `s10x board` prints the state of the run. `s10x run` without issue numbers starts a new orchestrator session for the open run, and `s10x run --stop` stops the run. The authorization is a TOML file that says what the orchestrator may do without asking. Without it, the orchestrator replies to no card and fixes nothing:
+
+```toml
+reply = ["gate"]
+fix = "Restart the test database."
+```
+
+[The workflow document](docs/ai-dev-workflow.md#7-inbox-and-push-notifications) describes the run under "A run of a list of issues".
+
 ### Measure the flow
 
 `s10x metrics` prints, for every issue of the repo, how the issue went through s10x, then a summary. It reads only what GitHub already records, such as stage label changes, cards and merged PRs. It changes nothing on GitHub or in the repo. Times are in hours.

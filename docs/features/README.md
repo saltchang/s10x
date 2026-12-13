@@ -16,6 +16,7 @@ This directory records the s10x features a user sees, one file per feature. When
 - [Ship](./ship.md): the ship stage, from approval to closing the issue.
 - [Issue lists](./inbox-list-info.md): `s10x list`, `s10x info`, `s10x inbox`, `/s10x:list` and `/s10x:info`.
 - [Triage](./triage.md): `s10x triage` and `/s10x:triage`.
+- [Run a list of issues](./run.md): `s10x run`, `s10x board` and `/s10x:run`.
 - [Flow metrics](./metrics.md): `s10x metrics`.
 - [Verification skill](./verification-skill.md): `/s10x:create-verification-skill` and `/s10x:maintain-verification-skill`.
 - [Tidy](./tidy.md): `/s10x:tidy`.
