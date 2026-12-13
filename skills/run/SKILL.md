@@ -17,7 +17,6 @@ These rules hold for the whole run:
 - Send no message to a session that works on an issue. Those sessions read the board and the standing rules themselves.
 - Write no product code, and make no product decision for an issue.
 - Handle only the issues on the list.
-- Fix nothing that the authorization does not cover.
 
 ## Advance
 

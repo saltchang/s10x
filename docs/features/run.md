@@ -9,11 +9,11 @@ A user hands over a list of issues and an authorization with `s10x run`. An orch
 - `run-board`: `s10x board` prints the authorization, the state of each issue, the merge order, the shared blockers and the orchestrator's records. It leaves out what an account other than an approver wrote.
 - `run-advance`: the orchestrator starts the issues that can start, within the profile's `max_sessions`. A blocked issue starts after the issue that blocks it is done.
 - `run-cards`: the orchestrator replies to a card within the authorization, or leaves it for the user, and records either on the issue with its grounds. It leaves high-risk cards, product decisions and Gate cards with items not tested.
-- `run-step-in`: an issue is in progress once it has a `stage:` label or a session on this machine. When an issue in progress shows no progress for longer than the profile's `stall_minutes`, 60 by default, the orchestrator steps in and records what it did on the issue.
+- `run-step-in`: an issue is in progress once it has a `stage:` label, or, when nothing blocks it, a session on this machine. A session that waits with `s10x board --wait` counts as progress. When an issue in progress shows no progress for longer than the profile's `stall_minutes`, 60 by default, the orchestrator steps in and records what it did on the issue.
 - `run-hold`: `/s10x:next` and ship run `s10x board --wait <n>`, which waits while the board lists a shared blocker or an earlier issue in the merge order is not done. Without a run, it returns at once.
 - `run-carry-on`: `s10x run` without issues starts a new orchestrator session for the open run, which carries on from the board.
 - `run-end`: when every issue is done, the orchestrator posts the summary on the board, closes the board and removes the standing rules the run added.
-- `run-stop`: `s10x run --stop` stops the run. The orchestrator starts no more issues and replies to no more cards.
+- `run-stop`: `s10x run --stop` stops the run. The orchestrator starts no more issues and replies to no more cards. When an approver edits the board body, the run stops the same way, and the orchestrator has no authorization.
 
 ## How to get to it (user POV)
 

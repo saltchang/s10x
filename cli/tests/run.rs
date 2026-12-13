@@ -594,3 +594,111 @@ fn board_wait_holds_an_issue_for_shared_blockers_and_the_merge_order() {
         "{out}"
     );
 }
+
+/// Sets the time of issue `n`'s session file, which counts as its progress.
+fn session_at(h: &H, n: u64, secs: u64) {
+    let file = h.t.repo.join(format!(".worktrees/s10x/{n}.session"));
+    let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs);
+    fs::File::options()
+        .write(true)
+        .open(file)
+        .unwrap()
+        .set_modified(at)
+        .unwrap();
+}
+
+#[test]
+fn a_shared_blocker_hides_no_stall_and_waiting_at_the_board_counts_as_progress() {
+    let mut h = H::new();
+    labeled(
+        h.add(issue(12, "Twelve", "o", &["stage:building"])),
+        "stage:building",
+        OLD,
+    );
+    h.start(&["12"]);
+    h.running(12);
+    session_at(&h, 12, 1_700_000_000);
+    comment(
+        &mut h.run,
+        1,
+        "o",
+        OLD,
+        "The test database of #13 is down.\n\n<!-- s10x-run blockers -->",
+    );
+    let (ok, out) = h.s10x(&["_run", "wait", "--timeout", "0"]);
+    assert!(ok && out.contains("  #12: no progress for "), "{out}");
+    // The session of #12 waits at the board, so #12 is not stalled.
+    let (ok, out) = h.s10x(&["board", "--wait", "12", "--timeout", "0"]);
+    assert!(!ok && out.contains("shared blockers"), "{out}");
+    let (ok, out) = h.s10x(&["_run", "wait", "--timeout", "0"]);
+    assert!(ok && !out.contains("no progress"), "{out}");
+}
+
+#[test]
+fn a_session_record_does_not_start_a_blocked_issue() {
+    let mut h = H::new();
+    labeled(
+        h.add(issue(12, "Twelve", "o", &["stage:building"])),
+        "stage:building",
+        NEW,
+    );
+    blocked_by(h.add(issue(13, "Thirteen", "o", &[])), 12, true);
+    blocked_by(h.add(issue(14, "Fourteen", "o", &[])), 99, true);
+    h.start(&["12", "13", "14"]);
+    for n in [13, 14] {
+        h.children
+            .push(session(&h.t.repo, n, &format!("r-{n}-x"), false));
+        session_at(&h, n, 1_700_000_000);
+    }
+    let (ok, out) = h.s10x(&["_run", "wait", "--timeout", "0"]);
+    assert!(ok, "{out}");
+    assert!(
+        out.contains("#13 Thirteen | not started: waits for #12"),
+        "{out}"
+    );
+    assert!(
+        out.contains("#14 Fourteen | cannot start: #99 blocks it and is not on the list"),
+        "{out}"
+    );
+    assert!(!out.contains("no progress"), "{out}");
+}
+
+#[test]
+fn an_edited_board_stops_the_run_with_no_authorization_and_can_end() {
+    let mut h = H::new();
+    labeled(
+        h.add(issue(12, "Twelve", "o", &["stage:building"])),
+        "stage:building",
+        NEW,
+    );
+    let auth = h.file("auth.toml", "reply = [\"gate\"]\nfix = \"Restart it.\"\n");
+    h.start(&["--authorization", &auth, "12"]);
+    let rule = h.file("rule.md", "Run tests one at a time.\n");
+    let (ok, out) = h.s10x(&["_run", "rule", "serial-tests", &rule]);
+    assert!(ok, "{out}");
+
+    h.run["userContentEdits"] = json!({"nodes": [{"editor": {"login": "mallory"}}]});
+    let (ok, out) = h.s10x(&["board"]);
+    assert!(
+        !ok && out.contains("not an approver wrote or edited"),
+        "{out}"
+    );
+
+    h.run["userContentEdits"] = json!({"nodes": [{"editor": {"login": "o"}}]});
+    let (ok, out) = h.s10x(&["board"]);
+    assert!(ok, "{out}");
+    for want in [
+        "Run #40: stopping",
+        "the authorization is void",
+        "may reply to no card",
+        "Fixes the orchestrator may make: none",
+    ] {
+        assert!(out.contains(want), "no {want:?} in:\n{out}");
+    }
+    let (ok, out) = h.s10x(&["board", "--wait", "12", "--timeout", "0"]);
+    assert!(ok, "{out}");
+    let (ok, out) = h.s10x(&["run", "--stop"]);
+    assert!(ok, "{out}");
+    assert_eq!(h.posted("closed").trim(), "40");
+    assert!(h.t.read(".s10x/rules/run-40-serial-tests.md").is_empty());
+}

@@ -132,7 +132,7 @@ struct Issue {
     /// Number and whether it is open, for each issue GitHub records as blocking this one.
     blockers: Vec<(u64, bool)>,
     notes: Vec<Note>,
-    /// The latest stage label, approver comment, commit on the issue branch or session start on this machine.
+    /// The latest stage label, approver comment, commit on the issue branch, or session start or wait at the board on this machine.
     progress: Option<i64>,
     /// Whether this machine records a session for the issue, which can run before the issue has a stage label.
     started: bool,
@@ -247,6 +247,8 @@ struct Run {
     reply: Vec<String>,
     /// The fixes the authorization lets the orchestrator make.
     fix: String,
+    /// Whether an approver edited the board body, which stops the run.
+    edited: bool,
     stopped: bool,
     ended: bool,
     order: Vec<u64>,
@@ -323,12 +325,13 @@ impl Run {
         };
         let v = repo.graphql(dir, &board_query(), &[format!("number={n}")])?;
         let b = &v["data"]["repository"]["issue"];
-        // An edit could widen the authorization after the run started.
-        if !written_by_approvers(b, &repo) || !nodes(&b["userContentEdits"]).is_empty() {
+        if !written_by_approvers(b, &repo) {
             return Err(format!(
-                "the board #{n} was edited, or an account that is not an approver wrote it: close it and start the run again"
+                "an account that is not an approver wrote or edited the board #{n}: close it and start the run again"
             ));
         }
+        // An edit could widen the authorization after the run started, so an edited board stops the run with no authorization.
+        let edited = !nodes(&b["userContentEdits"]).is_empty();
         let text = s(&b["body"]);
         let words = mark(text.lines().next().unwrap_or_default())
             .ok_or(format!("the board #{n} has no s10x-run marker"))?;
@@ -341,12 +344,17 @@ impl Run {
             dir: dir.to_path_buf(),
             n,
             url: s(&b["url"]),
-            reply: get("reply=").map(String::from).collect(),
+            reply: get("reply=")
+                .filter(|_| !edited)
+                .map(String::from)
+                .collect(),
             fix: text
                 .split_once(FIX_HEADING)
+                .filter(|_| !edited)
                 .map(|(_, fix)| issue_ops::clean(fix).trim().to_string())
                 .unwrap_or_default(),
-            stopped: false,
+            edited,
+            stopped: edited,
             ended: false,
             order: Vec::new(),
             blockers: String::new(),
@@ -362,9 +370,7 @@ impl Run {
             let at = fs::metadata(&file).and_then(|m| m.modified()).ok();
             let at = at.and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
             i.started = !crate::sessions(dir, &i.n.to_string()).is_empty();
-            i.progress = i
-                .progress
-                .max(at.filter(|_| i.started).map(|t| t.as_secs() as i64));
+            i.progress = i.progress.max(at.map(|t| t.as_secs() as i64));
         }
         for c in notes(b, &repo) {
             match mark(&c.body).unwrap_or_default().first().copied() {
@@ -467,10 +473,12 @@ impl Run {
                 Handled::No => return State::Judge(c),
             }
         }
-        if replied.is_some() || i.started || i.labels.iter().any(|l| l.starts_with("stage:")) {
-            let stage = ["building", "shipping"][i.has("stage:shipping") as usize];
-            let replied = replied == Some(true);
-            return State::Working { stage, replied };
+        let working = State::Working {
+            stage: ["building", "shipping"][i.has("stage:shipping") as usize],
+            replied: replied == Some(true),
+        };
+        if replied.is_some() || i.labels.iter().any(|l| l.starts_with("stage:")) {
+            return working;
         }
         path.push(n);
         for b in i.blockers.iter().filter(|b| b.1).map(|b| b.0) {
@@ -487,6 +495,10 @@ impl Run {
                 State::Waiting(_) => return cannot("waits for the requester"),
                 _ => return State::NotStarted(Some(b)),
             }
+        }
+        // After the blockers, so that a session record left by an earlier session does not start a blocked issue.
+        if i.started {
+            return working;
         }
         State::NotStarted(None)
     }
@@ -505,8 +517,8 @@ impl Run {
         for n in &self.list {
             match self.state(*n) {
                 State::Judge(c) => v.push(format!("#{n}: judge the {} card {}", c.kind, c.url)),
-                // An issue that waits at the board makes no progress on purpose.
-                State::Working { .. } if self.holds(*n).is_none() => {
+                // `s10x board --wait` counts as progress, so an issue that waits at the board is not reported.
+                State::Working { .. } => {
                     let last = self.issue(*n).ok().and_then(|i| i.progress).unwrap_or(0);
                     let minutes = (self.now - last) / 60;
                     if minutes > self.stall {
@@ -528,10 +540,12 @@ impl Run {
         } else {
             "running"
         };
-        let mut out = format!(
-            "Run #{}: {status}\nBoard: {}\nAuthorization: the orchestrator may reply to {}\n",
-            self.n,
-            self.url,
+        let mut out = format!("Run #{}: {status}\nBoard: {}\n", self.n, self.url);
+        if self.edited {
+            out += "The board body was edited after the run started, so the run stops and the authorization is void.\n";
+        }
+        out += &format!(
+            "Authorization: the orchestrator may reply to {}\n",
             cards(&self.reply)
         );
         if self.fix.is_empty() {
@@ -779,10 +793,8 @@ pub fn start(stop: bool, auth: Option<String>, issues: &[String]) -> R<()> {
         .map(authorization)
         .transpose()?
         .unwrap_or_default();
-    let found = read_issues(&dir, &repo, &list)?;
-    if let Some(n) = list.iter().find(|n| !found.iter().any(|i| i.n == **n)) {
-        return Err(format!("cannot find issue #{n}"));
-    }
+    // gh fails when a listed issue does not exist.
+    read_issues(&dir, &repo, &list)?;
     let text = body(&list, &reply, &fix);
     issue_ops::scan(&dir, &text)?;
     triage::ensure_labels(&dir, &repo, &[LABEL])?;
@@ -826,6 +838,14 @@ pub fn board(wait: Option<&str>, minutes: u64) -> R<()> {
         let Some(why) = Run::read(&dir)?.and_then(|r| r.holds(n)) else {
             return Ok(());
         };
+        // The session file's time is the issue's progress, so the orchestrator does not step in while the issue waits here.
+        let file = crate::state_file(&dir, &n.to_string(), "session");
+        let now = std::time::SystemTime::now();
+        fs::File::options()
+            .append(true)
+            .open(file)
+            .and_then(|f| f.set_modified(now))
+            .ok();
         let left = end.saturating_duration_since(Instant::now());
         if left.is_zero() {
             return Err(format!(
