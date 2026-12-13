@@ -187,7 +187,9 @@ fn issue(v: &Value, branch: &Value, repo: &Repo) -> Option<Issue> {
 enum Handled {
     No,
     Left,
-    /// Replied to; true when the orchestrator replied.
+    /// Recorded by the orchestrator, with no reply after the record yet.
+    Interrupted,
+    /// Replied to; true when the orchestrator recorded the reply.
     Replied(bool),
 }
 
@@ -429,14 +431,22 @@ impl Run {
         let recorded = |what: &str| {
             later
                 .iter()
-                .filter_map(|c| self.record(c))
-                .any(|w| w == [what, ours.as_str()])
+                .rposition(|c| self.record(c).is_some_and(|w| w == [what, ours.as_str()]))
         };
-        let handled = if recorded("leave") {
+        let replied_after = |at: usize| {
+            later[at..]
+                .iter()
+                .any(|c| c.body.contains(issue_ops::REPLY))
+        };
+        let handled = if recorded("leave").is_some() {
             Handled::Left
-        } else if recorded("reply") {
-            Handled::Replied(true)
-        } else if later.iter().any(|c| c.body.contains(issue_ops::REPLY)) {
+        } else if let Some(at) = recorded("reply") {
+            if replied_after(at) {
+                Handled::Replied(true)
+            } else {
+                Handled::Interrupted
+            }
+        } else if replied_after(0) {
             Handled::Replied(false)
         } else {
             Handled::No
@@ -480,6 +490,7 @@ impl Run {
             let covered = self.covers(c.kind);
             let wait = |why: &str| State::Waiting(format!("{} card {}, {why}", c.kind, c.url));
             match c.handled {
+                Handled::Interrupted => replied = Some(true),
                 Handled::Replied(by_orchestrator) => replied = Some(by_orchestrator),
                 Handled::Left => return wait("left by the orchestrator"),
                 Handled::No if !covered => return wait("outside the authorization"),
@@ -928,8 +939,10 @@ pub fn reply(n: &str, file: &str, reply: &str) -> R<()> {
         Handled::Replied(false) => {
             return Err(format!("the requester already replied to the card of #{n}"))
         }
+        // Once any reply follows the record, the card has its reply, whoever sent it.
+        Handled::Replied(true) => return Err(format!("the card of #{n} already has a reply")),
         // An interrupted reply is sent again without a second record.
-        Handled::Replied(true) => println!("#{n} already records a reply to this card"),
+        Handled::Interrupted => println!("#{n} already records a reply to this card"),
         Handled::No => {
             let text = format!(
                 "The orchestrator of run #{} replied `{reply}` to the {} card {}.\n\nGrounds: {}",

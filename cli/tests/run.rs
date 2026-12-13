@@ -784,3 +784,31 @@ fn a_stop_holds_however_many_comments_other_accounts_add_to_the_board() {
     let log = fs::read_to_string(h.t.fake.join("log")).unwrap();
     assert!(log.contains("--paginate --slurp"), "{log}");
 }
+
+#[test]
+fn a_reply_after_the_orchestrator_record_is_never_sent_again() {
+    let mut h = H::new();
+    let i = h.add(issue(12, "Twelve", "o", &["stage:building", "needs:human"]));
+    card(i, 7, "o", false);
+    // The orchestrator recorded its reply and stopped before it sent it; the requester then replied.
+    comment(i, 9, "o", NEW, "The orchestrator of run #40 replied `approve` to the gate card https://github.com/o/r/issues/1#issuecomment-7.\n\nGrounds: Fine.\n\n<!-- s10x-run run=40 reply card=7 -->");
+    comment(
+        i,
+        10,
+        "o",
+        NEW,
+        "Fix the export first.\n<!-- s10x-reply -->",
+    );
+    let auth = h.file("auth.toml", "reply = [\"gate\"]\n");
+    h.start(&["--authorization", &auth, "12"]);
+    h.t.gh("view_12", "OPEN o stage:building,needs:human");
+    fs::remove_file(h.t.fake.join("launched")).ok();
+    let grounds = h.file("grounds.md", "Fine.");
+    let (ok, out) = h.s10x(&["_run", "reply", "12", &grounds, "approve"]);
+    assert!(
+        !ok && out.contains("the card of #12 already has a reply"),
+        "{out}"
+    );
+    assert_eq!(h.posted("comment_12"), "");
+    assert_eq!(h.launched(), "");
+}
