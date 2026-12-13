@@ -182,10 +182,10 @@ fn issue(v: &Value, branch: &Value, repo: &Repo) -> Option<Issue> {
     })
 }
 
-/// The reply in an orchestrator's reply record, as `reply` writes it.
-fn recorded_reply(body: &str) -> String {
+/// The reply in an orchestrator's reply record, as `reply` writes it: "replied `<reply>` to the <kind> card <url>."
+fn recorded_reply(body: &str, kind: &str, url: &str) -> String {
     body.split_once("replied `")
-        .and_then(|(_, r)| r.split_once("` to the "))
+        .and_then(|(_, r)| r.rsplit_once(&format!("` to the {kind} card {url}.")))
         .map_or_else(String::new, |(r, _)| r.to_string())
 }
 
@@ -442,16 +442,17 @@ impl Run {
         };
         // A reply anywhere after the card counts, also one sent before the orchestrator's record.
         let replied = later.iter().any(|c| c.body.contains(issue_ops::REPLY));
+        // Only the exception card template starts with 🔴.
+        let kind = KINDS[c.body.trim_start().starts_with('🔴') as usize];
         let handled = match (record("leave"), record("reply"), replied) {
             (Some(_), _, _) => Handled::Left,
             (_, Some(_), true) => Handled::Replied(true),
-            (_, Some(r), false) => Handled::Interrupted(recorded_reply(&r.body)),
+            (_, Some(r), false) => Handled::Interrupted(recorded_reply(&r.body, kind, &c.url)),
             (_, None, true) => Handled::Replied(false),
             (_, None, false) => Handled::No,
         };
         Some(Card {
-            // Only the exception card template starts with 🔴.
-            kind: KINDS[c.body.trim_start().starts_with('🔴') as usize],
+            kind,
             url: c.url.clone(),
             id: c.id,
             handled,
@@ -986,7 +987,8 @@ fn waiting_card(r: &Run, n: &str) -> R<Card> {
 pub fn leave(n: &str, file: &str) -> R<()> {
     let r = Run::open(&main_dir()?)?;
     let c = waiting_card(&r, n)?;
-    if c.handled != Handled::No {
+    // An interrupted reply can still be left, and the leave record then wins.
+    if !matches!(c.handled, Handled::No | Handled::Interrupted(_)) {
         return Err(format!("#{n} already records what happened to this card"));
     }
     let text = format!(
