@@ -25,6 +25,7 @@ These rules hold for the whole run:
 2. When the output ends with `the run is over`, go to the section "End". The requester's stop command also ends the run this way.
 3. Handle each line under `Needs the orchestrator`:
    - `judge the <kind> card <url>`: follow the section "Cards".
+   - `send again the recorded reply <reply> to the <kind> card <url>`: write the grounds of that reply again and send the same reply as in the section "Cards".
    - `no progress for <minutes> minutes` or `did not start`: follow the section "Step in".
 4. Return to step 1.
 

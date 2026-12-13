@@ -844,3 +844,27 @@ fn an_interrupted_reply_waits_for_the_orchestrator_and_is_sent_once() {
     );
     assert!(h.launched().contains("/s10x:next 12 approve"));
 }
+
+#[test]
+fn an_interrupted_reply_is_sent_again_only_as_recorded() {
+    let mut h = H::new();
+    let i = h.add(issue(12, "Twelve", "o", &["stage:building", "needs:human"]));
+    card(i, 7, "o", false);
+    comment(i, 9, "o", NEW, "The orchestrator of run #40 replied `approve` to the gate card https://github.com/o/r/issues/1#issuecomment-7.\n\nGrounds: Fine.\n\n<!-- s10x-run run=40 reply card=7 -->");
+    let auth = h.file("auth.toml", "reply = [\"gate\"]\n");
+    h.start(&["--authorization", &auth, "12"]);
+    let (_, out) = h.s10x(&["_run", "wait", "--timeout", "0"]);
+    assert!(
+        out.contains("#12: send again the recorded reply `approve` to the gate card"),
+        "{out}"
+    );
+    fs::remove_file(h.t.fake.join("launched")).ok();
+    let grounds = h.file("grounds.md", "Rework.");
+    let (ok, out) = h.s10x(&["_run", "reply", "12", &grounds, "Rework the export."]);
+    assert!(
+        !ok && out.contains("#12 records the reply `approve` to this card"),
+        "{out}"
+    );
+    assert_eq!(h.posted("comment_12"), "");
+    assert_eq!(h.launched(), "");
+}
