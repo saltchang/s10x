@@ -187,7 +187,7 @@ fn issue(v: &Value, branch: &Value, repo: &Repo) -> Option<Issue> {
 enum Handled {
     No,
     Left,
-    /// Recorded by the orchestrator, with no reply after the record yet.
+    /// Recorded by the orchestrator, with no reply after the card yet.
     Interrupted,
     /// Replied to; true when the orchestrator recorded the reply.
     Replied(bool),
@@ -234,7 +234,7 @@ impl State {
             State::Judge(c) => format!("waits for the orchestrator: {} card {}", c.kind, c.url),
             State::Working { stage, replied } => {
                 let replied = if *replied {
-                    ", the orchestrator replied to its card"
+                    ", the orchestrator recorded a reply to its card"
                 } else {
                     ""
                 };
@@ -431,25 +431,17 @@ impl Run {
         let recorded = |what: &str| {
             later
                 .iter()
-                .rposition(|c| self.record(c).is_some_and(|w| w == [what, ours.as_str()]))
+                .filter_map(|c| self.record(c))
+                .any(|w| w == [what, ours.as_str()])
         };
-        let replied_after = |at: usize| {
-            later[at..]
-                .iter()
-                .any(|c| c.body.contains(issue_ops::REPLY))
-        };
-        let handled = if recorded("leave").is_some() {
-            Handled::Left
-        } else if let Some(at) = recorded("reply") {
-            if replied_after(at) {
-                Handled::Replied(true)
-            } else {
-                Handled::Interrupted
-            }
-        } else if replied_after(0) {
-            Handled::Replied(false)
-        } else {
-            Handled::No
+        // A reply anywhere after the card counts, also one sent before the orchestrator's record.
+        let replied = later.iter().any(|c| c.body.contains(issue_ops::REPLY));
+        let handled = match (recorded("leave"), recorded("reply"), replied) {
+            (true, _, _) => Handled::Left,
+            (_, true, true) => Handled::Replied(true),
+            (_, true, false) => Handled::Interrupted,
+            (_, false, true) => Handled::Replied(false),
+            (_, false, false) => Handled::No,
         };
         Some(Card {
             // Only the exception card template starts with 🔴.
@@ -490,12 +482,15 @@ impl Run {
             let covered = self.covers(c.kind);
             let wait = |why: &str| State::Waiting(format!("{} card {}, {why}", c.kind, c.url));
             match c.handled {
-                Handled::Interrupted => replied = Some(true),
                 Handled::Replied(by_orchestrator) => replied = Some(by_orchestrator),
                 Handled::Left => return wait("left by the orchestrator"),
-                Handled::No if !covered => return wait("outside the authorization"),
-                Handled::No if self.stopped => return wait("the run is stopping"),
-                Handled::No => return State::Judge(c),
+                Handled::No | Handled::Interrupted if !covered => {
+                    return wait("outside the authorization")
+                }
+                Handled::No | Handled::Interrupted if self.stopped => {
+                    return wait("the run is stopping")
+                }
+                Handled::No | Handled::Interrupted => return State::Judge(c),
             }
         }
         let working = State::Working {

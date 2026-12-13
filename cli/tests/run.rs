@@ -404,10 +404,13 @@ fn replies_to_a_card_within_the_authorization_and_records_the_grounds_on_the_iss
             .unwrap()
             .trim(),
     );
+    comment(h.get(12), 10, "o", NEW, "approve\n\n<!-- s10x-reply -->");
     let (ok, out) = h.s10x(&["board"]);
     assert!(ok, "{out}");
     assert!(
-        out.contains("#12 Twelve | in progress: building, the orchestrator replied to its card"),
+        out.contains(
+            "#12 Twelve | in progress: building, the orchestrator recorded a reply to its card"
+        ),
         "{out}"
     );
     assert!(
@@ -811,4 +814,33 @@ fn a_reply_after_the_orchestrator_record_is_never_sent_again() {
     );
     assert_eq!(h.posted("comment_12"), "");
     assert_eq!(h.launched(), "");
+}
+
+#[test]
+fn an_interrupted_reply_waits_for_the_orchestrator_and_is_sent_once() {
+    let mut h = H::new();
+    let i = h.add(issue(12, "Twelve", "o", &["stage:building", "needs:human"]));
+    card(i, 7, "o", false);
+    // The orchestrator recorded its reply and stopped before it sent it.
+    comment(i, 9, "o", NEW, "The orchestrator of run #40 replied `approve` to the gate card https://github.com/o/r/issues/1#issuecomment-7.\n\nGrounds: Fine.\n\n<!-- s10x-run run=40 reply card=7 -->");
+    let auth = h.file("auth.toml", "reply = [\"gate\"]\n");
+    h.start(&["--authorization", &auth, "12"]);
+    let (_, out) = h.s10x(&["board"]);
+    assert!(
+        out.contains("#12 Twelve | waits for the orchestrator: gate card"),
+        "{out}"
+    );
+    h.t.gh("view_12", "OPEN o stage:building,needs:human");
+    fs::remove_file(h.t.fake.join("launched")).ok();
+    let grounds = h.file("grounds.md", "Fine.");
+    let (ok, out) = h.s10x(&["_run", "reply", "12", &grounds, "approve"]);
+    assert!(
+        ok && out.contains("#12 already records a reply to this card"),
+        "{out}"
+    );
+    assert!(
+        !h.posted("comment_12").contains("s10x-run"),
+        "a second record"
+    );
+    assert!(h.launched().contains("/s10x:next 12 approve"));
 }
