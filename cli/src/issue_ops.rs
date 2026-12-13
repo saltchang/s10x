@@ -65,6 +65,18 @@ impl Repo {
 
     /// Runs a GraphQL query that takes `$owner` and `$name`; each of `vars` is `<name>=<value>`.
     pub(crate) fn graphql(&self, dir: &Path, query: &str, vars: &[String]) -> R<Value> {
+        self.graphql_with(dir, query, vars, &[])
+    }
+
+    /// As `graphql`, for a query that takes `$endCursor` and pages one connection: every page, in order.
+    pub(crate) fn graphql_pages(&self, dir: &Path, query: &str, vars: &[String]) -> R<Vec<Value>> {
+        let v = self.graphql_with(dir, query, vars, &["--paginate", "--slurp"])?;
+        v.as_array()
+            .cloned()
+            .ok_or("cannot parse GitHub's answer: no list of pages".into())
+    }
+
+    fn graphql_with(&self, dir: &Path, query: &str, vars: &[String], flags: &[&str]) -> R<Value> {
         let (owner, name) = self.slug.split_once('/').unwrap_or_default();
         let mut args = vec![
             "api".to_string(),
@@ -81,6 +93,7 @@ impl Repo {
         for v in vars {
             args.extend(["-F".into(), v.clone()]);
         }
+        args.extend(flags.iter().map(|f| f.to_string()));
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         let out = run(dir, "gh", &args)?;
         serde_json::from_str(&out).map_err(|e| format!("cannot parse GitHub's answer: {e}"))

@@ -121,10 +121,25 @@ impl H {
         self.issues.iter_mut().find(|i| i["number"] == n).unwrap()
     }
 
-    /// Serves the board and the issues as GitHub has them now.
+    /// Serves the board, in pages of 100 comments as `gh api graphql --paginate --slurp` gives them, and the issues as GitHub has them now.
     fn serve(&self) {
-        let board = json!({"data": {"repository": {"issue": self.run}}});
-        self.t.gh("board.json", &board.to_string());
+        let all = self.run["comments"]["nodes"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        let pages: Vec<Value> = all
+            .chunks(100)
+            .map(|c| c.to_vec())
+            .chain(all.is_empty().then(Vec::new))
+            .map(|c| {
+                let mut issue = self.run.clone();
+                if !issue.is_null() {
+                    issue["comments"] = json!({"nodes": c});
+                }
+                json!({"data": {"repository": {"issue": issue}}})
+            })
+            .collect();
+        self.t.gh("board.json", &Value::Array(pages).to_string());
         let mut repo = serde_json::Map::new();
         for i in &self.issues {
             repo.insert(format!("i{}", i["number"]), i.clone());
@@ -701,4 +716,71 @@ fn an_edited_board_stops_the_run_with_no_authorization_and_can_end() {
     assert!(ok, "{out}");
     assert_eq!(h.posted("closed").trim(), "40");
     assert!(h.t.read(".s10x/rules/run-40-serial-tests.md").is_empty());
+}
+
+#[test]
+fn a_reply_after_the_requester_replied_is_refused_and_the_authorization_holds() {
+    let mut h = H::new();
+    card(
+        h.add(issue(12, "Twelve", "o", &["stage:building", "needs:human"])),
+        7,
+        "o",
+        false,
+    );
+    h.start(&["12"]);
+    let grounds = h.file("grounds.md", "Fine.");
+    let (ok, out) = h.s10x(&["_run", "reply", "12", &grounds, "approve"]);
+    assert!(!ok && out.contains("does not cover gate cards"), "{out}");
+    // The requester's reply is on the card, and no session has removed needs:human yet.
+    comment(
+        h.get(12),
+        8,
+        "o",
+        NEW,
+        "Fix the export first.\n<!-- s10x-reply -->",
+    );
+    let (ok, out) = h.s10x(&["_run", "reply", "12", &grounds, "approve"]);
+    assert!(!ok && out.contains("does not cover gate cards"), "{out}");
+
+    // Within the authorization, the orchestrator still does not reply after the requester.
+    let mut h = H::new();
+    let i = h.add(issue(12, "Twelve", "o", &["stage:building", "needs:human"]));
+    card(i, 7, "o", false);
+    comment(i, 8, "o", NEW, "Fix the export first.\n<!-- s10x-reply -->");
+    let auth = h.file("auth.toml", "reply = [\"gate\"]\n");
+    h.start(&["--authorization", &auth, "12"]);
+    let grounds = h.file("grounds.md", "Fine.");
+    fs::remove_file(h.t.fake.join("launched")).ok();
+    let (ok, out) = h.s10x(&["_run", "reply", "12", &grounds, "approve"]);
+    assert!(
+        !ok && out.contains("the requester already replied"),
+        "{out}"
+    );
+    assert!(h.posted("comment_12").is_empty(), "nothing is posted");
+    assert!(h.launched().is_empty(), "no session starts");
+}
+
+#[test]
+fn a_stop_holds_however_many_comments_other_accounts_add_to_the_board() {
+    let mut h = H::new();
+    labeled(
+        h.add(issue(12, "Twelve", "o", &["stage:building"])),
+        "stage:building",
+        NEW,
+    );
+    h.start(&["12"]);
+    comment(
+        &mut h.run,
+        1,
+        "o",
+        OLD,
+        "The requester stopped the run.\n\n<!-- s10x-run stop -->",
+    );
+    for id in 2..160 {
+        comment(&mut h.run, id, "mallory", NEW, "spam");
+    }
+    let (ok, out) = h.s10x(&["board"]);
+    assert!(ok && out.contains("Run #40: stopping"), "{out}");
+    let log = fs::read_to_string(h.t.fake.join("log")).unwrap();
+    assert!(log.contains("--paginate --slurp"), "{log}");
 }

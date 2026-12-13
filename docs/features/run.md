@@ -45,7 +45,7 @@ Scenarios run in order. `<b>` is the number of the board that the scenario's run
 - `s10x run` starts a real orchestrator session, and the orchestrator starts a real session for each issue that can start. Run it only in the throwaway repo, with test issues that are already in progress or wait at a card.
 - A launcher without `--plugin-dir <checkout>` starts the orchestrator with the `run` skill of the installed plugin. The CLI scenarios then still test the checkout's CLI, and the last scenario tests the installed skill.
 - With no `launcher`, `s10x run` fails and prints `the profile has no launcher, so the orchestrator session cannot start:`. The scenarios from **Start** on then fail, with that reason.
-- In a clone that Claude Code does not trust yet, the orchestrator session stops at the folder trust prompt, while `s10x run` already printed `started the orchestrator session:`. The run then does nothing. Trust `$run/scratch` in Claude Code before **Start**.
+- In a clone that Claude Code does not trust yet, the orchestrator session stops at the folder trust prompt, and then at the prompt about external `CLAUDE.md` imports, while `s10x run` already printed `started the orchestrator session:`. The run then does nothing. Trust `$run/scratch` in Claude Code and answer the imports prompt before **Start**.
 - An open board that an earlier run left makes **Start** fail with `run #<b> is still open`. End it with `s10x run --stop` first.
 - When `max_sessions` sessions already work on this machine, the orchestrator starts no issue. The scenarios here start none, so they still pass.
 - The orchestrator's judgement is the AI's. Check the form of its record and the state of the board, not the wording of the grounds.

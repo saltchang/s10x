@@ -26,12 +26,17 @@ const FIX_HEADING: &str = "## Fixes the orchestrator may make";
 const KINDS: [&str; 2] = ["gate", "exception"];
 const INTERVAL: Duration = Duration::from_secs(60);
 
-// shortcut: reads the latest 100 comments of the board and of each listed issue; page them when a run outgrows that.
-const COMMENTS: &str = "comments(last: 100) { nodes { databaseId url author { login } body createdAt updatedAt userContentEdits(first: 100) { nodes { editor { login } } } } }";
+const COMMENT: &str = "databaseId url author { login } body createdAt updatedAt userContentEdits(first: 100) { nodes { editor { login } } }";
 
+// shortcut: reads the latest 100 comments of each listed issue, so comments of other accounts can push a card out, which leaves the issue waiting for the requester; page them when that happens in real use.
+fn comments() -> String {
+    format!("comments(last: 100) {{ nodes {{ {COMMENT} }} }}")
+}
+
+/// Pages every comment of the board, so comments of other accounts cannot push a record such as the stop out of the read.
 fn board_query() -> String {
     format!(
-        "query RunBoard($owner: String!, $name: String!, $number: Int!) {{ repository(owner: $owner, name: $name) {{ issue(number: $number) {{ number url author {{ login }} body userContentEdits(first: 100) {{ nodes {{ editor {{ login }} }} }} {COMMENTS} }} }} }}"
+        "query RunBoard($owner: String!, $name: String!, $number: Int!, $endCursor: String) {{ repository(owner: $owner, name: $name) {{ issue(number: $number) {{ number url author {{ login }} body userContentEdits(first: 100) {{ nodes {{ editor {{ login }} }} }} comments(first: 100, after: $endCursor) {{ pageInfo {{ hasNextPage endCursor }} nodes {{ {COMMENT} }} }} }} }} }}"
     )
 }
 
@@ -40,7 +45,8 @@ fn issues_query(list: &[u64]) -> String {
     let mut q = "query RunIssues($owner: String!, $name: String!) { repository(owner: $owner, name: $name) {".to_string();
     for n in list {
         q += &format!(
-            " i{n}: issue(number: {n}) {{ number title url state author {{ login }} labels(first: 50) {{ nodes {{ name }} }} blockedBy(first: 20) {{ nodes {{ number state }} }} {COMMENTS} timelineItems(itemTypes: LABELED_EVENT, last: 20) {{ nodes {{ ... on LabeledEvent {{ createdAt label {{ name }} }} }} }} }} b{n}: ref(qualifiedName: \"refs/heads/s10x/{n}\") {{ target {{ ... on Commit {{ committedDate }} }} }}"
+            " i{n}: issue(number: {n}) {{ number title url state author {{ login }} labels(first: 50) {{ nodes {{ name }} }} blockedBy(first: 20) {{ nodes {{ number state }} }} {} timelineItems(itemTypes: LABELED_EVENT, last: 20) {{ nodes {{ ... on LabeledEvent {{ createdAt label {{ name }} }} }} }} }} b{n}: ref(qualifiedName: \"refs/heads/s10x/{n}\") {{ target {{ ... on Commit {{ committedDate }} }} }}",
+            comments()
         );
     }
     q + " } }"
@@ -323,8 +329,16 @@ impl Run {
         let Some(n) = find(dir, &repo)? else {
             return Ok(None);
         };
-        let v = repo.graphql(dir, &board_query(), &[format!("number={n}")])?;
-        let b = &v["data"]["repository"]["issue"];
+        let pages = repo.graphql_pages(dir, &board_query(), &[format!("number={n}")])?;
+        let mut b = pages
+            .first()
+            .map_or(Value::Null, |p| p["data"]["repository"]["issue"].clone());
+        let all: Vec<Value> = pages
+            .iter()
+            .flat_map(|p| nodes(&p["data"]["repository"]["issue"]["comments"]).to_vec())
+            .collect();
+        b["comments"] = serde_json::json!({ "nodes": all });
+        let b = &b;
         if !written_by_approvers(b, &repo) {
             return Err(format!(
                 "an account that is not an approver wrote or edited the board #{n}: close it and start the run again"
@@ -899,20 +913,23 @@ pub fn reply(n: &str, file: &str, reply: &str) -> R<()> {
         ));
     }
     let c = waiting_card(&r, n)?;
+    if !r.covers(c.kind) {
+        return Err(format!(
+            "the authorization of run #{} does not cover {} cards",
+            r.n, c.kind
+        ));
+    }
     match c.handled {
         Handled::Left => {
             return Err(format!(
                 "the orchestrator left the card of #{n} for the requester"
             ))
         }
-        // An interrupted reply is sent again without a second record.
-        Handled::Replied(_) => println!("#{n} already records a reply to this card"),
-        Handled::No if !r.covers(c.kind) => {
-            return Err(format!(
-                "the authorization of run #{} does not cover {} cards",
-                r.n, c.kind
-            ))
+        Handled::Replied(false) => {
+            return Err(format!("the requester already replied to the card of #{n}"))
         }
+        // An interrupted reply is sent again without a second record.
+        Handled::Replied(true) => println!("#{n} already records a reply to this card"),
         Handled::No => {
             let text = format!(
                 "The orchestrator of run #{} replied `{reply}` to the {} card {}.\n\nGrounds: {}",
