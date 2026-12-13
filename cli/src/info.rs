@@ -108,7 +108,7 @@ pub fn info(n: &str) -> R<()> {
         None => println!("PR: none"),
     }
 
-    let is_card = |f: &&Vec<String>| f[3].lines().any(|l| l.starts_with("<!-- s10x-card"));
+    let is_card = |f: &&Vec<String>| f[3].lines().any(|l| l.starts_with(crate::issue_ops::CARD));
     let card = labels
         .contains(&"needs:human")
         .then(|| comments.iter().rfind(is_card))

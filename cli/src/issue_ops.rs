@@ -9,8 +9,8 @@ use std::{
     process::{Command, Output, Stdio},
 };
 
-const CARD: &str = "<!-- s10x-card";
-const REPLY: &str = "<!-- s10x-reply -->";
+pub(crate) const CARD: &str = "<!-- s10x-card";
+pub(crate) const REPLY: &str = "<!-- s10x-reply -->";
 
 /// One line per card or reply, oldest first: kind, node id, author, and the marker line or the reply text, as `@tsv` escapes it.
 /// A card's line ends with whether its text starts with 🔴, as only the exception card template does.
@@ -61,6 +61,42 @@ impl Repo {
 
     pub(crate) fn approves(&self, login: &str) -> bool {
         self.approvers.iter().any(|a| a.eq_ignore_ascii_case(login))
+    }
+
+    /// Runs a GraphQL query that takes `$owner` and `$name`; each of `vars` is `<name>=<value>`.
+    pub(crate) fn graphql(&self, dir: &Path, query: &str, vars: &[String]) -> R<Value> {
+        self.graphql_with(dir, query, vars, &[])
+    }
+
+    /// As `graphql`, for a query that takes `$endCursor` and pages one connection: every page, in order.
+    pub(crate) fn graphql_pages(&self, dir: &Path, query: &str, vars: &[String]) -> R<Vec<Value>> {
+        let v = self.graphql_with(dir, query, vars, &["--paginate", "--slurp"])?;
+        v.as_array()
+            .cloned()
+            .ok_or("cannot parse GitHub's answer: no list of pages".into())
+    }
+
+    fn graphql_with(&self, dir: &Path, query: &str, vars: &[String], flags: &[&str]) -> R<Value> {
+        let (owner, name) = self.slug.split_once('/').unwrap_or_default();
+        let mut args = vec![
+            "api".to_string(),
+            "graphql".into(),
+            "--hostname".into(),
+            self.host.clone(),
+            "-f".into(),
+            format!("owner={owner}"),
+            "-f".into(),
+            format!("name={name}"),
+            "-f".into(),
+            format!("query={query}"),
+        ];
+        for v in vars {
+            args.extend(["-F".into(), v.clone()]);
+        }
+        args.extend(flags.iter().map(|f| f.to_string()));
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let out = run(dir, "gh", &args)?;
+        serde_json::from_str(&out).map_err(|e| format!("cannot parse GitHub's answer: {e}"))
     }
 
     /// Cards and replies on issue `n` that an approver posted, oldest first: kind, node id, marker line or reply text, and whether it is an exception card.
@@ -179,7 +215,7 @@ pub(crate) fn scan(dir: &Path, text: &str) -> R<()> {
 }
 
 /// Posts `body` as a comment on issue `n`, through stdin, and returns its URL.
-fn comment(dir: &Path, n: &str, body: &str) -> R<String> {
+pub(crate) fn comment(dir: &Path, n: &str, body: &str) -> R<String> {
     let o = piped(
         dir,
         "gh",

@@ -147,25 +147,7 @@ impl Ctx {
     }
 
     fn graphql(&self, query: &str, vars: &[String]) -> R<Value> {
-        let (owner, name) = self.repo.slug.split_once('/').unwrap_or_default();
-        let mut args = vec![
-            "api".to_string(),
-            "graphql".into(),
-            "--hostname".into(),
-            self.repo.host.clone(),
-            "-f".into(),
-            format!("owner={owner}"),
-            "-f".into(),
-            format!("name={name}"),
-            "-f".into(),
-            format!("query={query}"),
-        ];
-        for v in vars {
-            args.extend(["-F".into(), v.clone()]);
-        }
-        let args: Vec<&str> = args.iter().map(String::as_str).collect();
-        let out = run(&self.dir, "gh", &args)?;
-        serde_json::from_str(&out).map_err(|e| format!("cannot parse GitHub's answer: {e}"))
+        self.repo.graphql(&self.dir, query, vars)
     }
 
     fn load(dir: &Path) -> R<Ctx> {
@@ -402,10 +384,10 @@ fn ask(ctx: &Ctx, i: &Issue) -> Result<Value, String> {
 }
 
 /// Creates each label the repo lacks.
-fn ensure_labels(ctx: &Ctx, names: &[&str]) -> R<()> {
-    let full = format!("{}/{}", ctx.repo.host, ctx.repo.slug);
+pub(crate) fn ensure_labels(dir: &Path, repo: &Repo, names: &[&str]) -> R<()> {
+    let full = format!("{}/{}", repo.host, repo.slug);
     let have = run(
-        &ctx.dir,
+        dir,
         "gh",
         &[
             "label", "list", "-R", &full, "--limit", "1000", "--json", "name", "--jq", ".[].name",
@@ -413,7 +395,7 @@ fn ensure_labels(ctx: &Ctx, names: &[&str]) -> R<()> {
     )?;
     for name in names {
         if !have.lines().any(|h| h.eq_ignore_ascii_case(name)) {
-            run(&ctx.dir, "gh", &["label", "create", name, "-R", &full])?;
+            run(dir, "gh", &["label", "create", name, "-R", &full])?;
         }
     }
     Ok(())
@@ -463,7 +445,7 @@ fn write(ctx: &Ctx, i: &Issue, digest: &str, v: &Verdict) -> R<()> {
     fs::remove_file(&file).ok();
     posted?;
 
-    ensure_labels(ctx, &[READY, EXTERNAL])?;
+    ensure_labels(&ctx.dir, &ctx.repo, &[READY, EXTERNAL])?;
     let has = |l: &str| i.labels.iter().any(|x| x.eq_ignore_ascii_case(l));
     let n = i.number.to_string();
     for (label, want) in [
@@ -517,12 +499,12 @@ fn judge_and_write(ctx: &Ctx, i: &Issue) -> R<Option<Ready>> {
     Ok((v.name() == "ready").then_some((i.number, digest)))
 }
 
-/// Whether issue `i` takes part in the round: open, not started, not on hold, and opened by an approver.
+/// Whether issue `i` takes part in the round: open, not started, not on hold, not the board of a run, and opened by an approver.
 fn candidate(ctx: &Ctx, i: &Issue) -> bool {
     let has = |p: &dyn Fn(&str) -> bool| i.labels.iter().any(|l| p(l));
     i.open
         && !has(&|l| l.starts_with("stage:"))
-        && !has(&|l| l.eq_ignore_ascii_case(HOLD))
+        && !has(&|l| l.eq_ignore_ascii_case(HOLD) || l.eq_ignore_ascii_case(crate::run::LABEL))
         && ctx.repo.approves(&i.author)
 }
 
@@ -545,8 +527,14 @@ fn lock_file() -> R<PathBuf> {
     Ok(base.join("s10x/triage.lock"))
 }
 
+/// The profile's `max_sessions`: how many sessions may work at the same time, 2 by default.
+pub(crate) fn max_sessions() -> R<usize> {
+    let max = crate::profile()?.and_then(|p| p.get("max_sessions")?.as_integer());
+    Ok(max.unwrap_or(2).max(0) as usize)
+}
+
 /// The issues across the repo list whose latest session runs on this machine and that do not wait for you.
-fn working() -> R<usize> {
+pub(crate) fn working() -> R<usize> {
     let mut count = 0;
     for dir in crate::repo_list_text()
         .lines()
@@ -643,10 +631,7 @@ pub fn triage() -> R<()> {
 
 /// Starts the issues in `ready`, lowest number first, up to the profile's `max_sessions`; returns how many failed.
 fn start(ctx: &Ctx, ready: &[Ready]) -> R<usize> {
-    let max = crate::profile()?
-        .and_then(|p| p.get("max_sessions")?.as_integer())
-        .unwrap_or(2)
-        .max(0) as usize;
+    let max = max_sessions()?;
     let mut busy = working()?;
     let mut failed = 0;
     for r in ready {

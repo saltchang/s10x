@@ -42,7 +42,7 @@ The PR's own content is unchanged only when each commit to check is one of these
 
 Otherwise post an exception card that lists the other commits, with going back to development as its only option. Leave the labels as they are.
 
-Then run `s10x _stage <n> shipping`.
+Then run `s10x _stage <n> shipping`, then `s10x board --wait <n>`. While the merge order or a shared blocker of a run holds the issue, the second command waits. When it fails, tell the requester what it printed and run it again.
 
 ## 3. Check for failed releases
 

@@ -4,7 +4,7 @@
 
 ## Sub-features
 
-- `triage-pick`: takes only open issues that an approver opened, with no `stage:` label and no `s10x-hold`.
+- `triage-pick`: takes only open issues that an approver opened, with no `stage:` label, no `s10x-hold` and no `s10x-run`.
 - `triage-judge`: judges whether the issue is agent-ready, blocked or a duplicate, with evidence for each. It prints `judging #<n>: <title>`.
 - `triage-write`: leaves one judgement comment per issue and sets `agent-ready` or `s10x-blocked:external`. It links each issue that blocks it as a GitHub dependency.
 - `triage-again`: judges an issue again only when its text changed or every issue blocking it is closed.
