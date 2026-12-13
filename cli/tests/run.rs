@@ -533,6 +533,14 @@ fn board_wait_holds_an_issue_for_shared_blockers_and_the_merge_order() {
     );
     let (ok, out) = h.s10x(&["board", "--wait", "12", "--timeout", "0"]);
     assert!(ok, "{out}");
+    // An earlier issue that waits for the requester holds nothing.
+    h.get(12)["labels"]["nodes"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"name": "needs:human"}));
+    let (ok, out) = h.s10x(&["board", "--wait", "13", "--timeout", "0"]);
+    assert!(ok, "{out}");
+    h.get(12)["labels"]["nodes"].as_array_mut().unwrap().pop();
 
     let text = h.file(
         "blockers.md",

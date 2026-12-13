@@ -565,12 +565,8 @@ impl Run {
             return None;
         }
         let before = self.order.iter().take_while(|b| **b != n);
-        let open = |b: &&u64| {
-            !matches!(
-                self.state(**b),
-                State::Shipped | State::Closed | State::CannotStart(_)
-            )
-        };
+        // An earlier issue that waits for the requester holds no other issue, or the run could not end.
+        let open = |b: &&u64| !self.state(**b).done();
         let b = before.filter(|_| self.order.contains(&n)).find(open)?;
         Some(format!(
             "#{b} is before #{n} in the merge order of run #{}",

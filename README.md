@@ -165,6 +165,22 @@ stale_hours = 2
 
 To get notified, schedule `s10x inbox --push` yourself, for example every 15 minutes with cron. `s10x init` sets up no schedule. `s10x doctor` checks the webhook without sending a message.
 
+### Run a list of issues
+
+`s10x run [--authorization <file>] <issue number>...` starts a run. It opens a board, an issue with the label `s10x-run`, and starts an orchestrator session that runs `/s10x:run`. It needs a `launcher` in the profile. The orchestrator starts the issues that can start, within `max_sessions` in the profile. The run ends when every issue on the list is shipped, is closed, cannot start or waits for you at a card. The orchestrator then closes the board and leaves a summary on it.
+
+- The authorization is a TOML file. `reply` lists the kinds of card the orchestrator may reply to, `gate` or `exception`. `fix` says in text what it may fix itself. Without the file, the orchestrator replies to no card and fixes nothing. It leaves high-risk cards, product decisions and Gate cards with items not tested for you. It records each reply on the issue, with its grounds.
+
+  ```toml
+  reply = ["gate"]
+  fix = "Restart the test database."
+  ```
+
+- `s10x board` prints the run: the state of each issue, the merge order, the shared blockers and the orchestrator's records. It is read-only.
+- `s10x run` without issue numbers starts a new orchestrator session for the open run, after the first one was interrupted. The new session carries on from the board.
+- `s10x run --stop` stops the run. The orchestrator starts no more issues and replies to no more cards, and the summary says where each issue stopped.
+- When an issue in progress shows no progress for longer than `stall_minutes` in the profile, 60 by default, the orchestrator steps in.
+
 ### Measure the flow
 
 `s10x metrics` prints, for every issue of the repo, how the issue went through s10x, then a summary. It reads only what GitHub already records, such as stage label changes, cards and merged PRs. It changes nothing on GitHub or in the repo. Times are in hours.

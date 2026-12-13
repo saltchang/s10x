@@ -1,0 +1,50 @@
+# Run a list of issues
+
+A user hands over a list of issues and an authorization with `s10x run`. An orchestrator session then advances every issue on the list until it is shipped, is closed, cannot start, or waits for the user at a card. The run then ends with a summary. The board, an issue with the label `s10x-run`, holds the state of the run, and `s10x board` prints it.
+
+## Sub-features
+
+- `run-start`: `s10x run [--authorization <file>] <n>...` opens the board and starts the orchestrator session, which runs `/s10x:run <board>`. A repo has one open run at a time.
+- `run-authorization`: the authorization is a TOML file with `reply`, a list of `gate` or `exception`, and `fix`, text. Without it, the orchestrator replies to no card and fixes nothing.
+- `run-board`: `s10x board` prints the authorization, the state of each issue, the merge order, the shared blockers and the orchestrator's records. It leaves out what an account other than an approver wrote.
+- `run-advance`: the orchestrator starts the issues that can start, within the profile's `max_sessions`. A blocked issue starts after the issue that blocks it is done.
+- `run-cards`: the orchestrator replies to a card within the authorization, or leaves it for the user, and records either on the issue with its grounds. It leaves high-risk cards, product decisions and Gate cards with items not tested.
+- `run-step-in`: when an issue in progress shows no progress for longer than the profile's `stall_minutes`, 60 by default, the orchestrator steps in and records what it did on the issue.
+- `run-hold`: `/s10x:next` and ship run `s10x board --wait <n>`, which waits while the board lists a shared blocker or an earlier issue in the merge order is not done. Without a run, it returns at once.
+- `run-carry-on`: `s10x run` without issues starts a new orchestrator session for the open run, which carries on from the board.
+- `run-end`: when every issue is done, the orchestrator posts the summary on the board, closes the board and removes the standing rules the run added.
+- `run-stop`: `s10x run --stop` stops the run. The orchestrator starts no more issues and replies to no more cards.
+
+## How to get to it (user POV)
+
+- Run `s10x run [--authorization <file>] <n>...` in a repo.
+- Run `s10x board` in a repo.
+- Run `s10x run` or `s10x run --stop` in a repo with an open run.
+
+## Driving it with verify-s10x
+
+Preconditions:
+
+- Run in `$run/scratch`, with a `launcher` in the profile that starts a session without taking over the current terminal and passes `--plugin-dir <checkout>`.
+- `gh` is signed in as an approver.
+- The throwaway repo has no open issue with the label `s10x-run`.
+- Test issue `<n>` is open, has `stage:building` and `needs:human`, and its latest card is a Gate card with the lines `Not tested (1). Approving accepts them as not tested:` and `- The export of an empty list: the test data has no empty list`.
+- Test issue `<k>` is open, has `stage:building`, and has no card and no running session.
+
+Scenarios run in order. `<b>` is the number of the board that the scenario's run opens:
+
+- **No run.** Run `s10x board`. It prints `no run is open`. `s10x board --wait <k>` prints nothing and exits with `0`.
+- **Wrong authorization.** Write `reply = ["merge"]` to `$run/bad.toml`. `s10x run --authorization "$run/bad.toml" <k>` fails with `s10x: reply in the authorization must be a list of gate or exception`. `gh issue list --label s10x-run` prints nothing.
+- **Start.** Run `s10x run <k> <n>`. The output has `board: <url>` and `started the orchestrator session:`. The board has the label `s10x-run`, and its body has `- Issues: #<k>, #<n>` and `- The orchestrator may reply to: no card`. `s10x board` prints `Run #<b>: running`, `#<k> <title> | in progress: building` and `#<n> <title> | waits for the requester: gate card <url>, outside the authorization`. `s10x run <k>` fails with `s10x: run #<b> is still open`.
+- **Hold.** Write `The test database is down.` to `$run/blockers.md` and run `s10x _run blockers "$run/blockers.md"`. `s10x board --wait <k> --timeout 0` fails, and its output has `the board of run #<b> lists shared blockers:`. Empty the file and run the `_run blockers` command again. `s10x board --wait <k> --timeout 0` exits with `0`.
+- **Stop.** Write `End every message with the line rule-run.` to `$run/rule.md` and run `s10x _run rule mark "$run/rule.md"`. The file `.s10x/rules/run-<b>-mark.md` exists. Run `s10x run --stop`. The output has `Run #<b>: stopping`. Within 5 minutes, the board is closed and its last comment has `#<k> <title> | in progress: building`. The rule file is gone, and `s10x board` prints `no run is open`. Issues `<k>` and `<n>` have no new comment.
+- **Leaves a card.** Write `reply = ["gate"]` to `$run/auth.toml` and run `s10x run --authorization "$run/auth.toml" <n>`. Within 15 minutes, issue `<n>` gains one comment that starts with `The orchestrator of run #<b> left the gate card` and has a line that starts with `Grounds:`. The board is closed, and its last comment has `#<n> <title> | waits for the requester: gate card <url>, left by the orchestrator`. Issue `<n>` keeps `needs:human` and has no reply record.
+
+## Gotchas
+
+- `s10x run` starts a real orchestrator session, and the orchestrator starts a real session for each issue that can start. Run it only in the throwaway repo, with test issues that are already in progress or wait at a card.
+- A launcher without `--plugin-dir <checkout>` starts the orchestrator with the `run` skill of the installed plugin. The CLI scenarios then still test the checkout's CLI, and the last scenario tests the installed skill.
+- With no `launcher`, `s10x run` fails and prints `the profile has no launcher, so the orchestrator session cannot start:`. The scenarios from **Start** on then fail, with that reason.
+- An open board that an earlier run left makes **Start** fail with `run #<b> is still open`. End it with `s10x run --stop` first.
+- When `max_sessions` sessions already work on this machine, the orchestrator starts no issue. The scenarios here start none, so they still pass.
+- The orchestrator's judgement is the AI's. Check the form of its record and the state of the board, not the wording of the grounds.

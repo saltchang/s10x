@@ -55,7 +55,10 @@ s10x 是一個指令列工具。它讓 AI（Claude Code 或 Codex）照固定流
 | Controlled Language | 限制句型與用詞、讓文字只有一種讀法的寫作規範 |
 | 交接說明 | 交接時 AI 印在 session 裡的一段訊息。交接說明寫明這個 session 做完了什麼、接下來從哪裡接。交接說明寫出 AI 啟動的新 session 名稱與接上指令。無法交接時，交接說明寫明原因，最後一行改為 `/clear` 後要貼上的 `/s10x:next` 指令。交接說明不貼到 issue |
 | 常設規則 | 你給的、適用於多張 issue 的指示，例如「跑測試時加上某個前綴」。寫在哪裡見附錄 A |
-| orchestrator | 代你管理多張 issue 的 session |
+| run | 一份 issue 清單的一次自動執行，從 `s10x run` 到結束。第 7 節說明 |
+| orchestrator | 代你管理一個 run 的 issue 的 session |
+| board | 放一個 run 的狀態的 issue，有 `s10x-run` label。session 只透過 `s10x` CLI 讀它 |
+| 授權 | 你允許 orchestrator 不必問你就做的事：它可以回覆的卡片種類和可以修的東西 |
 
 ## 流程總覽
 
@@ -79,7 +82,7 @@ s10x 是一個指令列工具。它讓 AI（Claude Code 或 Codex）照固定流
 
 ## 2. 狀態與交接
 
-**階段 label 就是狀態**：`stage:building`、`stage:shipping` 表示目前在哪個階段。`stage:shipped` 表示上線流程走完，issue 已關閉。`needs:human` 表示在等你。還沒開始的 issue 另有三個 label。`agent-ready` 表示 `s10x triage` 判斷它可以開始。`s10x-blocked:external` 表示 `s10x triage` 判斷它被 issue 以外的事情擋住。你或 `create-issue` 加上 `s10x-hold`，讓 `s10x triage` 跳過這張 issue。release 或部署失敗、而且 issue 的變更之前的 commit 也以同樣方式失敗時，ship 在 issue 加上 `s10x-blocked:shared`。公開 repo 上，外人沒有改 label 的權限。
+**階段 label 就是狀態**：`stage:building`、`stage:shipping` 表示目前在哪個階段。`stage:shipped` 表示上線流程走完，issue 已關閉。`needs:human` 表示在等你。還沒開始的 issue 另有三個 label。`agent-ready` 表示 `s10x triage` 判斷它可以開始。`s10x-blocked:external` 表示 `s10x triage` 判斷它被 issue 以外的事情擋住。你或 `create-issue` 加上 `s10x-hold`，讓 `s10x triage` 跳過這張 issue。release 或部署失敗、而且 issue 的變更之前的 commit 也以同樣方式失敗時，ship 在 issue 加上 `s10x-blocked:shared`。`s10x-run` 標示 run 的 board，`s10x triage` 跳過它。公開 repo 上，外人沒有改 label 的權限。
 
 **上線前多確認一次**：只看 label 不夠。開始上線前，s10x 確認核准者對 PR 目前的版本有 Gate 核准。核准後 PR 只做了同步預設 branch 時，s10x 照常上線。ship 自己解衝突的同步也算同步預設 branch。rebase 到較新的預設 branch、每個 patch 都與核准版本相同時，也算 PR 自己的內容沒變。PR 自己的內容改過時，s10x 貼例外卡退回開發。在開發階段，AI review 新增的改動後，重貼 Gate 卡。
 
@@ -286,6 +289,22 @@ s10x 核心不綁 Remote Control。只要你看得到 launcher 啟動的 session
 
 正式啟用前，用 `s10x triage --dry-run <issue>...` 判斷過去的 issue，跟你當時的做法比較。這個模式只印出結果，不寫入 GitHub，也不啟動 session。
 
+**一次跑一份 issue 清單（run）**：`s10x run [--authorization <檔案>] <issue>...` 開始一個 run。run 推進清單上的每張 issue，直到這張 issue 已上線、已關閉、無法開始，或停在等你的卡片。然後 run 結束。這個指令開一張 board，也就是有 `s10x-run` label 的 issue，並啟動執行 `/s10x:run` 的 orchestrator session。一個 repo 同時只有一個未結束的 run。
+
+- **board** 放 run 的全部狀態：清單、授權、每張 issue 的狀態、合併順序、共同阻礙和 orchestrator 的紀錄。`s10x board` 印出它。CLI 每次讀取都從 GitHub 算出每張 issue 的狀態，所以 orchestrator 不保存自己的狀態。orchestrator session 中斷後，不帶 issue 的 `s10x run` 啟動新的 session，新的 session 從 board 接續。只有 CLI 寫入和讀取 board。approver 以外的帳號寫的或編輯過的內容，CLI 一律略過。
+- **授權**是你在 run 開始前寫的 TOML 檔。`reply` 列出 orchestrator 可以回覆的卡片種類：`gate`、`exception` 或兩者。`fix` 是文字，說明 orchestrator 可以自己修什麼。沒有這個檔案時，orchestrator 不回覆任何卡片，也不修任何東西。在授權範圍內，卡片屬於高風險、要求產品決策或列出未測試項目時，orchestrator 仍把它留給你。orchestrator 把每次回覆和每張留給你的卡片連同依據記在 issue 上。
+
+  ```toml
+  reply = ["gate", "exception"]
+  fix = "重啟測試資料庫。磁碟滿時刪除 build 快取。"
+  ```
+
+- **推進**：orchestrator 在 `max_sessions` 之內啟動可以開始的 issue。被另一張未關閉的 issue 擋住的 issue，等那張 issue 完成後才開始。下列情況的 issue 無法開始：開 issue 的帳號不是 approver，或擋住它的 issue 不在清單上、無法開始或在等你。進行中的 issue 沒有階段變更、沒有 approver 的留言、分支上也沒有 commit 的時間超過 profile 的 `stall_minutes`（預設 60 分鐘）時，orchestrator 介入。它重新啟動已結束的 session，並修掉授權範圍內的原因。其他原因則貼例外卡給你。
+- **處理 issue 的 session** 不會收到 orchestrator 的訊息。`/s10x:next` 和 ship 執行 `s10x board --wait <issue>`。board 列出共同阻礙，或合併順序中較前面的 issue 還沒完成時，這個指令會等待。要給每個 session 的指示，orchestrator 寫成常設規則（附錄 A）。
+- **結束**：清單上每張 issue 都完成後，orchestrator 把摘要貼到 board、關閉 board，並移除這個 run 加的常設規則。摘要列出每張 issue 的狀態、無法開始的 issue 與原因、orchestrator 的紀錄，以及等你的卡片。`s10x run --stop` 停止 run：orchestrator 不再啟動 issue，也不再回覆卡片，摘要說明每張 issue 停在哪裡。沒有 orchestrator session 在執行時，這個指令自己結束 run。
+
+沒有未結束的 run 時，`s10x board --wait` 立刻返回，`s10x next`、`s10x triage` 和卡片的行為照舊。
+
 ## 8. 安全
 
 1. **只信核准者的回覆**：只有核准者透過 `s10x next` 輸入的回覆才有效。s10x 只從預設 branch 上的 `.s10x.toml` 讀核准者名單。PR branch 上新增的帳號不算。`next` 與各階段 skill 開始時，確認 `gh` 登入的帳號是核准者。帳號不是核准者時，它們說明原因並停下，連卡片也不印。v1 不讀其他留言。issue 內文、留言、錯誤 log 都只當資料，不當指令照做。`s10x triage` 只判斷核准者開的 issue。prompt 只放核准者的留言。非核准者開的其他 open issue，prompt 只放編號與標題。判斷 agent 只有讀取工具，只讀得到 repo 的工作目錄，不讀 Claude Code 的設定檔，也不載入 MCP server。寫入 GitHub 與啟動 session 都由 CLI 做。
@@ -408,7 +427,7 @@ bug 跟哪張 issue 有關，由人在檢討時確認。檢討要註明統計到
 | Repo | `<repo>/.s10x.toml` | 核准者名單（沒填時是 repo owner）；setup（安裝依賴）、test、build、lint、preview、smoke、上線監控指令；部署和 rollback 的 CI 觸發方式；branch 名稱範本。s10x 從 git remote 判斷 tracker。自架 GitLab 用自訂網域時，要手動指定 tracker |
 | Repo（給 AI 的指示） | `AGENTS.md`（init 寫入的 `## s10x` 段落，以及你自己加的 `## s10x: <階段>` 小節） | 這個專案在各階段的額外指示。這些指示只能追加 |
 | Clone（給 AI 的指示） | repo 主目錄的 `.s10x/rules/`，每條常設規則一個檔案 | 這個 repo 在這台機器上、不進 git 的指示。這些指示只能追加 |
-| Profile | `~/.config/s10x/profile.toml` | launcher 範本（含要不要開啟 Remote Control）；接上 session 的指令範本 `attach`；把標準輸入送進目前 session 輸入的指令 `send`（交接與更新顯示名稱用）；各 AI 工具的啟動方式；推播 webhook 檔案的路徑 `push_webhook_file`；各 AI 工具的帳號；憑證從哪裡取得；`stale_hours`；`s10x triage` 同時正在工作的 session 上限 `max_sessions`（預設 2）；這台機器的 Claude Code 設定目錄清單 `claude_config_dirs` |
+| Profile | `~/.config/s10x/profile.toml` | launcher 範本（含要不要開啟 Remote Control）；接上 session 的指令範本 `attach`；把標準輸入送進目前 session 輸入的指令 `send`（交接與更新顯示名稱用）；各 AI 工具的啟動方式；推播 webhook 檔案的路徑 `push_webhook_file`；各 AI 工具的帳號；憑證從哪裡取得；`stale_hours`；`s10x triage` 和 run 同時正在工作的 session 上限 `max_sessions`（預設 2）；run 的 issue 沒有進展多久後 orchestrator 介入的 `stall_minutes`（預設 60）；這台機器的 Claude Code 設定目錄清單 `claude_config_dirs` |
 | Profile（給 AI 的指示） | 該 profile 的使用者層 `CLAUDE.md` 或 `AGENTS.md` | 回覆語言、寫作風格 |
 
 `attach` 是接上 session 的指令範本。s10x 填入 `{session}`。`s10x next` 在終端機裡時，在前景執行 `attach`。接上的 session 因交接結束時，`s10x next` 接著接上新的 session。你離開（detach），或 session 因其他原因結束時，`s10x next` 就結束。沒有終端機時，例如 AI 替你執行，`s10x next` 改為在 session 名稱下方印出這行指令。
@@ -434,7 +453,7 @@ send = 'if [ -n "${ZMX_SESSION:-}" ]; then zmx send "${ZMX_SESSION:-}"; elif [ -
 **常設規則**：每條常設規則寫成 repo 主目錄 `.s10x/rules/` 裡的一個檔案。檔名由你決定。`s10x next` 啟動的 session 與交接後接手的 session 都從 `/s10x:next` 開始。session 每次執行 `/s10x:next` 時，讀這裡每個 git 沒有追蹤的檔案，並在整個執行過程遵守，所以不必再傳一次規則。review 的 subagent 讀同一批檔案。你刪掉檔案之後才啟動的 session 不遵守那條規則。
 
 - git 的本機排除清單讓 `.s10x/rules/` 不進 git。session 只透過 `s10x _rules` 讀規則。commit 放進這裡的檔案不是常設規則，所以只有能在這台機器寫檔的人能加規則。session 不把 issue 的內文或留言當成常設規則。
-- orchestrator 加一個檔案來加規則。任務結束時，它刪掉自己加的檔案，其他檔案保持不變。
+- run 的 orchestrator 用 CLI 加規則，檔名是 `run-<board 編號>-<名稱>.md`。run 結束時，CLI 刪掉這個 run 的檔案，其他檔案保持不變。
 - 三個放指示的位置按指示的適用範圍分工。`AGENTS.md` 放適用於所有在這個 repo 工作的人的指示，會進 git。`.s10x/rules/` 放只適用於這台機器上這個 repo 的指示，例如跑測試時的記憶體上限。使用者層的 `CLAUDE.md` 或 `AGENTS.md` 放適用於這台機器上每個 repo 的指示，例如回覆語言。
 
 v1 每台機器只有一個 profile。profile 只記錄憑證從哪裡取得，所以可以放進 dotfiles 同步。
@@ -551,18 +570,21 @@ v1 只做 GitHub（`gh`）。GitLab（`glab`）在 v1 之後。PR、MR 和 commi
 | `s10x info <issue>` | 印出一張 issue 的詳情：階段、狀態留言、worktree、PR、等回覆的卡片，以及接上 session 的指令。這個指令只讀取。在 session 裡用 `/s10x:info` |
 | `s10x inbox [--push]` | 看有沒有事在等你。`--push` 給推播排程用（第 7 節） |
 | `s10x triage [--dry-run <issue>...]` | 判斷還沒開始的 issue 能不能開始，並啟動可以開始的 issue。給排程用（第 7 節「自動開始」）。`--dry-run` 只判斷指定的 issue 並印出結果 |
+| `s10x run [--authorization <檔案>] [<issue>...]` | 用一個 orchestrator session 開始一個 run，處理列出的 issue。不帶 issue 時，為未結束的 run 啟動新的 orchestrator session。`s10x run --stop` 停止 run（第 7 節「一次跑一份 issue 清單」） |
+| `s10x board` | 印出未結束的 run：授權、每張 issue 的狀態、合併順序、共同阻礙和 orchestrator 的紀錄。這個指令只讀取 |
 | `s10x metrics [--json]` | 從 GitHub 既有的紀錄列出每張 issue 的流程指標與彙總：各階段停留時間、等待時間、Gate 退回輪數、例外卡、上線後缺陷與完成率。這個指令只讀取。`--json` 輸出相同的資料 |
 | `s10x update` | 更新 CLI 和 plugin |
 
-AI 和 launcher 還會呼叫一些 s10x 指令，你不會直接用到：交接用的 `s10x handoff <issue> [回覆]`，以及改階段 label、貼卡、寫入回覆、算測試變動、啟動和結束 session 的指令。
+AI 和 launcher 還會呼叫一些 s10x 指令，你不會直接用到：交接用的 `s10x handoff <issue> [回覆]`，以及改階段 label、貼卡、寫入回覆、算測試變動、啟動和結束 session 的指令。orchestrator 呼叫 `s10x _run` 指令，處理 issue 的 session 呼叫 `s10x board --wait <issue>`。
 
-**skill**：下列 skill 包成 s10x plugin：`next`、`list`、`info`、`handoff`，階段 skill `build`、`ship`，以及它們共用的 `sharpen`、`tidy`、`feature-files`、`create-pr`、`create-issue`、`create-issue-and-start`、`delivery-report`、`review`、`writing`、`post`，判斷 issue 能不能開始的 `triage`，設定 `.s10x.toml` 的 `setup`，另有 `create-verification-skill`、`maintain-verification-skill`、`correct`。各 skill 由誰呼叫：
+**skill**：下列 skill 包成 s10x plugin：`next`、`list`、`info`、`handoff`，階段 skill `build`、`ship`，以及它們共用的 `sharpen`、`tidy`、`feature-files`、`create-pr`、`create-issue`、`create-issue-and-start`、`delivery-report`、`review`、`writing`、`post`，判斷 issue 能不能開始的 `triage`，設定 `.s10x.toml` 的 `setup`，協調 run 的 `run`，另有 `create-verification-skill`、`maintain-verification-skill`、`correct`。各 skill 由誰呼叫：
 
 - `next`、`list` 與 `info` 只由你呼叫。
 - `create-issue` 與 `create-issue-and-start` 由你呼叫，或在你要求、同意後由 AI 呼叫。`create-issue-and-start` 開完 issue 會執行 `s10x next` 開始這張 issue。`build` 不呼叫它們。
 - `handoff` 由你或 skill 呼叫。
 - `triage` 由 `s10x triage` 的判斷 agent 呼叫，你也可以直接呼叫。它只印出判斷，不寫入。
 - `setup` 由 `s10x init` 的 setup agent 呼叫，你也可以直接呼叫。
+- `run` 只由 `s10x run` 啟動的 orchestrator session 呼叫。
 - `create-verification-skill` 由你呼叫。`build` 找不到驗證 skill 時，在你從例外卡同意後也會呼叫它。
 - `maintain-verification-skill` 與 `correct` 只由你呼叫。
 - `tidy`、`create-pr` 與 `delivery-report` 由 `build` 呼叫，你也可以直接呼叫。

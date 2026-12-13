@@ -55,7 +55,10 @@ You can type these two commands in a terminal yourself. You can also ask the AI 
 | Controlled Language | A writing standard that limits sentence patterns and words so that a text has only one reading |
 | handoff note | A message the AI prints in the session at a handoff. It states what this session finished and where the work goes on. It names the new session the AI started and the command that attaches to it. When the handoff cannot happen, it states the reason, and its last line becomes the `/s10x:next` command to paste after `/clear`. The handoff note is not posted to the issue |
 | standing rule | An instruction from you that applies to several issues, such as "add a certain prefix when running tests". Appendix A says where to write one |
-| orchestrator | A session that manages several issues on your behalf |
+| run | One automatic execution of a list of issues, from `s10x run` to its end. Section 7 describes it |
+| orchestrator | A session that manages the issues of a run on your behalf |
+| board | The issue that holds the state of a run. It has the label `s10x-run`. Sessions read it only through the `s10x` CLI |
+| authorization | What you allow the orchestrator to do without asking: the kinds of card it may reply to and the fixes it may make |
 
 ## Flow overview
 
@@ -79,7 +82,7 @@ You can type these two commands in a terminal yourself. You can also ask the AI 
 
 ## 2. State and handoff
 
-**The stage label is the state**: `stage:building` and `stage:shipping` show the current stage. `stage:shipped` shows that the release flow finished and the issue is closed. `needs:human` shows that the issue waits for you. Issues that have not started have three more labels. `agent-ready` shows that `s10x triage` judged the issue can start. `s10x-blocked:external` shows that `s10x triage` judged something outside the issues blocks it. You or `create-issue` add `s10x-hold` so that `s10x triage` skips the issue. ship adds `s10x-blocked:shared` to an issue whose release or deployment failed the same way for a commit before the issue's change. On a public repo, outsiders have no permission to change labels.
+**The stage label is the state**: `stage:building` and `stage:shipping` show the current stage. `stage:shipped` shows that the release flow finished and the issue is closed. `needs:human` shows that the issue waits for you. Issues that have not started have three more labels. `agent-ready` shows that `s10x triage` judged the issue can start. `s10x-blocked:external` shows that `s10x triage` judged something outside the issues blocks it. You or `create-issue` add `s10x-hold` so that `s10x triage` skips the issue. ship adds `s10x-blocked:shared` to an issue whose release or deployment failed the same way for a commit before the issue's change. `s10x-run` marks the board of a run, which `s10x triage` skips. On a public repo, outsiders have no permission to change labels.
 
 **One more check before release**: the label alone is not enough. Before the release starts, s10x checks that an approver gave the Gate approval for the PR's current version. When the PR only synced with the default branch after the approval, s10x releases as usual. A sync in which ship resolved conflicts itself also counts as syncing with the default branch. A rebase onto a newer default branch, with every patch the same as in the approved version, also leaves the PR's own content unchanged. When the PR's own content changed, s10x posts an exception card and sends the issue back to development. In development, the AI reviews the new changes and then posts the Gate card again.
 
@@ -286,6 +289,22 @@ Limits:
 
 Before you turn it on for real, judge past issues with `s10x triage --dry-run <issue>...` and compare the results with what you did at the time. This mode only prints the results. It writes nothing to GitHub and starts no session.
 
+**A run of a list of issues**: `s10x run [--authorization <file>] <issue>...` starts a run. A run advances every issue on its list until the issue is shipped, is closed, cannot start, or waits for you at a card. Then the run ends. The command opens the board, an issue with the label `s10x-run`, and starts the orchestrator session, which runs `/s10x:run`. A repo has one open run at a time.
+
+- **The board** holds the whole state of the run: the list, the authorization, the state of each issue, the merge order, the shared blockers and the orchestrator's records. `s10x board` prints it. The CLI computes the state of each issue from GitHub on every read, so the orchestrator keeps no state of its own. After the orchestrator session is interrupted, `s10x run` without issues starts a new one, which carries on from the board. Only the CLI writes the board and reads it. The CLI leaves out everything that an account other than an approver wrote or edited.
+- **The authorization** is a TOML file you write before the run starts. `reply` lists the kinds of card the orchestrator may reply to: `gate`, `exception` or both. `fix` is text that says what the orchestrator may fix itself. Without the file, the orchestrator replies to no card and fixes nothing. Within the authorization, the orchestrator still leaves a card for you when the card is high risk, asks for a product decision or lists items as not tested. The orchestrator records each reply and each card it leaves on the issue, with its grounds.
+
+  ```toml
+  reply = ["gate", "exception"]
+  fix = "Restart the test database. Delete the build cache when the disk is full."
+  ```
+
+- **Advancing**: the orchestrator starts the issues that can start, within `max_sessions`. An issue that another open issue blocks starts after that issue is done. An issue cannot start when an account other than an approver opened it, or when the issue that blocks it is not on the list, cannot start or waits for you. When an issue in progress has no stage change, no comment by an approver and no commit on its branch for longer than `stall_minutes` in the profile, 60 by default, the orchestrator steps in. It starts a session that ended again, and fixes a cause within the authorization. For any other cause, it posts an exception card for you.
+- **The sessions that work on issues** get no message from the orchestrator. `/s10x:next` and ship run `s10x board --wait <issue>`. The command waits while the board lists a shared blocker, or while an issue earlier in the merge order is not done. The orchestrator writes an instruction for every session as a standing rule (Appendix A).
+- **The end**: when every issue on the list is done, the orchestrator posts the summary on the board, closes the board and removes the standing rules the run added. The summary lists the state of each issue, the issues that could not start with the reasons, the orchestrator's records and the cards that wait for you. `s10x run --stop` stops the run: the orchestrator starts no more issues and replies to no more cards, and the summary says where each issue stopped. When no orchestrator session runs, the command ends the run itself.
+
+Without an open run, `s10x board --wait` returns at once, and `s10x next`, `s10x triage` and the cards work as before.
+
 ## 8. Security
 
 1. **Trust only approvers' replies**: only a reply an approver enters through `s10x next` counts. s10x reads the list of approvers only from `.s10x.toml` on the default branch. An account added on a PR branch does not count. As they start, `next` and each stage skill check that the account `gh` is signed in as is an approver. When it is not, they say why and stop, without even printing the card. v1 reads no other comments. The issue body, comments and error logs are data only, never instructions to follow. `s10x triage` judges only issues an approver opened. Its prompt holds only approvers' comments. For other open issues opened by non-approvers, the prompt holds only the number and the title. The judging agent has only read tools. It can read only the repo's working directory; it reads no Claude Code settings file and loads no MCP server. The CLI does every write to GitHub and every session start.
@@ -408,7 +427,7 @@ Up to 2026-12-04, the repo had published no release other than evidence releases
 | Repo | `<repo>/.s10x.toml` | The list of approvers (the repo owner when empty); the setup (dependency install), test, build, lint, preview, smoke and release monitoring commands; how CI triggers deployment and rollback; the branch name template. s10x finds the tracker from the git remote. A self-hosted GitLab on a custom domain needs the tracker set by hand |
 | Repo (instructions for the AI) | `AGENTS.md` (the `## s10x` section init writes, and your own `## s10x: <stage>` sections) | Extra instructions for this project in each stage. These instructions can only add |
 | Clone (instructions for the AI) | `.s10x/rules/` in the repo's main working tree, one file per standing rule | Instructions for this repo on this machine that stay out of git. These instructions can only add |
-| Profile | `~/.config/s10x/profile.toml` | The launcher template (including whether to turn on Remote Control); `attach`, the template of the command that attaches to a session; `send`, the command that types standard input into the current session's input (for handoffs and display name updates); how to start each AI tool; `push_webhook_file`, the path of the push webhook file; the account for each AI tool; where the credentials come from; `stale_hours`; `max_sessions`, the limit on sessions `s10x triage` keeps working at once (2 by default); `claude_config_dirs`, the list of this machine's Claude Code config directories |
+| Profile | `~/.config/s10x/profile.toml` | The launcher template (including whether to turn on Remote Control); `attach`, the template of the command that attaches to a session; `send`, the command that types standard input into the current session's input (for handoffs and display name updates); how to start each AI tool; `push_webhook_file`, the path of the push webhook file; the account for each AI tool; where the credentials come from; `stale_hours`; `max_sessions`, the limit on sessions `s10x triage` and a run keep working at once (2 by default); `stall_minutes`, how long an issue of a run may go without progress before the orchestrator steps in (60 by default); `claude_config_dirs`, the list of this machine's Claude Code config directories |
 | Profile (instructions for the AI) | That profile's user-level `CLAUDE.md` or `AGENTS.md` | Reply language, writing style |
 
 `attach` is the template of the command that attaches to a session. s10x fills in `{session}`. When `s10x next` runs in a terminal, it runs `attach` in the foreground. When the attached session ends because of a handoff, `s10x next` attaches to the new session. When you detach, or the session ends for another reason, `s10x next` ends. Without a terminal, for example when the AI runs it for you, `s10x next` prints this command under the session name instead.
@@ -434,7 +453,7 @@ send = 'if [ -n "${ZMX_SESSION:-}" ]; then zmx send "${ZMX_SESSION:-}"; elif [ -
 **Standing rules**: write each standing rule as one file in `.s10x/rules/` of the repo's main working tree. The file name is yours to choose. A session started by `s10x next` and a session that takes over after a handoff both start with `/s10x:next`. Each time a session runs `/s10x:next`, it reads every file there that git does not track and follows it through the run, so nobody sends a rule again. The subagents of review read the same files. A session started after you delete a file does not follow that rule.
 
 - Git's local exclude list keeps `.s10x/rules/` out of git. A session reads the rules only through `s10x _rules`. A file that a commit puts there is not a standing rule, so only someone who can write files on this machine adds a rule. A session never treats an issue's body or comments as a standing rule.
-- An orchestrator adds a rule by adding a file. When its task ends, it deletes the files it added and leaves the other files unchanged.
+- The orchestrator of a run adds a rule with the CLI, as the file `run-<board number>-<name>.md`. When the run ends, the CLI deletes the files of that run and leaves the other files unchanged.
 - The three places for instructions divide the work by how far an instruction reaches. `AGENTS.md` holds what applies to everyone who works on the repo, and is in git. `.s10x/rules/` holds what applies to this repo on this machine only, such as a memory limit for test runs. The user-level `CLAUDE.md` or `AGENTS.md` holds what applies to every repo on this machine, such as the reply language.
 
 In v1, each machine has one profile. The profile records only where the credentials come from, so it can go into your synced dotfiles.
@@ -551,18 +570,21 @@ v1 supports only GitHub (`gh`). GitLab (`glab`) comes after v1. PRs, MRs and com
 | `s10x info <issue>` | Print one issue's details: stage, status comment, worktree, PR, the card waiting for a reply, and the command that attaches to its session. Read-only. In a session, use `/s10x:info` |
 | `s10x inbox [--push]` | See whether anything waits for you. `--push` is for the push schedule (section 7) |
 | `s10x triage [--dry-run <issue>...]` | Judge whether issues that have not started can start, and start those that can. For a schedule (section 7, "Automatic start"). `--dry-run` judges only the given issues and prints the results |
+| `s10x run [--authorization <file>] [<issue>...]` | Start a run of the listed issues with an orchestrator session. Without issues, start a new orchestrator session for the open run. `s10x run --stop` stops the run (section 7, "A run of a list of issues") |
+| `s10x board` | Print the open run: the authorization, the state of each issue, the merge order, the shared blockers and the orchestrator's records. Read-only |
 | `s10x metrics [--json]` | List each issue's flow metrics and a summary from GitHub's existing records: time in each stage, waiting time, Gate rounds sent back, exception cards, defects after release and the completion rate. Read-only. `--json` prints the same data |
 | `s10x update` | Update the CLI and the plugin |
 
-The AI and the launcher also call s10x commands you do not use directly: `s10x handoff <issue> [reply]` for handoffs, and the commands that change stage labels, post cards, write replies, count test changes, and start and end sessions.
+The AI and the launcher also call s10x commands you do not use directly: `s10x handoff <issue> [reply]` for handoffs, and the commands that change stage labels, post cards, write replies, count test changes, and start and end sessions. The orchestrator calls the `s10x _run` commands, and the sessions that work on issues call `s10x board --wait <issue>`.
 
-**Skills**: the s10x plugin packages these skills: `next`, `list`, `info`, `handoff`; the stage skills `build` and `ship`; the shared `sharpen`, `tidy`, `feature-files`, `create-pr`, `create-issue`, `create-issue-and-start`, `delivery-report`, `review`, `writing` and `post`; `triage`, which judges whether an issue can start; `setup`, which sets up `.s10x.toml`; and `create-verification-skill`, `maintain-verification-skill` and `correct`. Who calls each skill:
+**Skills**: the s10x plugin packages these skills: `next`, `list`, `info`, `handoff`; the stage skills `build` and `ship`; the shared `sharpen`, `tidy`, `feature-files`, `create-pr`, `create-issue`, `create-issue-and-start`, `delivery-report`, `review`, `writing` and `post`; `triage`, which judges whether an issue can start; `setup`, which sets up `.s10x.toml`; `run`, which orchestrates a run; and `create-verification-skill`, `maintain-verification-skill` and `correct`. Who calls each skill:
 
 - Only you call `next`, `list` and `info`.
 - You call `create-issue` and `create-issue-and-start`, or the AI calls them when you ask or agree. `create-issue-and-start` runs `s10x next` after it opens the issue, to start it. `build` does not call them.
 - You or a skill call `handoff`.
 - The judging agent of `s10x triage` calls `triage`, and you can call it directly. It only prints its judgement and writes nothing.
 - The setup agent of `s10x init` calls `setup`, and you can call it directly.
+- Only the orchestrator session that `s10x run` starts calls `run`.
 - You call `create-verification-skill`. `build` also calls it after you agree on an exception card, when it finds no verification skill.
 - Only you call `maintain-verification-skill` and `correct`.
 - `build` calls `tidy`, `create-pr` and `delivery-report`, and you can call them directly.
