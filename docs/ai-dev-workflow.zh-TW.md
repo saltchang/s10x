@@ -291,7 +291,7 @@ s10x 核心不綁 Remote Control。只要你看得到 launcher 啟動的 session
 
 **一次跑一份 issue 清單（run）**：`s10x run [--authorization <檔案>] <issue>...` 開始一個 run。run 推進清單上的每張 issue，直到這張 issue 已上線、已關閉、無法開始，或停在等你的卡片。然後 run 結束。這個指令開一張 board，也就是有 `s10x-run` label 的 issue，並啟動執行 `/s10x:run` 的 orchestrator session。一個 repo 同時只有一個未結束的 run。
 
-- **board** 放 run 的全部狀態：清單、授權、每張 issue 的狀態、合併順序、共同阻礙和 orchestrator 的紀錄。`s10x board` 印出它。CLI 每次讀取都從 GitHub 算出每張 issue 的狀態，所以 orchestrator 不保存自己的狀態。orchestrator session 中斷後，不帶 issue 的 `s10x run` 啟動新的 session，新的 session 從 board 接續。只有 CLI 寫入和讀取 board。approver 以外的帳號寫的或編輯過的內容，CLI 一律略過。
+- **board** 放 run 的全部狀態：清單、授權、每張 issue 的狀態、合併順序、共同阻礙和 orchestrator 的紀錄。`s10x board` 印出它。CLI 每次讀取都從 GitHub 和這台機器上 `s10x next` 的 session 紀錄算出每張 issue 的狀態，所以 orchestrator 不保存自己的狀態。orchestrator session 中斷後，不帶 issue 的 `s10x run` 啟動新的 session，新的 session 從 board 接續。只有 CLI 寫入和讀取 board。board 的內文被編輯過時，run 停止。approver 以外的帳號寫的或編輯過的內容，CLI 一律略過。
 - **授權**是你在 run 開始前寫的 TOML 檔。`reply` 列出 orchestrator 可以回覆的卡片種類：`gate`、`exception` 或兩者。`fix` 是文字，說明 orchestrator 可以自己修什麼。沒有這個檔案時，orchestrator 不回覆任何卡片，也不修任何東西。在授權範圍內，卡片屬於高風險、要求產品決策或列出未測試項目時，orchestrator 仍把它留給你。orchestrator 把每次回覆和每張留給你的卡片連同依據記在 issue 上。
 
   ```toml
@@ -299,7 +299,7 @@ s10x 核心不綁 Remote Control。只要你看得到 launcher 啟動的 session
   fix = "重啟測試資料庫。磁碟滿時刪除 build 快取。"
   ```
 
-- **推進**：orchestrator 在 `max_sessions` 之內啟動可以開始的 issue。被另一張未關閉的 issue 擋住的 issue，等那張 issue 完成後才開始。下列情況的 issue 無法開始：開 issue 的帳號不是 approver，或擋住它的 issue 不在清單上、無法開始或在等你。進行中的 issue 沒有階段變更、沒有 approver 的留言、分支上也沒有 commit 的時間超過 profile 的 `stall_minutes`（預設 60 分鐘）時，orchestrator 介入。它重新啟動已結束的 session，並修掉授權範圍內的原因。其他原因則貼例外卡給你。
+- **推進**：orchestrator 在 `max_sessions` 之內啟動可以開始的 issue。被另一張未關閉的 issue 擋住的 issue，等那張 issue 完成後才開始。下列情況的 issue 無法開始：開 issue 的帳號不是 approver，或擋住它的 issue 不在清單上、無法開始或在等你。進行中的 issue 沒有階段變更、沒有 approver 的留言、分支上沒有 commit、也沒有新 session 的時間超過 profile 的 `stall_minutes`（預設 60 分鐘）時，orchestrator 介入。它重新啟動已結束的 session，並修掉授權範圍內的原因。其他原因則貼例外卡給你。
 - **處理 issue 的 session** 不會收到 orchestrator 的訊息。`/s10x:next` 和 ship 執行 `s10x board --wait <issue>`。board 列出共同阻礙，或合併順序中較前面的 issue 還沒完成時，這個指令會等待。要給每個 session 的指示，orchestrator 寫成常設規則（附錄 A）。
 - **結束**：清單上每張 issue 都完成後，orchestrator 把摘要貼到 board、關閉 board，並移除這個 run 加的常設規則。摘要列出每張 issue 的狀態、無法開始的 issue 與原因、orchestrator 的紀錄，以及等你的卡片。`s10x run --stop` 停止 run：orchestrator 不再啟動 issue，也不再回覆卡片，摘要說明每張 issue 停在哪裡。沒有 orchestrator session 在執行時，這個指令自己結束 run。
 
@@ -575,7 +575,7 @@ v1 只做 GitHub（`gh`）。GitLab（`glab`）在 v1 之後。PR、MR 和 commi
 | `s10x metrics [--json]` | 從 GitHub 既有的紀錄列出每張 issue 的流程指標與彙總：各階段停留時間、等待時間、Gate 退回輪數、例外卡、上線後缺陷與完成率。這個指令只讀取。`--json` 輸出相同的資料 |
 | `s10x update` | 更新 CLI 和 plugin |
 
-AI 和 launcher 還會呼叫一些 s10x 指令，你不會直接用到：交接用的 `s10x handoff <issue> [回覆]`，以及改階段 label、貼卡、寫入回覆、算測試變動、啟動和結束 session 的指令。orchestrator 呼叫 `s10x _run` 指令，處理 issue 的 session 呼叫 `s10x board --wait <issue>`。
+AI 和 launcher 還會呼叫一些 s10x 指令，你不會直接用到：交接用的 `s10x handoff <issue> [回覆]`，以及改階段 label、貼卡、寫入回覆、算測試變動、啟動和結束 session 的指令。
 
 **skill**：下列 skill 包成 s10x plugin：`next`、`list`、`info`、`handoff`，階段 skill `build`、`ship`，以及它們共用的 `sharpen`、`tidy`、`feature-files`、`create-pr`、`create-issue`、`create-issue-and-start`、`delivery-report`、`review`、`writing`、`post`，判斷 issue 能不能開始的 `triage`，設定 `.s10x.toml` 的 `setup`，協調 run 的 `run`，另有 `create-verification-skill`、`maintain-verification-skill`、`correct`。各 skill 由誰呼叫：
 

@@ -167,19 +167,14 @@ stale_hours = 2
 
 ### 一次跑一份 issue 清單
 
-`s10x run [--authorization <檔案>] <issue 編號>...` 開始一個 run。它開一張 board，也就是有 `s10x-run` label 的 issue，並啟動執行 `/s10x:run` 的 orchestrator session。它需要 profile 裡有 `launcher`。orchestrator 在 profile 的 `max_sessions` 之內啟動可以開始的 issue。清單上每張 issue 都已上線、已關閉、無法開始或停在等你的卡片時，run 結束。orchestrator 接著關閉 board，並在上面留下摘要。
+`s10x run [--authorization <檔案>] <issue 編號>...` 開始一個 run：一個 orchestrator session 推進清單上的每張 issue，直到它已上線、已關閉、無法開始或停在等你的卡片。它需要 profile 裡有 `launcher`。`s10x board` 印出 run 的狀態。不帶 issue 編號的 `s10x run` 為未結束的 run 啟動新的 orchestrator session，`s10x run --stop` 停止 run。授權是一個 TOML 檔，說明 orchestrator 不必問你就可以做什麼。沒有這個檔案時，orchestrator 不回覆任何卡片，也不修任何東西：
 
-- 授權是一個 TOML 檔。`reply` 列出 orchestrator 可以回覆的卡片種類，`gate` 或 `exception`。`fix` 用文字說明它可以自己修什麼。沒有這個檔案時，orchestrator 不回覆任何卡片，也不修任何東西。高風險的卡片、產品決策和列出未測試項目的 Gate 卡，它留給你。它把每次回覆連同依據記在 issue 上。
+```toml
+reply = ["gate"]
+fix = "重啟測試資料庫。"
+```
 
-  ```toml
-  reply = ["gate"]
-  fix = "重啟測試資料庫。"
-  ```
-
-- `s10x board` 印出 run：每張 issue 的狀態、合併順序、共同阻礙和 orchestrator 的紀錄。它只讀取。
-- 不帶 issue 編號的 `s10x run` 在第一個 orchestrator session 中斷後，為未結束的 run 啟動新的 session。新的 session 從 board 接續。
-- `s10x run --stop` 停止 run。orchestrator 不再啟動 issue，也不再回覆卡片，摘要說明每張 issue 停在哪裡。
-- 進行中的 issue 沒有進展的時間超過 profile 的 `stall_minutes`（預設 60 分鐘）時，orchestrator 介入。
+[流程文件](docs/ai-dev-workflow.zh-TW.md#7-inbox-與推播)在「一次跑一份 issue 清單（run）」說明 run。
 
 ### 衡量流程
 

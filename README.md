@@ -167,19 +167,14 @@ To get notified, schedule `s10x inbox --push` yourself, for example every 15 min
 
 ### Run a list of issues
 
-`s10x run [--authorization <file>] <issue number>...` starts a run. It opens a board, an issue with the label `s10x-run`, and starts an orchestrator session that runs `/s10x:run`. It needs a `launcher` in the profile. The orchestrator starts the issues that can start, within `max_sessions` in the profile. The run ends when every issue on the list is shipped, is closed, cannot start or waits for you at a card. The orchestrator then closes the board and leaves a summary on it.
+`s10x run [--authorization <file>] <issue number>...` starts a run: an orchestrator session advances every issue on the list until it is shipped, is closed, cannot start or waits for you at a card. It needs a `launcher` in the profile. `s10x board` prints the state of the run. `s10x run` without issue numbers starts a new orchestrator session for the open run, and `s10x run --stop` stops the run. The authorization is a TOML file that says what the orchestrator may do without asking. Without it, the orchestrator replies to no card and fixes nothing:
 
-- The authorization is a TOML file. `reply` lists the kinds of card the orchestrator may reply to, `gate` or `exception`. `fix` says in text what it may fix itself. Without the file, the orchestrator replies to no card and fixes nothing. It leaves high-risk cards, product decisions and Gate cards with items not tested for you. It records each reply on the issue, with its grounds.
+```toml
+reply = ["gate"]
+fix = "Restart the test database."
+```
 
-  ```toml
-  reply = ["gate"]
-  fix = "Restart the test database."
-  ```
-
-- `s10x board` prints the run: the state of each issue, the merge order, the shared blockers and the orchestrator's records. It is read-only.
-- `s10x run` without issue numbers starts a new orchestrator session for the open run, after the first one was interrupted. The new session carries on from the board.
-- `s10x run --stop` stops the run. The orchestrator starts no more issues and replies to no more cards, and the summary says where each issue stopped.
-- When an issue in progress shows no progress for longer than `stall_minutes` in the profile, 60 by default, the orchestrator steps in.
+[The workflow document](docs/ai-dev-workflow.md#7-inbox-and-push-notifications) describes the run under "A run of a list of issues".
 
 ### Measure the flow
 

@@ -9,7 +9,7 @@ A user hands over a list of issues and an authorization with `s10x run`. An orch
 - `run-board`: `s10x board` prints the authorization, the state of each issue, the merge order, the shared blockers and the orchestrator's records. It leaves out what an account other than an approver wrote.
 - `run-advance`: the orchestrator starts the issues that can start, within the profile's `max_sessions`. A blocked issue starts after the issue that blocks it is done.
 - `run-cards`: the orchestrator replies to a card within the authorization, or leaves it for the user, and records either on the issue with its grounds. It leaves high-risk cards, product decisions and Gate cards with items not tested.
-- `run-step-in`: when an issue in progress shows no progress for longer than the profile's `stall_minutes`, 60 by default, the orchestrator steps in and records what it did on the issue.
+- `run-step-in`: an issue is in progress once it has a `stage:` label or a session on this machine. When an issue in progress shows no progress for longer than the profile's `stall_minutes`, 60 by default, the orchestrator steps in and records what it did on the issue.
 - `run-hold`: `/s10x:next` and ship run `s10x board --wait <n>`, which waits while the board lists a shared blocker or an earlier issue in the merge order is not done. Without a run, it returns at once.
 - `run-carry-on`: `s10x run` without issues starts a new orchestrator session for the open run, which carries on from the board.
 - `run-end`: when every issue is done, the orchestrator posts the summary on the board, closes the board and removes the standing rules the run added.
@@ -45,6 +45,7 @@ Scenarios run in order. `<b>` is the number of the board that the scenario's run
 - `s10x run` starts a real orchestrator session, and the orchestrator starts a real session for each issue that can start. Run it only in the throwaway repo, with test issues that are already in progress or wait at a card.
 - A launcher without `--plugin-dir <checkout>` starts the orchestrator with the `run` skill of the installed plugin. The CLI scenarios then still test the checkout's CLI, and the last scenario tests the installed skill.
 - With no `launcher`, `s10x run` fails and prints `the profile has no launcher, so the orchestrator session cannot start:`. The scenarios from **Start** on then fail, with that reason.
+- In a clone that Claude Code does not trust yet, the orchestrator session stops at the folder trust prompt, while `s10x run` already printed `started the orchestrator session:`. The run then does nothing. Trust `$run/scratch` in Claude Code before **Start**.
 - An open board that an earlier run left makes **Start** fail with `run #<b> is still open`. End it with `s10x run --stop` first.
 - When `max_sessions` sessions already work on this machine, the orchestrator starts no issue. The scenarios here start none, so they still pass.
 - The orchestrator's judgement is the AI's. Check the form of its record and the state of the board, not the wording of the grounds.

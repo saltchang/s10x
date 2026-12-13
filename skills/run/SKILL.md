@@ -17,7 +17,7 @@ These rules hold for the whole run:
 - Send no message to a session that works on an issue. Those sessions read the board and the standing rules themselves.
 - Write no product code, and make no product decision for an issue.
 - Handle only the issues on the list.
-- Without an entry in the authorization that covers it, reply to no card and fix nothing.
+- Fix nothing that the authorization does not cover.
 
 ## Advance
 
@@ -45,7 +45,7 @@ To leave a card, write the reason to a file and run `s10x _run leave <n> <file>`
 
 Otherwise reply:
 
-- A Gate card: reply `approve` only when the evidence shows each completion condition done and each check of the PR passed. When the evidence shows a completion condition failing, reply with feedback that names the condition and the evidence.
+- A Gate card: reply `approve` only when the evidence shows each completion condition done and each check of the PR passed. When the evidence shows a completion condition failing, reply with feedback that names the condition and the evidence. When the board already records feedback of yours on the issue, leave the card instead.
 - An exception card: reply `approve` or `pick <N>` for the option that advances the issue without a product decision.
 
 Before you approve a Gate card, compare the files of the issue's PR with the open PRs of the other issues on the list. When two of them change the same file, set the merge order with `s10x _run order <n>...`. The issues whose Gate card is already approved come first, in the order of approval. This issue comes last.
@@ -58,7 +58,7 @@ Find the cause first. `s10x info <n>` prints the status comment, the worktree, t
 
 - When the session of the issue ended and this run has no record of stepping in for that, start it again with `s10x next <n>`.
 - When the cause is within the fixes the authorization allows, fix it. When the fix needs every session to work differently, write the instruction as a standing rule with `s10x _run rule <name> <file>`.
-- When the cause blocks more than one issue, write it to the board with `s10x _run blockers <file>` before you fix it. The sessions then wait at the board. Once it is fixed, clear it with an empty file.
+- When the cause blocks more than one issue, write it to the board with `s10x _run blockers <file>` before you fix it. Each session that starts or reaches shipping after that waits at the board. Once it is fixed, clear it with an empty file.
 - Otherwise post an exception card on the issue with the `s10x:post` skill, with `<skill>` as the stage the issue is in. Its risk states the cause and what you found. Its options are what the requester can do. Then leave that card for the requester.
 
 After each of these, write what you found and did to a file and run `s10x _run stepped-in <n> <file>`. Never change a repo setting, a secret or a permission to fix a cause.

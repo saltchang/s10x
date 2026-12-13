@@ -9,8 +9,8 @@ use std::{
     process::{Command, Output, Stdio},
 };
 
-const CARD: &str = "<!-- s10x-card";
-const REPLY: &str = "<!-- s10x-reply -->";
+pub(crate) const CARD: &str = "<!-- s10x-card";
+pub(crate) const REPLY: &str = "<!-- s10x-reply -->";
 
 /// One line per card or reply, oldest first: kind, node id, author, and the marker line or the reply text, as `@tsv` escapes it.
 /// A card's line ends with whether its text starts with 🔴, as only the exception card template does.

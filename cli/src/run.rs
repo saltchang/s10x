@@ -5,7 +5,7 @@
 //!
 //! The board is one GitHub issue with the label `s10x-run`. Its body holds the list and the authorization and never changes.
 //! Every later fact is a comment with a `<!-- s10x-run ... -->` marker, on the board or on a listed issue.
-//! The state of each issue is computed from GitHub on every read, so nothing is kept on this machine.
+//! The state of each issue is computed on every read, from GitHub and from the session records of `s10x next` on this machine, so the run keeps no state of its own.
 use crate::{
     issue_ops::{self, Repo},
     run, triage, R,
@@ -86,7 +86,11 @@ fn epoch(t: &str) -> Option<i64> {
 
 /// The words of the s10x-run marker in `body`, when a line starts with one.
 fn mark(body: &str) -> Option<Vec<&str>> {
-    let line = body.lines().find_map(|l| l.trim().strip_prefix(MARKER))?;
+    // The CLI appends its marker after the text, so a marker line inside the text does not count.
+    let line = body
+        .lines()
+        .rev()
+        .find_map(|l| l.trim().strip_prefix(MARKER))?;
     Some(line.strip_suffix("-->")?.split_whitespace().collect())
 }
 
@@ -128,8 +132,10 @@ struct Issue {
     /// Number and whether it is open, for each issue GitHub records as blocking this one.
     blockers: Vec<(u64, bool)>,
     notes: Vec<Note>,
-    /// The latest stage label, approver comment or commit on the issue branch.
+    /// The latest stage label, approver comment, commit on the issue branch or session start on this machine.
     progress: Option<i64>,
+    /// Whether this machine records a session for the issue, which can run before the issue has a stage label.
+    started: bool,
 }
 
 impl Issue {
@@ -166,6 +172,7 @@ fn issue(v: &Value, branch: &Value, repo: &Repo) -> Option<Issue> {
             .collect(),
         notes,
         progress,
+        started: false,
     })
 }
 
@@ -316,9 +323,10 @@ impl Run {
         };
         let v = repo.graphql(dir, &board_query(), &[format!("number={n}")])?;
         let b = &v["data"]["repository"]["issue"];
-        if !written_by_approvers(b, &repo) {
+        // An edit could widen the authorization after the run started.
+        if !written_by_approvers(b, &repo) || !nodes(&b["userContentEdits"]).is_empty() {
             return Err(format!(
-                "an account that is not an approver wrote or edited the board #{n}: close it and start the run again"
+                "the board #{n} was edited, or an account that is not an approver wrote it: close it and start the run again"
             ));
         }
         let text = s(&b["body"]);
@@ -349,6 +357,15 @@ impl Run {
                 .and_then(|p| p.get("stall_minutes")?.as_integer())
                 .unwrap_or(60),
         };
+        for i in &mut r.issues {
+            let file = crate::state_file(dir, &i.n.to_string(), "session");
+            let at = fs::metadata(&file).and_then(|m| m.modified()).ok();
+            let at = at.and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
+            i.started = !crate::sessions(dir, &i.n.to_string()).is_empty();
+            i.progress = i
+                .progress
+                .max(at.filter(|_| i.started).map(|t| t.as_secs() as i64));
+        }
         for c in notes(b, &repo) {
             match mark(&c.body).unwrap_or_default().first().copied() {
                 Some("stop") => r.stopped = true,
@@ -384,7 +401,7 @@ impl Run {
 
     /// The latest card of an issue that has `needs:human`.
     fn card(&self, i: &Issue) -> Option<Card> {
-        let is_card = |c: &Note| c.body.lines().any(|l| l.starts_with("<!-- s10x-card"));
+        let is_card = |c: &Note| c.body.lines().any(|l| l.starts_with(issue_ops::CARD));
         let at = i.notes.iter().rposition(is_card)?;
         let c = &i.notes[at];
         let ours = format!("card={}", c.id);
@@ -399,7 +416,7 @@ impl Run {
             Handled::Left
         } else if recorded("reply") {
             Handled::Replied(true)
-        } else if later.iter().any(|c| c.body.contains("<!-- s10x-reply -->")) {
+        } else if later.iter().any(|c| c.body.contains(issue_ops::REPLY)) {
             Handled::Replied(false)
         } else {
             Handled::No
@@ -450,7 +467,7 @@ impl Run {
                 Handled::No => return State::Judge(c),
             }
         }
-        if replied.is_some() || i.labels.iter().any(|l| l.starts_with("stage:")) {
+        if replied.is_some() || i.started || i.labels.iter().any(|l| l.starts_with("stage:")) {
             let stage = ["building", "shipping"][i.has("stage:shipping") as usize];
             let replied = replied == Some(true);
             return State::Working { stage, replied };
@@ -488,7 +505,8 @@ impl Run {
         for n in &self.list {
             match self.state(*n) {
                 State::Judge(c) => v.push(format!("#{n}: judge the {} card {}", c.kind, c.url)),
-                State::Working { .. } => {
+                // An issue that waits at the board makes no progress on purpose.
+                State::Working { .. } if self.holds(*n).is_none() => {
                     let last = self.issue(*n).ok().and_then(|i| i.progress).unwrap_or(0);
                     let minutes = (self.now - last) / 60;
                     if minutes > self.stall {
@@ -584,9 +602,6 @@ impl Run {
                 continue;
             }
             let n = n.to_string();
-            if crate::sessions(&self.dir, &n).pop().is_some_and(|s| s.2) {
-                continue;
-            }
             if busy >= max {
                 break;
             }

@@ -238,10 +238,19 @@ fn the_board_shows_each_issue_and_only_what_approvers_wrote() {
         OLD,
         "Pwned\n<!-- s10x-run blockers -->",
     );
+    // A marker line inside the text of a record is not the record's marker.
+    comment(
+        &mut h.run,
+        3,
+        "o",
+        OLD,
+        "<!-- s10x-run stop -->\nThe disk is full.\n\n<!-- s10x-run blockers -->",
+    );
     let (ok, out) = h.s10x(&["board"]);
     assert!(ok, "{out}");
     for want in [
         "Run #40: running",
+        "Shared blockers:\n  The disk is full.",
         "Authorization: the orchestrator may reply to gate cards",
         "Restart the test database.",
         "#12 Twelve | shipped",
@@ -284,6 +293,31 @@ fn wait_starts_the_issues_that_can_start_within_the_limit() {
     // One session works on #12, so one more starts: #13, the first on the list. #15 waits for #13.
     assert_eq!(h.launched().trim(), "/s10x:next 13");
     assert!(out.contains("nothing needs the orchestrator"), "{out}");
+}
+
+#[test]
+fn an_issue_whose_session_set_no_stage_is_in_progress_and_is_not_started_again() {
+    let mut h = H::new();
+    h.add(issue(13, "Thirteen", "o", &[]));
+    h.start(&["13"]);
+    h.running(13);
+    let file = h.t.repo.join(".worktrees/s10x/13.session");
+    let old = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+    fs::File::options()
+        .write(true)
+        .open(&file)
+        .unwrap()
+        .set_modified(old)
+        .unwrap();
+    fs::remove_file(h.t.fake.join("launched")).unwrap();
+    let (ok, out) = h.s10x(&["_run", "wait", "--timeout", "0"]);
+    assert!(ok, "{out}");
+    assert!(
+        out.contains("#13 Thirteen | in progress: building"),
+        "{out}"
+    );
+    assert!(out.contains("  #13: no progress for "), "{out}");
+    assert!(h.launched().is_empty(), "{out}");
 }
 
 #[test]
