@@ -7,6 +7,7 @@
 //! `s10x metrics [--json]`: compute the flow metrics of this repo's issues.
 //! `s10x update [--beta]`: update the CLI and the s10x plugin from the stable or beta channel, and list repos to run `s10x init` in again.
 //! `s10x triage [--dry-run <n>...]`: judge the repo's new issues and start those that can start.
+//! `s10x run [<n>...]` and `s10x board`: run a list of issues with an orchestrator session, and print the run's board.
 mod agent;
 mod checks;
 mod doctor;
@@ -18,6 +19,7 @@ mod init;
 mod issue_ops;
 mod metrics;
 mod report;
+mod run;
 mod triage;
 mod update;
 
@@ -126,6 +128,27 @@ enum Cmd {
         #[arg(value_name = "ISSUE", value_parser = issue_arg, requires = "dry_run")]
         issues: Vec<String>,
     },
+    /// Start a run of the listed issues, or without issues start a new orchestrator session for the open run
+    Run {
+        /// Stop the open run
+        #[arg(long, conflicts_with_all = ["authorization", "issues"])]
+        stop: bool,
+        /// A TOML file with what the orchestrator may do without asking: `reply`, a list of gate or exception, and `fix`, text
+        #[arg(long, value_name = "FILE", requires = "issues")]
+        authorization: Option<String>,
+        /// Issue numbers
+        #[arg(value_name = "ISSUE", value_parser = issue_arg)]
+        issues: Vec<String>,
+    },
+    /// Print the open run's board
+    Board {
+        /// Return once the board does not stop this issue
+        #[arg(long, value_name = "ISSUE", value_parser = issue_arg)]
+        wait: Option<String>,
+        /// The time limit of --wait in minutes
+        #[arg(long, default_value_t = 30, requires = "wait")]
+        timeout: u64,
+    },
     /// Print where an issue stands
     Info {
         /// Issue number
@@ -189,6 +212,11 @@ enum Cmd {
     },
     #[command(name = "_rules", hide = true)]
     Rules,
+    #[command(name = "_run", hide = true)]
+    RunOp {
+        #[command(subcommand)]
+        op: RunOp,
+    },
     #[command(name = "_test-changes", hide = true)]
     TestChanges { base: String },
     #[command(name = "_check-report", hide = true)]
@@ -217,6 +245,46 @@ enum Cmd {
         #[arg(allow_hyphen_values = true)]
         attach: Option<String>,
     },
+}
+
+/// The orchestrator's commands.
+#[derive(Subcommand)]
+enum RunOp {
+    Wait {
+        /// The time limit in minutes
+        #[arg(long, default_value_t = 30)]
+        timeout: u64,
+    },
+    Reply {
+        #[arg(value_parser = issue_arg)]
+        n: String,
+        /// The file with the grounds
+        file: String,
+        #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
+        reply: Vec<String>,
+    },
+    Leave {
+        #[arg(value_parser = issue_arg)]
+        n: String,
+        file: String,
+    },
+    SteppedIn {
+        #[arg(value_parser = issue_arg)]
+        n: String,
+        file: String,
+    },
+    Rule {
+        name: String,
+        file: Option<String>,
+    },
+    Blockers {
+        file: String,
+    },
+    Order {
+        #[arg(value_parser = issue_arg)]
+        issues: Vec<String>,
+    },
+    End,
 }
 
 /// The statuses `s10x list` filters by.
@@ -288,6 +356,22 @@ fn main() {
             .and_then(|d| checks::wait(&d, &pr.to_string(), timeout, &workflow))
             .map(|code| exit(code)),
         Cmd::Rules => here().and_then(|d| rules(&d)),
+        Cmd::Run {
+            stop,
+            authorization,
+            issues,
+        } => run::start(stop, authorization, &issues),
+        Cmd::Board { wait, timeout } => run::board(wait.as_deref(), timeout),
+        Cmd::RunOp { op } => match op {
+            RunOp::Wait { timeout } => run::wait(timeout),
+            RunOp::Reply { n, file, reply } => run::reply(&n, &file, &reply.join(" ")),
+            RunOp::Leave { n, file } => run::leave(&n, &file),
+            RunOp::SteppedIn { n, file } => run::stepped_in(&n, &file),
+            RunOp::Rule { name, file } => run::rule(&name, file.as_deref()),
+            RunOp::Blockers { file } => run::blockers(&file),
+            RunOp::Order { issues } => run::order(&issues),
+            RunOp::End => run::end(),
+        },
         Cmd::TestChanges { base } => here().and_then(|d| report::test_changes(&d, &base)),
         Cmd::CheckReport { file } => report::check_report(&file),
         Cmd::Claude {
@@ -1122,8 +1206,13 @@ fn remember_model(
 
 /// Issue <n>'s sessions, oldest first: pid, name, and whether the pid is still claude running `/s10x:next <n>`.
 fn sessions(main: &Path, n: &str) -> Vec<(String, String, bool)> {
+    sessions_of(main, n, "next")
+}
+
+/// As `sessions`, for the sessions that run `/s10x:<skill> <n>`; the orchestrator of run <n> runs `/s10x:run <n>`.
+fn sessions_of(main: &Path, n: &str, skill: &str) -> Vec<(String, String, bool)> {
     let text = fs::read_to_string(state_file(main, n, "session")).unwrap_or_default();
-    let key = format!(" /s10x:next {n}");
+    let key = format!(" /s10x:{skill} {n}");
     let ours =
         |a: String| a.contains("claude") && (a.ends_with(&key) || a.contains(&format!("{key} ")));
     text.lines()
@@ -1136,11 +1225,17 @@ fn sessions(main: &Path, n: &str) -> Vec<(String, String, bool)> {
         .collect()
 }
 
-fn add_worktree(main: &Path, n: &str, wt: &Path, default: &str) -> R<()> {
+/// Adds the lines of `EXCLUDED` that the local exclude list lacks.
+fn ensure_excluded(main: &Path) -> R<()> {
     let (path, old, new) = exclude(main)?;
     if new != old {
         write_file(&path, &new)?;
     }
+    Ok(())
+}
+
+fn add_worktree(main: &Path, n: &str, wt: &Path, default: &str) -> R<()> {
+    ensure_excluded(main)?;
     if wt.exists() {
         return Ok(());
     }

@@ -63,6 +63,29 @@ impl Repo {
         self.approvers.iter().any(|a| a.eq_ignore_ascii_case(login))
     }
 
+    /// Runs a GraphQL query that takes `$owner` and `$name`; each of `vars` is `<name>=<value>`.
+    pub(crate) fn graphql(&self, dir: &Path, query: &str, vars: &[String]) -> R<Value> {
+        let (owner, name) = self.slug.split_once('/').unwrap_or_default();
+        let mut args = vec![
+            "api".to_string(),
+            "graphql".into(),
+            "--hostname".into(),
+            self.host.clone(),
+            "-f".into(),
+            format!("owner={owner}"),
+            "-f".into(),
+            format!("name={name}"),
+            "-f".into(),
+            format!("query={query}"),
+        ];
+        for v in vars {
+            args.extend(["-F".into(), v.clone()]);
+        }
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let out = run(dir, "gh", &args)?;
+        serde_json::from_str(&out).map_err(|e| format!("cannot parse GitHub's answer: {e}"))
+    }
+
     /// Cards and replies on issue `n` that an approver posted, oldest first: kind, node id, marker line or reply text, and whether it is an exception card.
     fn comments(&self, dir: &Path, n: &str) -> R<Vec<(String, String, String, bool)>> {
         let out = run(
@@ -179,7 +202,7 @@ pub(crate) fn scan(dir: &Path, text: &str) -> R<()> {
 }
 
 /// Posts `body` as a comment on issue `n`, through stdin, and returns its URL.
-fn comment(dir: &Path, n: &str, body: &str) -> R<String> {
+pub(crate) fn comment(dir: &Path, n: &str, body: &str) -> R<String> {
     let o = piped(
         dir,
         "gh",
