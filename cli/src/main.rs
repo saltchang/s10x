@@ -151,8 +151,7 @@ enum Cmd {
         /// The agent profile, model and effort of the issue sessions
         #[command(flatten)]
         settings: Settings,
-        /// The goal of the run, in your own words
-        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        /// The goal of the run, in your own words; options after it still count as options
         goal: Vec<String>,
     },
     /// Print the open run's board

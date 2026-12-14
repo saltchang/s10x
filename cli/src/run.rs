@@ -886,10 +886,20 @@ impl Run {
     /// Ends the run: posts the summary on the board, closes the board and removes the rules the run added.
     fn end(&self) -> R<()> {
         if !self.stopped && !self.over() {
-            return Err(format!(
-                "run #{} is not over: s10x board lists the issues that are not done",
-                self.n
-            ));
+            return Err(
+                // Every issue is done, so only a closed issue's session keeps the run open.
+                if self.list.is_some() && self.list().iter().all(|n| self.state(*n).done()) {
+                    format!(
+                    "run #{} is not over: the sessions of closed issues may still finish their last steps, and s10x _run wait ends them within 10 minutes of the close: run s10x _run wait in the background, and end the run when it prints that the run is over",
+                    self.n
+                )
+                } else {
+                    format!(
+                        "run #{} is not over: s10x board lists the issues that are not done",
+                        self.n
+                    )
+                },
+            );
         }
         let summary = self.render();
         if !self.ended {
@@ -1317,7 +1327,7 @@ pub fn restart(n: &str) -> R<()> {
 }
 
 /// What a session of a run gets instead of a permission prompt.
-const DECLINED: &str = "s10x declined this permission request, because no person answers permission prompts in the sessions of a run. Do this step in another way that needs no permission. When no other way exists, post an exception card with the s10x:post skill.";
+const DECLINED: &str = "s10x declined this permission request, because no person answers permission prompts in the sessions of a run. Do this step in another way that needs no permission. To delete a file or a directory, run rm as its own Bash command with the full literal path, so that Claude Code can check the command: do not put rm inside bash -c, sh -c, a loop or a script file, and use no variable or wildcard in the path. When no other way exists, post an exception card with the s10x:post skill.";
 
 /// `s10x _permission`, the PermissionRequest hook: declines the request in the orchestrator session and in each session of an issue on the list of an open run.
 /// Prints nothing in other sessions, or when the run cannot be read, so Claude Code asks as before.

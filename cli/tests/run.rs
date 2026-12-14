@@ -371,6 +371,22 @@ fn uses_the_default_authorization_unless_another_is_named() {
         .posted("created")
         .starts_with("<!-- s10x-run reply=exception "));
 
+    // An option typed after the goal is read as an option, not as goal text.
+    let h = H::new();
+    fs::write(h.default_authorization(), "reply = [\"gate\"]\n").unwrap();
+    let other = h.file("other.toml", "reply = [\"exception\"]\n");
+    let mut a = vec!["run"];
+    a.extend(FLAGS);
+    a.extend(["Ship", "it", "--authorization", &other]);
+    let (ok, out) = h.s10x(&a);
+    assert!(
+        ok && out.contains(&format!("authorization: {other}")),
+        "{out}"
+    );
+    let body = h.posted("created");
+    assert!(body.starts_with("<!-- s10x-run reply=exception "), "{body}");
+    assert!(!body.contains("--authorization"), "{body}");
+
     // An empty default file turns the authorization off.
     let mut h = H::new();
     fs::write(h.default_authorization(), "").unwrap();
@@ -673,6 +689,12 @@ fn wait_lets_the_session_of_an_issue_closed_just_now_finish() {
     );
     // The run is not over while the session of its last issue may still run.
     assert!(!out.contains("the run is over"), "{out}");
+    let (ok, out) = h.s10x(&["_run", "end"]);
+    assert!(
+        !ok && out.contains("the sessions of closed issues may still finish")
+            && out.contains("run s10x _run wait in the background"),
+        "{out}"
+    );
 }
 
 #[test]
@@ -759,10 +781,14 @@ fn permission_requests_are_declined_only_in_the_sessions_of_a_run() {
         let d = &v["hookSpecificOutput"]["decision"];
         assert_eq!(d["behavior"], "deny", "{out}");
         assert_eq!(d["interrupt"], false, "{out}");
-        assert!(
-            d["message"].as_str().unwrap().contains("exception card"),
-            "{out}"
-        );
+        let msg = d["message"].as_str().unwrap();
+        for want in [
+            "exception card",
+            "run rm as its own Bash command with the full literal path",
+            "bash -c, sh -c, a loop or a script file",
+        ] {
+            assert!(msg.contains(want), "{out}");
+        }
     }
     let (ok, out) = h.hook(77, &["_permission"]);
     assert!(ok && out.is_empty(), "{out}");
@@ -1214,7 +1240,30 @@ fn an_edited_board_stops_the_run_with_no_authorization_and_can_end() {
 }
 
 #[test]
-fn a_reply_after_the_requester_replied_is_refused() {
+fn a_reply_after_the_requester_replied_is_refused_and_the_authorization_holds() {
+    let mut h = H::new();
+    card(
+        h.add(issue(12, "Twelve", "o", &["stage:building", "needs:human"])),
+        7,
+        "o",
+        false,
+    );
+    h.start(&[], &[12]);
+    let grounds = h.file("grounds.md", "Fine.");
+    let (ok, out) = h.s10x(&["_run", "reply", "12", &grounds, "approve"]);
+    assert!(!ok && out.contains("does not cover gate cards"), "{out}");
+    // The requester's reply is on the card, and no session has removed needs:human yet.
+    comment(
+        h.get(12),
+        8,
+        "o",
+        NEW,
+        "Fix the export first.\n<!-- s10x-reply -->",
+    );
+    let (ok, out) = h.s10x(&["_run", "reply", "12", &grounds, "approve"]);
+    assert!(!ok && out.contains("does not cover gate cards"), "{out}");
+
+    // Within the authorization, the orchestrator still does not reply after the requester.
     let mut h = H::new();
     let i = h.add(issue(12, "Twelve", "o", &["stage:building", "needs:human"]));
     card(i, 7, "o", false);
