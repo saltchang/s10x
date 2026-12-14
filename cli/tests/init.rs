@@ -889,3 +889,42 @@ fn leaves_a_profile_it_cannot_read() {
     );
     assert!(out.contains("cannot read the profile"), "{out}");
 }
+
+// The default authorization of s10x run
+
+fn authorization_path(t: &T) -> std::path::PathBuf {
+    t.root.join("home/.config/s10x/authorization.toml")
+}
+
+#[test]
+fn writes_the_default_authorization_after_approval() {
+    let t = T::new("init");
+    let (_, out) = init(&t, "n\n");
+    assert!(
+        out.contains("== ~/.config/s10x/authorization.toml (new)\n"),
+        "{out}"
+    );
+    assert!(!authorization_path(&t).exists());
+    let (_, out) = init(&t, "y\n");
+    let text = fs::read_to_string(authorization_path(&t)).unwrap();
+    assert!(text.contains("\n# reply = [\"gate\"]\n"), "{text}");
+    let a: toml::Table = text.parse().unwrap();
+    assert!(a.get("reply").is_none(), "{text}");
+    let fix = a["fix"].as_str().unwrap();
+    assert!(
+        fix.starts_with("Fix only problems on this machine.")
+            && fix.contains("You may fix these cases:"),
+        "{out}"
+    );
+}
+
+#[test]
+fn leaves_an_existing_authorization_alone_even_when_it_is_empty() {
+    let t = T::new("init");
+    let path = authorization_path(&t);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, "").unwrap();
+    let (_, out) = init(&t, "y\n");
+    assert!(!out.contains("authorization.toml"), "{out}");
+    assert_eq!(fs::read_to_string(&path).unwrap(), "");
+}

@@ -3,7 +3,7 @@
 //! `## s10x` section is stale with a prompt that has a coding agent update them, then run `s10x doctor`.
 //! Changes no file in any repo.
 use crate::{
-    claude_config_dirs, doctor, each_config_dir, field, git, init, init_record, json_objects,
+    agent_profile_dirs, doctor, each_config_dir, field, git, init, init_record, json_objects,
     main_dir, path_str, repo_list_text, run, R,
 };
 use std::{
@@ -47,7 +47,7 @@ pub fn after_cli(channel: &str) -> R<()> {
             failed.push(format!("{name} was not updated"));
         }
     };
-    match claude_config_dirs() {
+    match agent_profile_dirs() {
         Ok(dirs) if dirs.is_empty() => one(plugin(&cwd, "", channel), "s10x plugin".into()),
         Ok(dirs) => each_config_dir(&dirs, |raw, found| {
             println!("config directory {raw}:");

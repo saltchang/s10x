@@ -718,7 +718,7 @@ fn checks_the_plugin_in_every_listed_config_dir() {
     let (a, b) = config_dirs(&t);
     let gone = t.root.join("gone");
     t.profile(&format!(
-        "claude_config_dirs = [\"{a}\", \"{b}\", \"{}\"]\n",
+        "[agent_profiles]\na = \"{a}\"\nb = \"{b}\"\ngone = \"{}\"\n",
         gone.display()
     ));
     let (ok, out) = doctor(&t);
@@ -744,7 +744,7 @@ fn checks_the_plugin_in_every_listed_config_dir() {
 #[test]
 fn an_empty_config_dir_list_checks_the_current_one() {
     let t = configured();
-    t.profile("claude_config_dirs = []\n");
+    t.profile("[agent_profiles]\n");
     let (_, out) = doctor(&t);
     assert_eq!(
         item(&out, "s10x plugin").trim_end(),
@@ -754,14 +754,27 @@ fn an_empty_config_dir_list_checks_the_current_one() {
 }
 
 #[test]
-fn a_malformed_config_dir_list_fails_the_plugin_check() {
+fn the_old_config_dir_list_fails_the_plugin_check() {
     let t = configured();
-    t.profile("claude_config_dirs = [\"/x\", 1]\n");
+    t.profile("claude_config_dirs = [\"/x\"]\n");
     let (ok, out) = doctor(&t);
     assert!(!ok, "{out}");
     let line = item(&out, "s10x plugin");
     assert!(
-        line.starts_with("✗") && line.contains("claude_config_dirs"),
+        line.starts_with("✗") && line.contains("still has claude_config_dirs"),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_malformed_config_dir_list_fails_the_plugin_check() {
+    let t = configured();
+    t.profile("[agent_profiles]\nx = \"/x\"\ny = 1\n");
+    let (ok, out) = doctor(&t);
+    assert!(!ok, "{out}");
+    let line = item(&out, "s10x plugin");
+    assert!(
+        line.starts_with("✗") && line.contains("agent_profiles"),
         "{out}"
     );
 }
@@ -771,7 +784,7 @@ fn a_plugin_dir_launcher_skips_the_config_dir_list() {
     let t = configured();
     let (a, b) = config_dirs(&t);
     t.profile(&format!(
-        "launcher = \"{{command}} --plugin-dir /src/s10x\"\nclaude_config_dirs = [\"{a}\", \"{b}\"]\n"
+        "launcher = \"{{command}} --plugin-dir /src/s10x\"\n[agent_profiles]\na = \"{a}\"\nb = \"{b}\"\n"
     ));
     let (_, out) = doctor(&t);
     assert!(item(&out, "s10x plugin").starts_with("✓"), "{out}");

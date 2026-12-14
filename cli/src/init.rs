@@ -35,6 +35,35 @@ rollback = \"rollback.yml\"
 smoke = \"curl --fail --silent https://example.com/healthz\"
 ";
 
+/// The default authorization of `s10x run`, which init writes once.
+const AUTHORIZATION: &str = r#"# What the orchestrator of an s10x run may do without asking you.
+# s10x run uses this file unless you name another with --authorization.
+# To turn it off, empty this file. s10x init writes it only when it does not exist.
+
+# Remove the # to let the orchestrator reply to Gate cards.
+# reply = ["gate"]
+
+fix = """
+Fix only problems on this machine. To fix a problem, change nothing on GitHub, in CI or in production.
+
+Limits:
+- Before you stop, restart or delete something, name it by its process ID, its container name or its file path. Write the full path in the command, without a variable or a wildcard. Leave each process, container and file that another project or production also uses.
+- Do not delete or reset a commit that is not pushed, or a change that is not committed.
+- Do not install or update software outside the repo. This includes the coding agent and s10x.
+- To find a cause, do not run a build or the tests, and do not scan a worktree with `du` or `find`. Read the free disk space with `df`.
+- When the same problem comes back after you fixed it twice, do not fix it a third time.
+
+You may fix these cases:
+- A dev server, test service or container that this repo uses has stopped or hangs: restart it.
+- A leftover process from this repo holds a port that a dev server or test service needs: stop that process.
+- The disk is full: delete build caches and temporary files that the build or the tests create again on their own.
+- The installed dependencies are broken: install them again with the repo's own install command.
+- A lock file left by a crashed process blocks a build or a test: delete it.
+- A session of an issue on the list ended or handed off and left processes, containers or temporary files: stop those processes and containers, and delete those files.
+- A session of an issue on the list still runs, makes no progress and did not stop at a rate limit: end that session and start the issue again.
+"""
+"#;
+
 /// The `[ship]` keys init fills from `.github/workflows/`; a file's name says which one it is for.
 const WORKFLOW_KEYS: [&str; 3] = ["release", "deploy", "rollback"];
 
@@ -97,6 +126,10 @@ pub fn init(noconfirm: bool) -> R<()> {
         ));
     }
     let profile = profile_keys()?;
+    let home = env::var_os("HOME").ok_or("HOME is not set")?;
+    let auth = Path::new(&home).join(crate::run::DEFAULT_AUTHORIZATION);
+    // symlink_metadata, so a link that points nowhere counts as a file the requester keeps.
+    let new_auth = fs::symlink_metadata(&auth).is_err();
     let mut sources = Vec::new();
     if new_config {
         let mut set = workflows(&main);
@@ -113,7 +146,8 @@ pub fn init(noconfirm: bool) -> R<()> {
         files.insert(0, (".s10x.toml", String::new(), config(&set)));
     }
 
-    if files.is_empty() && missing.is_empty() && ex_new == ex_old && profile.is_none() {
+    if files.is_empty() && missing.is_empty() && ex_new == ex_old && profile.is_none() && !new_auth
+    {
         println!("nothing to write");
     } else {
         println!("s10x init makes these changes:");
@@ -142,6 +176,9 @@ pub fn init(noconfirm: bool) -> R<()> {
                 println!("send goes through Kitty's remote control: add allow_remote_control socket-only and listen_on unix:/tmp/kitty to kitty.conf; s10x does not change it");
             }
         }
+        if new_auth {
+            diff("~/.config/s10x/authorization.toml", "", AUTHORIZATION);
+        }
         if !noconfirm {
             if !has_terminal() {
                 return Err(
@@ -158,6 +195,9 @@ pub fn init(noconfirm: bool) -> R<()> {
         }
         if let Some((path, _, new)) = &profile {
             write_file(path, new)?;
+        }
+        if new_auth {
+            write_file(&auth, AUTHORIZATION)?;
         }
         for (name, _, new) in &files {
             write_file(&main.join(name), new)?;

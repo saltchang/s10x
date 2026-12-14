@@ -8,7 +8,7 @@ A user describes a change in one line, and s10x turns it into an issue that buil
 - `issue-format`: writes a short title and a body with `Goal` and `Completion conditions`. `Proof`, `Known` and `Decided` appear only when they have content.
 - `issue-duplicate`: when an open issue already asks for the same thing, opens no issue. It lists each such issue as `#<number> <title> <url>` and asks what to do next.
 - `issue-hold`: adds the label `s10x-hold` and no other label.
-- `issue-start`: opens the issue without `s10x-hold`. Then it runs `s10x next <n>` and prints the issue URL and that command's output.
+- `issue-start`: opens the issue without `s10x-hold`. Then it runs `s10x next <n>`, with each of `--agent-profile`, `--model` and `--effort` that the requester gave, and prints the issue URL and that command's output.
 - `issue-start-cli`: when the `s10x` CLI is not installed, opens no issue and points to the install command in the README.
 
 ## How to get to it (user POV)

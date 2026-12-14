@@ -3,7 +3,11 @@
 mod common;
 use common::{session, T};
 use serde_json::{json, Value};
-use std::{fs, process::Child};
+use std::{
+    fs,
+    path::PathBuf,
+    process::{Child, Stdio},
+};
 
 const GH: &str = r#"#!/bin/sh
 echo "gh $*" >> "$FAKE/log"
@@ -19,6 +23,7 @@ case "$1 $2" in
 "issue close") echo "$3" >> "$f/closed"; : > "$f/runs" ;;
 "issue view") cat "$f/view_$3" 2>/dev/null || echo "OPEN o " ;;
 "issue edit") ;;
+"pr list") cat "$f/prs" 2>/dev/null; true ;;
 "api --paginate") ;;
 "api graphql")
   q=; for a; do case "$a" in query=*) q=$a ;; esac; done
@@ -31,8 +36,20 @@ case "$1 $2" in
 esac
 "#;
 
-/// A launcher that records each prompt instead of starting claude.
-const LAUNCHER: &str = "launcher = 'cat .worktrees/s10x/{issue}.prompt >> \"$FAKE/launched\"; echo >> \"$FAKE/launched\"; rm .worktrees/s10x/{issue}.prompt'\n";
+/// A launcher that records each prompt and each command instead of starting claude.
+const LAUNCHER: &str = "launcher = 'cat .worktrees/s10x/{issue}.prompt >> \"$FAKE/launched\"; echo >> \"$FAKE/launched\"; rm .worktrees/s10x/{issue}.prompt; echo {command} >> \"$FAKE/commands\"'\n";
+
+/// The model and effort flags a run with a goal needs.
+const FLAGS: [&str; 8] = [
+    "--orchestrator-model",
+    "opus",
+    "--orchestrator-effort",
+    "high",
+    "--model",
+    "sonnet",
+    "--effort",
+    "low",
+];
 
 const OLD: &str = "2020-01-01T00:00:00Z";
 const NEW: &str = "2099-01-01T00:00:00Z";
@@ -48,6 +65,7 @@ impl Drop for H {
     fn drop(&mut self) {
         for c in &mut self.children {
             c.kill().ok();
+            c.wait().ok();
         }
     }
 }
@@ -93,6 +111,13 @@ fn labeled(v: &mut Value, label: &str, at: &str) {
         .as_array_mut()
         .unwrap()
         .push(json!({"createdAt": at, "label": {"name": label}}));
+}
+
+fn add_label(v: &mut Value, label: &str) {
+    v["labels"]["nodes"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"name": label}));
 }
 
 impl H {
@@ -154,14 +179,35 @@ impl H {
         self.t.s10x(&self.t.repo, args)
     }
 
-    /// Starts a run of `issues` and serves the board the CLI created as issue #40.
-    fn start(&mut self, args: &[&str]) -> String {
+    /// Runs s10x as a session of issue `n` runs a hook, with `S10X_ISSUE` set.
+    fn hook(&self, n: u64, args: &[&str]) -> (bool, String) {
+        self.serve();
+        let o = self
+            .t
+            .cmd(env!("CARGO_BIN_EXE_s10x"), &self.t.repo)
+            .args(args)
+            .env("S10X_ISSUE", n.to_string())
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        let text =
+            String::from_utf8_lossy(&o.stdout).to_string() + &String::from_utf8_lossy(&o.stderr);
+        (o.status.success(), text)
+    }
+
+    /// Starts a run toward a goal with `args` and serves the board the CLI created as issue #40, with `list` as its list.
+    fn start(&mut self, args: &[&str], list: &[u64]) -> String {
         let mut a = vec!["run"];
+        a.extend(FLAGS);
         a.extend(args);
+        a.extend(["Ship", "the", "goal"]);
         let (ok, out) = self.s10x(&a);
         assert!(ok, "{out}");
         self.run = issue(40, "s10x run", "o", &["s10x-run"]);
         self.run["body"] = json!(self.posted("created"));
+        let refs: Vec<String> = list.iter().map(|n| n.to_string()).collect();
+        let body = format!("The list.\n\n<!-- s10x-run list={} -->", refs.join(","));
+        comment(&mut self.run, 1000, "o", OLD, &body);
         out
     }
 
@@ -171,6 +217,15 @@ impl H {
 
     fn launched(&self) -> String {
         fs::read_to_string(self.t.fake.join("launched")).unwrap_or_default()
+    }
+
+    fn commands(&self) -> String {
+        fs::read_to_string(self.t.fake.join("commands")).unwrap_or_default()
+    }
+
+    fn forget_launches(&self) {
+        fs::remove_file(self.t.fake.join("launched")).ok();
+        fs::remove_file(self.t.fake.join("commands")).ok();
     }
 
     fn file(&self, name: &str, text: &str) -> String {
@@ -184,44 +239,275 @@ impl H {
         let c = session(&self.t.repo, n, &format!("r-{n}-x"), true);
         self.children.push(c);
     }
+
+    fn default_authorization(&self) -> PathBuf {
+        self.t.root.join("home/.config/s10x/authorization.toml")
+    }
+
+    fn wait(&self) -> String {
+        let (ok, out) = self.s10x(&["_run", "wait", "--timeout", "0"]);
+        assert!(ok, "{out}");
+        out
+    }
 }
 
 #[test]
-fn starts_a_run_with_a_board_and_an_orchestrator_session() {
+fn starts_a_run_toward_a_goal_with_a_board_and_an_orchestrator_session() {
     let mut h = H::new();
-    h.add(issue(12, "Twelve", "o", &[]));
-    h.add(issue(13, "Thirteen", "o", &[]));
-    let out = h.start(&["12", "13", "12"]);
+    let out = h.start(&[], &[]);
     let body = h.posted("created");
     assert!(
-        body.starts_with("<!-- s10x-run issues=12,13 reply= -->\n"),
+        body.starts_with("<!-- s10x-run reply= orchestrator-model=opus orchestrator-effort=high model=sonnet effort=low -->\n"),
         "{body}"
     );
-    assert!(
-        out.contains("board: https://github.com/o/r/issues/40"),
-        "{out}"
-    );
+    assert!(body.contains("## Goal\n\nShip the goal\n"), "{body}");
+    for want in [
+        "orchestrator session: the current Claude Code config directory, model opus, effort high",
+        "issue sessions: the current Claude Code config directory, model sonnet, effort low",
+        "authorization: none",
+        "board: https://github.com/o/r/issues/40",
+    ] {
+        assert!(out.contains(want), "no {want:?} in:\n{out}");
+    }
+    // The settings print before the board opens.
+    assert!(out.find("authorization:") < out.find("board:"), "{out}");
     assert_eq!(h.launched().trim(), "/s10x:run 40");
+    assert_eq!(
+        h.t.read(".worktrees/s10x/40.model"),
+        "model opus\neffort high\n"
+    );
     assert!(h.posted("labels").contains("s10x-run"));
 
-    let (ok, out) = h.s10x(&["run", "12"]);
+    // Before the orchestrator records a list, the board says so.
+    h.run["comments"] = json!({"nodes": []});
+    let (ok, out) = h.s10x(&["board"]);
+    assert!(ok, "{out}");
+    assert!(out.contains("Goal:\n  Ship the goal\n"), "{out}");
+    assert!(out.contains("List: not chosen yet"), "{out}");
+
+    let mut a = vec!["run"];
+    a.extend(FLAGS);
+    a.push("Another goal");
+    let (ok, out) = h.s10x(&a);
     assert!(!ok && out.contains("run #40 is still open"), "{out}");
 }
 
 #[test]
+fn reads_the_goal_from_a_file_and_needs_every_model_and_effort() {
+    let h = H::new();
+    let (ok, out) = h.s10x(&["run", "--model", "sonnet", "Ship it"]);
+    assert!(
+        !ok && out.contains(
+            "a run with a goal needs --orchestrator-model, --orchestrator-effort, --effort"
+        ),
+        "{out}"
+    );
+    assert!(h.posted("created").is_empty());
+    let goal = h.file("goal.md", "Ship phase #9.\n\nIn order.\n");
+    let mut a = vec!["run"];
+    a.extend(FLAGS);
+    a.extend(["--goal", &goal]);
+    let (ok, out) = h.s10x(&a);
+    assert!(ok, "{out}");
+    assert!(
+        h.posted("created")
+            .contains("## Goal\n\nShip phase #9.\n\nIn order.\n"),
+        "{}",
+        h.posted("created")
+    );
+}
+
+#[test]
+fn refuses_an_empty_goal_file() {
+    let h = H::new();
+    let goal = h.file("goal.md", "\n");
+    let mut a = vec!["run"];
+    a.extend(FLAGS);
+    a.extend(["--goal", &goal]);
+    let (ok, out) = h.s10x(&a);
+    assert!(!ok && out.contains("is empty"), "{out}");
+    assert!(h.posted("created").is_empty());
+}
+
+#[test]
 fn refuses_to_start_when_the_setup_is_wrong() {
-    let mut h = H::new();
-    h.add(issue(12, "Twelve", "o", &[]));
+    let h = H::new();
     let (ok, out) = h.s10x(&["run"]);
     assert!(!ok && out.contains("no run is open"), "{out}");
     let bad = h.file("auth.toml", "reply = [\"merge\"]\n");
-    let (ok, out) = h.s10x(&["run", "--authorization", &bad, "12"]);
+    let mut a = vec!["run"];
+    a.extend(FLAGS);
+    a.extend(["--authorization", &bad, "Ship it"]);
+    let (ok, out) = h.s10x(&a);
     assert!(!ok && out.contains("gate or exception"), "{out}");
     h.t.gh("login", "stranger");
-    let (ok, out) = h.s10x(&["run", "12"]);
+    let (ok, out) = h.s10x(&a);
     assert!(!ok && out.contains("is not an approver"), "{out}");
     assert!(h.posted("created").is_empty());
     assert!(h.launched().is_empty());
+}
+
+#[test]
+fn uses_the_default_authorization_unless_another_is_named() {
+    let mut h = H::new();
+    fs::write(
+        h.default_authorization(),
+        "reply = [\"gate\"]\nfix = \"Restart it.\"\n",
+    )
+    .unwrap();
+    let out = h.start(&[], &[]);
+    let path = h.default_authorization().display().to_string();
+    assert!(out.contains(&format!("authorization: {path}")), "{out}");
+    let body = h.posted("created");
+    assert!(body.starts_with("<!-- s10x-run reply=gate "), "{body}");
+    assert!(body.contains("Restart it."), "{body}");
+
+    let mut h = H::new();
+    fs::write(h.default_authorization(), "reply = [\"gate\"]\n").unwrap();
+    let other = h.file("other.toml", "reply = [\"exception\"]\n");
+    let out = h.start(&["--authorization", &other], &[]);
+    assert!(out.contains(&format!("authorization: {other}")), "{out}");
+    assert!(h
+        .posted("created")
+        .starts_with("<!-- s10x-run reply=exception "));
+
+    // An option typed after the goal is read as an option, not as goal text.
+    let h = H::new();
+    fs::write(h.default_authorization(), "reply = [\"gate\"]\n").unwrap();
+    let other = h.file("other.toml", "reply = [\"exception\"]\n");
+    let mut a = vec!["run"];
+    a.extend(FLAGS);
+    a.extend(["Ship", "it", "--authorization", &other]);
+    let (ok, out) = h.s10x(&a);
+    assert!(
+        ok && out.contains(&format!("authorization: {other}")),
+        "{out}"
+    );
+    let body = h.posted("created");
+    assert!(body.starts_with("<!-- s10x-run reply=exception "), "{body}");
+    assert!(!body.contains("--authorization"), "{body}");
+
+    // An empty default file turns the authorization off.
+    let mut h = H::new();
+    fs::write(h.default_authorization(), "").unwrap();
+    h.start(&[], &[]);
+    assert!(h.posted("created").starts_with("<!-- s10x-run reply= "));
+}
+
+#[test]
+fn a_default_authorization_with_a_format_error_opens_no_board() {
+    let h = H::new();
+    fs::write(h.default_authorization(), "reply = [\n").unwrap();
+    let mut a = vec!["run"];
+    a.extend(FLAGS);
+    a.push("Ship it");
+    let (ok, out) = h.s10x(&a);
+    let path = h.default_authorization().display().to_string();
+    assert!(
+        !ok && out.contains(&format!("the authorization {path} has a format error")),
+        "{out}"
+    );
+    assert!(h.posted("created").is_empty());
+    assert!(h.launched().is_empty());
+}
+
+#[test]
+fn the_run_uses_the_chosen_agent_profiles() {
+    let mut h = H::new();
+    let (a, b) = (h.t.root.join("claude-a"), h.t.root.join("claude-b"));
+    for d in [&a, &b] {
+        fs::create_dir_all(d).unwrap();
+    }
+    h.t.profile(&format!(
+        "{LAUNCHER}[agent_profiles]\na = \"{}\"\nb = \"{}\"\n",
+        a.display(),
+        b.display()
+    ));
+    h.add(issue(12, "Twelve", "o", &[]));
+    let mut args = vec!["run"];
+    args.extend(FLAGS);
+    args.push("Ship it");
+    let (ok, out) = h.s10x(&args);
+    assert!(
+        !ok && out.contains("name one with --agent-profile: a, b"),
+        "{out}"
+    );
+    let out = h.start(
+        &["--agent-profile", "a", "--orchestrator-agent-profile", "b"],
+        &[12],
+    );
+    assert!(
+        out.contains("orchestrator session: agent profile b, model opus, effort high"),
+        "{out}"
+    );
+    assert!(
+        out.contains("issue sessions: agent profile a, model sonnet, effort low"),
+        "{out}"
+    );
+    assert!(
+        h.commands()
+            .contains(&format!("--config-dir {}", b.display())),
+        "{}",
+        h.commands()
+    );
+    h.forget_launches();
+    let (ok, out) = h.s10x(&["_run", "start", "12"]);
+    assert!(ok, "{out}");
+    assert!(
+        h.commands()
+            .contains(&format!("--config-dir {}", a.display())),
+        "{}",
+        h.commands()
+    );
+    assert_eq!(
+        h.t.read(".worktrees/s10x/12.model"),
+        "agent_profile a\nmodel sonnet\neffort low\n"
+    );
+}
+
+#[test]
+fn the_orchestrator_records_the_list_and_the_board_prints_it() {
+    let mut h = H::new();
+    h.add(issue(12, "Twelve", "o", &[]));
+    h.add(issue(13, "Thirteen", "o", &[]));
+    h.start(&[], &[]);
+    h.run["comments"] = json!({"nodes": []});
+    let (ok, out) = h.s10x(&["_run", "list", "13", "12", "13"]);
+    assert!(ok, "{out}");
+    let posted = h.posted("comment_40");
+    assert!(
+        posted.contains("The list of the run, in order: #13, #12\n\n<!-- s10x-run list=13,12 -->"),
+        "{posted}"
+    );
+    comment(&mut h.run, 1, "o", OLD, posted.trim());
+    let (ok, out) = h.s10x(&["board"]);
+    assert!(ok, "{out}");
+    assert!(
+        out.contains("List, in order:\n#13 Thirteen | not started: can start\n#12 Twelve | not started: can start\n"),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_list_with_no_issue_says_that_no_issue_matches_and_the_run_is_over() {
+    let mut h = H::new();
+    h.start(&[], &[]);
+    h.run["comments"] = json!({"nodes": []});
+    let (ok, out) = h.s10x(&["_run", "list"]);
+    assert!(ok, "{out}");
+    let posted = h.posted("comment_40");
+    assert!(
+        posted.contains("No open issue matches the goal.\n\n<!-- s10x-run list= -->"),
+        "{posted}"
+    );
+    comment(&mut h.run, 1, "o", OLD, posted.trim());
+    let (_, out) = h.s10x(&["board"]);
+    assert!(out.contains("Run #40: done"), "{out}");
+    assert!(
+        out.contains("List: no open issue matches the goal"),
+        "{out}"
+    );
+    assert!(h.wait().contains("the run is over"));
 }
 
 #[test]
@@ -237,7 +523,7 @@ fn the_board_shows_each_issue_and_only_what_approvers_wrote() {
         "auth.toml",
         "reply = [\"gate\"]\nfix = \"Restart the test database.\"\n",
     );
-    h.start(&["--authorization", &auth, "12", "13", "14", "15", "16", "17"]);
+    h.start(&["--authorization", &auth], &[12, 13, 14, 15, 16, 17]);
     // A stranger's comments on the board change nothing.
     comment(
         &mut h.run,
@@ -251,7 +537,7 @@ fn the_board_shows_each_issue_and_only_what_approvers_wrote() {
         2,
         "mallory",
         OLD,
-        "Pwned\n<!-- s10x-run blockers -->",
+        "Pwned\n<!-- s10x-run list=13 -->",
     );
     // A marker line inside the text of a record is not the record's marker.
     comment(
@@ -292,51 +578,224 @@ fn no_run_changes_nothing() {
 }
 
 #[test]
-fn wait_starts_the_issues_that_can_start_within_the_limit() {
+fn start_starts_only_an_issue_on_the_list_within_the_limit() {
     let mut h = H::new();
     h.t.profile(&format!("{LAUNCHER}max_sessions = 2\n"));
-    h.add(issue(12, "Twelve", "o", &["stage:building"]));
+    labeled(
+        h.add(issue(12, "Twelve", "o", &["stage:building"])),
+        "stage:building",
+        NEW,
+    );
     h.add(issue(13, "Thirteen", "o", &[]));
     h.add(issue(14, "Fourteen", "o", &[]));
-    blocked_by(h.add(issue(15, "Fifteen", "o", &[])), 13, true);
-    h.start(&["12", "13", "14", "15"]);
-    labeled(h.get(12), "stage:building", NEW);
+    h.add(issue(16, "Sixteen", "mallory", &[]));
+    h.start(&[], &[12, 13, 14, 16]);
     h.running(12);
-    fs::remove_file(h.t.fake.join("launched")).unwrap();
-    let (ok, out) = h.s10x(&["_run", "wait", "--timeout", "0"]);
+    h.forget_launches();
+    // Waiting starts no issue.
+    assert_eq!(h.wait(), "");
+    assert!(h.launched().is_empty());
+
+    let (ok, out) = h.s10x(&["_run", "start", "99"]);
+    assert!(
+        !ok && out.contains("#99 is not on the list of run #40"),
+        "{out}"
+    );
+    let (ok, out) = h.s10x(&["_run", "start", "16"]);
+    assert!(!ok && out.contains("not an approver"), "{out}");
+
+    // The issue keeps the model it remembers and takes the run's effort.
+    h.t.write(".worktrees/s10x/13.model", "model haiku\n");
+    let (ok, out) = h.s10x(&["_run", "start", "13"]);
     assert!(ok, "{out}");
-    // One session works on #12, so one more starts: #13, the first on the list. #15 waits for #13.
     assert_eq!(h.launched().trim(), "/s10x:next 13");
-    assert!(out.contains("nothing needs the orchestrator"), "{out}");
+    assert_eq!(
+        h.t.read(".worktrees/s10x/13.model"),
+        "model haiku\neffort low\n"
+    );
+
+    h.running(13);
+    let (ok, out) = h.s10x(&["_run", "start", "14"]);
+    assert!(
+        !ok && out.contains("2 sessions already work and max_sessions is 2"),
+        "{out}"
+    );
+}
+
+#[test]
+fn restart_ends_the_sessions_of_the_issue_and_starts_a_new_one() {
+    let mut h = H::new();
+    labeled(
+        h.add(issue(12, "Twelve", "o", &["stage:building"])),
+        "stage:building",
+        NEW,
+    );
+    h.start(&[], &[12]);
+    h.running(12);
+    h.forget_launches();
+    let (ok, out) = h.s10x(&["_run", "restart", "12"]);
+    assert!(ok, "{out}");
+    assert!(out.contains("ended session: r-12-x"), "{out}");
+    assert!(
+        h.children[0].try_wait().unwrap().is_some(),
+        "the session runs"
+    );
+    assert_eq!(h.launched().trim(), "/s10x:next 12");
+    let (ok, out) = h.s10x(&["_run", "restart", "99"]);
+    assert!(!ok && out.contains("not on the list"), "{out}");
+}
+
+#[test]
+fn wait_ends_the_sessions_of_a_closed_issue_and_reports_it_once() {
+    let mut h = H::new();
+    h.add(issue(12, "Twelve", "o", &["stage:building"]))["state"] = json!("CLOSED");
+    h.add(issue(13, "Thirteen", "o", &["stage:shipped"]))["state"] = json!("CLOSED");
+    h.start(&[], &[12, 13]);
+    h.running(12);
+    let out = h.wait();
+    assert!(out.contains("ended session r-12-x: #12 is closed"), "{out}");
+    assert!(
+        out.contains("#12: closed\n") && out.contains("#13: shipped\n"),
+        "{out}"
+    );
+    assert!(
+        h.children[0].try_wait().unwrap().is_some(),
+        "the session runs"
+    );
+    assert!(
+        out.contains("#13: shipped\nthe run is over: end it with s10x _run end\n"),
+        "{out}"
+    );
+    // Each closed issue is not reported again.
+    let out = h.wait();
+    assert!(!out.contains("closed") && !out.contains("shipped"), "{out}");
+    assert!(out.contains("the run is over"), "{out}");
+}
+
+#[test]
+fn wait_lets_the_session_of_an_issue_closed_just_now_finish() {
+    let mut h = H::new();
+    h.t.profile(&format!("{LAUNCHER}max_sessions = 1\n"));
+    let i = h.add(issue(12, "Twelve", "o", &["stage:shipping"]));
+    i["state"] = json!("CLOSED");
+    i["closedAt"] = json!(NEW);
+    h.start(&[], &[12]);
+    h.running(12);
+    let out = h.wait();
+    assert!(!out.contains("ended session"), "{out}");
+    assert!(
+        h.children[0].try_wait().unwrap().is_none(),
+        "the session ended"
+    );
+    // The run is not over while the session of its last issue may still run.
+    assert!(!out.contains("the run is over"), "{out}");
+    let (ok, out) = h.s10x(&["_run", "end"]);
+    assert!(
+        !ok && out.contains("the sessions of closed issues may still finish")
+            && out.contains("run s10x _run wait in the background"),
+        "{out}"
+    );
+}
+
+#[test]
+fn an_issue_closed_just_now_does_not_count_toward_max_sessions() {
+    let mut h = H::new();
+    h.t.profile(&format!("{LAUNCHER}max_sessions = 1\n"));
+    let i = h.add(issue(12, "Twelve", "o", &["stage:shipping"]));
+    i["state"] = json!("CLOSED");
+    i["closedAt"] = json!(NEW);
+    h.add(issue(13, "Thirteen", "o", &[]));
+    h.start(&[], &[12, 13]);
+    h.running(12);
+    h.forget_launches();
+    let (ok, out) = h.s10x(&["_run", "start", "13"]);
+    assert!(ok, "{out}");
+    assert_eq!(h.launched().trim(), "/s10x:next 13");
+}
+
+#[test]
+fn a_comment_of_the_requester_on_the_board_adds_to_the_goal_and_is_reported_once() {
+    let mut h = H::new();
+    labeled(
+        h.add(issue(12, "Twelve", "o", &["stage:building"])),
+        "stage:building",
+        NEW,
+    );
+    h.start(&[], &[12]);
+    comment(&mut h.run, 5, "o", NEW, "Also update the docs.");
+    let (_, out) = h.s10x(&["board"]);
+    assert!(
+        out.contains("Added by the requester on the board:\n  Also update the docs. (https://github.com/o/r/issues/1#issuecomment-5)"),
+        "{out}"
+    );
+    assert_eq!(
+        h.wait(),
+        "the requester commented on the board: https://github.com/o/r/issues/1#issuecomment-5\n"
+    );
+    assert_eq!(h.wait(), "");
 }
 
 #[test]
 fn an_issue_whose_session_set_no_stage_is_in_progress_and_is_not_started_again() {
     let mut h = H::new();
     h.add(issue(13, "Thirteen", "o", &[]));
-    h.start(&["13"]);
+    h.start(&[], &[13]);
     h.running(13);
-    let file = h.t.repo.join(".worktrees/s10x/13.session");
-    let old = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
-    fs::File::options()
-        .write(true)
-        .open(&file)
-        .unwrap()
-        .set_modified(old)
-        .unwrap();
-    fs::remove_file(h.t.fake.join("launched")).unwrap();
-    let (ok, out) = h.s10x(&["_run", "wait", "--timeout", "0"]);
-    assert!(ok, "{out}");
+    session_at(&h, 13, 1_700_000_000);
+    h.forget_launches();
+    let out = h.wait();
+    assert!(out.starts_with("#13: no progress for "), "{out}");
+    let (_, out) = h.s10x(&["board"]);
     assert!(
         out.contains("#13 Thirteen | in progress: building"),
         "{out}"
     );
-    assert!(out.contains("  #13: no progress for "), "{out}");
     assert!(h.launched().is_empty(), "{out}");
 }
 
 #[test]
-fn without_an_authorization_every_card_is_left_for_the_requester_and_the_run_is_over() {
+fn a_session_that_stopped_at_a_rate_limit_is_reported_as_such() {
+    let mut h = H::new();
+    labeled(
+        h.add(issue(12, "Twelve", "o", &["stage:building"])),
+        "stage:building",
+        OLD,
+    );
+    h.start(&[], &[12]);
+    let (ok, out) = h.hook(12, &["_limited"]);
+    assert!(ok, "{out}");
+    assert!(h.t.repo.join(".worktrees/s10x/12.limited").exists());
+    let out = h.wait();
+    assert_eq!(out, "#12: the session stopped at a rate limit\n");
+}
+
+#[test]
+fn permission_requests_are_declined_only_in_the_sessions_of_a_run() {
+    let mut h = H::new();
+    h.add(issue(12, "Twelve", "o", &[]));
+    h.start(&[], &[12]);
+    for n in [12, 40] {
+        let (ok, out) = h.hook(n, &["_permission"]);
+        assert!(ok, "{out}");
+        let v: Value = serde_json::from_str(out.trim()).unwrap();
+        let d = &v["hookSpecificOutput"]["decision"];
+        assert_eq!(d["behavior"], "deny", "{out}");
+        assert_eq!(d["interrupt"], false, "{out}");
+        let msg = d["message"].as_str().unwrap();
+        for want in [
+            "exception card",
+            "run rm as its own Bash command with the full literal path",
+            "bash -c, sh -c, a loop or a script file",
+        ] {
+            assert!(msg.contains(want), "{out}");
+        }
+    }
+    let (ok, out) = h.hook(77, &["_permission"]);
+    assert!(ok && out.is_empty(), "{out}");
+}
+
+#[test]
+fn without_an_authorization_every_card_waits_for_the_requester_and_the_run_stays_open() {
     let mut h = H::new();
     card(
         h.add(issue(12, "Twelve", "o", &["stage:building", "needs:human"])),
@@ -344,14 +803,14 @@ fn without_an_authorization_every_card_is_left_for_the_requester_and_the_run_is_
         "o",
         false,
     );
-    h.start(&["12"]);
-    let (ok, out) = h.s10x(&["_run", "wait", "--timeout", "0"]);
-    assert!(ok, "{out}");
-    assert!(out.contains("Run #40: done"), "{out}");
-    assert!(
-        out.contains("#12 Twelve | waits for the requester: gate card https://github.com/o/r/issues/1#issuecomment-7, outside the authorization"),
-        "{out}"
+    h.start(&[], &[12]);
+    assert_eq!(
+        h.wait(),
+        "#12: waits for the requester: gate card https://github.com/o/r/issues/1#issuecomment-7, outside the authorization\n"
     );
+    assert_eq!(h.wait(), "", "reported once");
+    let (_, out) = h.s10x(&["board"]);
+    assert!(out.contains("Run #40: running"), "{out}");
     let grounds = h.file("grounds.md", "All conditions pass.");
     let (ok, out) = h.s10x(&["_run", "reply", "12", &grounds, "approve"]);
     assert!(!ok && out.contains("does not cover gate cards"), "{out}");
@@ -366,16 +825,14 @@ fn replies_to_a_card_within_the_authorization_and_records_the_grounds_on_the_iss
     card(i, 7, "o", false);
     card(i, 8, "mallory", true);
     let auth = h.file("auth.toml", "reply = [\"gate\"]\n");
-    h.start(&["--authorization", &auth, "12"]);
+    h.start(&["--authorization", &auth], &[12]);
     h.t.gh("view_12", "OPEN o stage:building,needs:human");
-    fs::remove_file(h.t.fake.join("launched")).unwrap();
+    h.forget_launches();
 
-    let (ok, out) = h.s10x(&["_run", "wait", "--timeout", "0"]);
-    assert!(ok, "{out}");
-    assert!(
-        out.contains("Needs the orchestrator:\n  #12: judge the gate card https://github.com/o/r/issues/1#issuecomment-7"),
-        "{out}"
-    );
+    let judge = "#12: judge the gate card https://github.com/o/r/issues/1#issuecomment-7\n";
+    assert_eq!(h.wait(), judge);
+    // A card to judge is reported until the orchestrator records what it did.
+    assert_eq!(h.wait(), judge);
 
     let grounds = h.file("grounds.md", "All 3 conditions pass in the evidence.\n");
     let (ok, out) = h.s10x(&["_run", "reply", "12", &grounds, "approve"]);
@@ -419,7 +876,7 @@ fn replies_to_a_card_within_the_authorization_and_records_the_grounds_on_the_iss
         ),
         "{out}"
     );
-    assert!(!out.contains("Needs the orchestrator"), "{out}");
+    assert_eq!(h.wait(), "");
 }
 
 #[test]
@@ -432,11 +889,8 @@ fn a_card_the_orchestrator_left_waits_for_the_requester() {
         true,
     );
     let auth = h.file("auth.toml", "reply = [\"gate\", \"exception\"]\n");
-    h.start(&["--authorization", &auth, "12"]);
-    let grounds = h.file(
-        "grounds.md",
-        "The change migrates data, which is high risk.",
-    );
+    h.start(&["--authorization", &auth], &[12]);
+    let grounds = h.file("grounds.md", "The change migrates data.");
     let (ok, out) = h.s10x(&["_run", "leave", "12", &grounds]);
     assert!(ok, "{out}");
     let posted = h.posted("comment_12");
@@ -447,7 +901,7 @@ fn a_card_the_orchestrator_left_waits_for_the_requester() {
     );
     comment(h.get(12), 9, "o", NEW, posted.trim());
     let (ok, out) = h.s10x(&["board"]);
-    assert!(ok && out.contains("Run #40: done"), "{out}");
+    assert!(ok && out.contains("Run #40: running"), "{out}");
     assert!(out.contains("left by the orchestrator"), "{out}");
 }
 
@@ -459,10 +913,12 @@ fn an_issue_without_progress_needs_the_orchestrator_until_it_steps_in() {
         "stage:building",
         OLD,
     );
-    h.start(&["12"]);
-    let (ok, out) = h.s10x(&["_run", "wait", "--timeout", "0"]);
-    assert!(ok, "{out}");
-    assert!(out.contains("  #12: no progress for "), "{out}");
+    h.start(&[], &[12]);
+    assert!(h.wait().starts_with("#12: no progress for "));
+    assert!(
+        h.wait().starts_with("#12: no progress for "),
+        "reported again"
+    );
 
     let note = h.file("note.md", "The session had ended. Started it again.");
     let (ok, out) = h.s10x(&["_run", "stepped-in", "12", &note]);
@@ -473,8 +929,7 @@ fn an_issue_without_progress_needs_the_orchestrator_until_it_steps_in() {
         "{posted}"
     );
     comment(h.get(12), 9, "o", NEW, posted.trim());
-    let (ok, out) = h.s10x(&["_run", "wait", "--timeout", "0"]);
-    assert!(ok && !out.contains("no progress"), "{out}");
+    assert_eq!(h.wait(), "");
 }
 
 #[test]
@@ -486,7 +941,7 @@ fn stop_ends_the_run_and_removes_only_the_rules_the_run_added() {
         NEW,
     );
     h.add(issue(13, "Thirteen", "o", &[]));
-    h.start(&["12", "13"]);
+    h.start(&[], &[12, 13]);
     h.t.write(".s10x/rules/mine.md", "Keep me.\n");
     let rule = h.file("rule.md", "Run tests one at a time.\n");
     let (ok, out) = h.s10x(&["_run", "rule", "serial-tests", &rule]);
@@ -498,7 +953,7 @@ fn stop_ends_the_run_and_removes_only_the_rules_the_run_added() {
     let (ok, out) = h.s10x(&["_run", "end"]);
     assert!(!ok && out.contains("run #40 is not over"), "{out}");
 
-    fs::remove_file(h.t.fake.join("launched")).unwrap();
+    h.forget_launches();
     let (ok, out) = h.s10x(&["run", "--stop"]);
     assert!(ok, "{out}");
     assert!(h.posted("comment_40").contains("<!-- s10x-run stop -->"));
@@ -524,7 +979,7 @@ fn a_stopping_run_starts_no_issue_and_replies_to_no_card() {
     );
     h.add(issue(13, "Thirteen", "o", &[]));
     let auth = h.file("auth.toml", "reply = [\"gate\"]\n");
-    h.start(&["--authorization", &auth, "12", "13"]);
+    h.start(&["--authorization", &auth], &[12, 13]);
     comment(
         &mut h.run,
         1,
@@ -532,9 +987,12 @@ fn a_stopping_run_starts_no_issue_and_replies_to_no_card() {
         NEW,
         "The requester stopped the run.\n\n<!-- s10x-run stop -->",
     );
-    fs::remove_file(h.t.fake.join("launched")).unwrap();
-    let (ok, out) = h.s10x(&["_run", "wait", "--timeout", "0"]);
-    assert!(ok && out.contains("Run #40: stopping"), "{out}");
+    h.forget_launches();
+    assert!(h
+        .wait()
+        .contains("the run is over: end it with s10x _run end"));
+    let (ok, out) = h.s10x(&["_run", "start", "13"]);
+    assert!(!ok && out.contains("is stopping"), "{out}");
     assert!(h.launched().is_empty());
     let grounds = h.file("grounds.md", "Fine.");
     let (ok, out) = h.s10x(&["_run", "reply", "12", &grounds, "approve"]);
@@ -542,42 +1000,64 @@ fn a_stopping_run_starts_no_issue_and_replies_to_no_card() {
 }
 
 #[test]
-fn a_new_session_carries_on_the_open_run() {
+fn a_new_session_carries_on_the_open_run_with_its_settings() {
     let mut h = H::new();
     h.add(issue(12, "Twelve", "o", &[]));
-    h.start(&["12"]);
-    fs::remove_file(h.t.fake.join("launched")).unwrap();
+    h.start(&[], &[12]);
+    h.forget_launches();
+    fs::remove_file(h.t.repo.join(".worktrees/s10x/40.model")).unwrap();
     let (ok, out) = h.s10x(&["run"]);
     assert!(ok, "{out}");
     assert_eq!(h.launched().trim(), "/s10x:run 40");
-    assert!(
-        h.posted("created").starts_with("<!-- s10x-run issues=12 "),
-        "the board is not created again"
+    assert_eq!(
+        h.t.read(".worktrees/s10x/40.model"),
+        "model opus\neffort high\n"
     );
 }
 
 #[test]
-fn board_wait_holds_an_issue_for_shared_blockers_and_the_merge_order() {
+fn approving_a_gate_card_sets_the_merge_order_when_prs_share_a_file() {
     let mut h = H::new();
     labeled(
-        h.add(issue(12, "Twelve", "o", &["stage:building"])),
-        "stage:building",
-        NEW,
-    );
-    labeled(
-        h.add(issue(13, "Thirteen", "o", &["stage:shipping"])),
+        h.add(issue(12, "Twelve", "o", &["stage:shipping"])),
         "stage:shipping",
-        NEW,
+        OLD,
     );
-    h.start(&["12", "13"]);
-    let (ok, out) = h.s10x(&["board", "--wait", "13", "--timeout", "0"]);
-    assert!(ok, "{out}");
-
-    let (ok, out) = h.s10x(&["_run", "order", "12", "13"]);
+    card(
+        h.add(issue(
+            13,
+            "Thirteen",
+            "o",
+            &["stage:building", "needs:human"],
+        )),
+        7,
+        "o",
+        false,
+    );
+    h.add(issue(14, "Fourteen", "o", &["stage:building"]));
+    let auth = h.file("auth.toml", "reply = [\"gate\"]\n");
+    h.start(&["--authorization", &auth], &[12, 13, 14]);
+    h.t.gh("view_13", "OPEN o stage:building,needs:human");
+    h.t.gh(
+        "prs",
+        "s10x/12 src/a.rs\ns10x/13 src/b.rs\ns10x/13 src/a.rs\ns10x/14 src/c.rs\n",
+    );
+    let grounds = h.file("grounds.md", "Fine.");
+    let (ok, out) = h.s10x(&["_run", "reply", "13", &grounds, "approve"]);
     assert!(ok, "{out}");
     let posted = h.posted("comment_40");
-    assert!(posted.contains("<!-- s10x-run order=12,13 -->"), "{posted}");
+    assert!(
+        posted.contains("Merge order: #12, #13\n\n<!-- s10x-run order=12,13 -->"),
+        "{posted}"
+    );
+
     comment(&mut h.run, 1, "o", NEW, posted.trim());
+    let i = h.get(13);
+    i["labels"]["nodes"] = json!([]);
+    add_label(i, "stage:shipping");
+    labeled(i, "stage:shipping", NEW);
+    let (_, out) = h.s10x(&["board"]);
+    assert!(out.contains("Merge order: #12, #13"), "{out}");
     let (ok, out) = h.s10x(&["board", "--wait", "13", "--timeout", "0"]);
     assert!(
         !ok && out.contains("#12 is before #13 in the merge order"),
@@ -586,14 +1066,57 @@ fn board_wait_holds_an_issue_for_shared_blockers_and_the_merge_order() {
     let (ok, out) = h.s10x(&["board", "--wait", "12", "--timeout", "0"]);
     assert!(ok, "{out}");
     // An earlier issue that waits for the requester holds nothing.
-    h.get(12)["labels"]["nodes"]
-        .as_array_mut()
-        .unwrap()
-        .push(json!({"name": "needs:human"}));
+    add_label(h.get(12), "needs:human");
     let (ok, out) = h.s10x(&["board", "--wait", "13", "--timeout", "0"]);
     assert!(ok, "{out}");
-    h.get(12)["labels"]["nodes"].as_array_mut().unwrap().pop();
 
+    let (ok, out) = h.s10x(&["_run", "order", "12", "13"]);
+    assert!(!ok, "{out}");
+}
+
+#[test]
+fn approving_a_gate_card_leaves_the_merge_order_when_no_pr_shares_a_file() {
+    let mut h = H::new();
+    labeled(
+        h.add(issue(12, "Twelve", "o", &["stage:shipping"])),
+        "stage:shipping",
+        OLD,
+    );
+    card(
+        h.add(issue(
+            13,
+            "Thirteen",
+            "o",
+            &["stage:building", "needs:human"],
+        )),
+        7,
+        "o",
+        false,
+    );
+    let auth = h.file("auth.toml", "reply = [\"gate\"]\n");
+    h.start(&["--authorization", &auth], &[12, 13]);
+    h.t.gh("view_13", "OPEN o stage:building,needs:human");
+    h.t.gh(
+        "prs",
+        "s10x/12 src/a.rs\ns10x/13 src/b.rs\ns10x/99 src/b.rs\n",
+    );
+    let grounds = h.file("grounds.md", "Fine.");
+    let (ok, out) = h.s10x(&["_run", "reply", "13", &grounds, "approve"]);
+    assert!(ok, "{out}");
+    assert_eq!(h.posted("comment_40"), "");
+}
+
+#[test]
+fn board_wait_holds_an_issue_for_shared_blockers() {
+    let mut h = H::new();
+    labeled(
+        h.add(issue(12, "Twelve", "o", &["stage:building"])),
+        "stage:building",
+        NEW,
+    );
+    h.start(&[], &[12]);
+    let (ok, out) = h.s10x(&["board", "--wait", "12", "--timeout", "0"]);
+    assert!(ok, "{out}");
     let text = h.file(
         "blockers.md",
         "The test database is down. The orchestrator restarts it.\n",
@@ -601,12 +1124,10 @@ fn board_wait_holds_an_issue_for_shared_blockers_and_the_merge_order() {
     let (ok, out) = h.s10x(&["_run", "blockers", &text]);
     assert!(ok, "{out}");
     let posted = h.posted("comment_40");
-    let latest = posted.split("-->").nth(1).unwrap().to_string() + "-->";
-    comment(&mut h.run, 2, "o", NEW, latest.trim());
+    comment(&mut h.run, 2, "o", NEW, posted.trim());
     let (ok, out) = h.s10x(&["board", "--wait", "12", "--timeout", "0"]);
     assert!(!ok && out.contains("shared blockers"), "{out}");
     let (_, out) = h.s10x(&["board"]);
-    assert!(out.contains("Merge order: #12, #13"), "{out}");
     assert!(
         out.contains("Shared blockers:\n  The test database is down."),
         "{out}"
@@ -633,7 +1154,7 @@ fn a_shared_blocker_hides_no_stall_and_waiting_at_the_board_counts_as_progress()
         "stage:building",
         OLD,
     );
-    h.start(&["12"]);
+    h.start(&[], &[12]);
     h.running(12);
     session_at(&h, 12, 1_700_000_000);
     comment(
@@ -643,13 +1164,11 @@ fn a_shared_blocker_hides_no_stall_and_waiting_at_the_board_counts_as_progress()
         OLD,
         "The test database of #13 is down.\n\n<!-- s10x-run blockers -->",
     );
-    let (ok, out) = h.s10x(&["_run", "wait", "--timeout", "0"]);
-    assert!(ok && out.contains("  #12: no progress for "), "{out}");
+    assert!(h.wait().starts_with("#12: no progress for "));
     // The session of #12 waits at the board, so #12 is not stalled.
     let (ok, out) = h.s10x(&["board", "--wait", "12", "--timeout", "0"]);
     assert!(!ok && out.contains("shared blockers"), "{out}");
-    let (ok, out) = h.s10x(&["_run", "wait", "--timeout", "0"]);
-    assert!(ok && !out.contains("no progress"), "{out}");
+    assert_eq!(h.wait(), "");
 }
 
 #[test]
@@ -662,14 +1181,14 @@ fn a_session_record_does_not_start_a_blocked_issue() {
     );
     blocked_by(h.add(issue(13, "Thirteen", "o", &[])), 12, true);
     blocked_by(h.add(issue(14, "Fourteen", "o", &[])), 99, true);
-    h.start(&["12", "13", "14"]);
+    h.start(&[], &[12, 13, 14]);
     for n in [13, 14] {
         h.children
             .push(session(&h.t.repo, n, &format!("r-{n}-x"), false));
         session_at(&h, n, 1_700_000_000);
     }
-    let (ok, out) = h.s10x(&["_run", "wait", "--timeout", "0"]);
-    assert!(ok, "{out}");
+    assert_eq!(h.wait(), "");
+    let (_, out) = h.s10x(&["board"]);
     assert!(
         out.contains("#13 Thirteen | not started: waits for #12"),
         "{out}"
@@ -678,7 +1197,6 @@ fn a_session_record_does_not_start_a_blocked_issue() {
         out.contains("#14 Fourteen | cannot start: #99 blocks it and is not on the list"),
         "{out}"
     );
-    assert!(!out.contains("no progress"), "{out}");
 }
 
 #[test]
@@ -690,7 +1208,7 @@ fn an_edited_board_stops_the_run_with_no_authorization_and_can_end() {
         NEW,
     );
     let auth = h.file("auth.toml", "reply = [\"gate\"]\nfix = \"Restart it.\"\n");
-    h.start(&["--authorization", &auth, "12"]);
+    h.start(&["--authorization", &auth], &[12]);
     let rule = h.file("rule.md", "Run tests one at a time.\n");
     let (ok, out) = h.s10x(&["_run", "rule", "serial-tests", &rule]);
     assert!(ok, "{out}");
@@ -730,7 +1248,7 @@ fn a_reply_after_the_requester_replied_is_refused_and_the_authorization_holds() 
         "o",
         false,
     );
-    h.start(&["12"]);
+    h.start(&[], &[12]);
     let grounds = h.file("grounds.md", "Fine.");
     let (ok, out) = h.s10x(&["_run", "reply", "12", &grounds, "approve"]);
     assert!(!ok && out.contains("does not cover gate cards"), "{out}");
@@ -751,9 +1269,9 @@ fn a_reply_after_the_requester_replied_is_refused_and_the_authorization_holds() 
     card(i, 7, "o", false);
     comment(i, 8, "o", NEW, "Fix the export first.\n<!-- s10x-reply -->");
     let auth = h.file("auth.toml", "reply = [\"gate\"]\n");
-    h.start(&["--authorization", &auth, "12"]);
+    h.start(&["--authorization", &auth], &[12]);
     let grounds = h.file("grounds.md", "Fine.");
-    fs::remove_file(h.t.fake.join("launched")).ok();
+    h.forget_launches();
     let (ok, out) = h.s10x(&["_run", "reply", "12", &grounds, "approve"]);
     assert!(
         !ok && out.contains("the requester already replied"),
@@ -771,7 +1289,7 @@ fn a_stop_holds_however_many_comments_other_accounts_add_to_the_board() {
         "stage:building",
         NEW,
     );
-    h.start(&["12"]);
+    h.start(&[], &[12]);
     comment(
         &mut h.run,
         1,
@@ -788,13 +1306,15 @@ fn a_stop_holds_however_many_comments_other_accounts_add_to_the_board() {
     assert!(log.contains("--paginate --slurp"), "{log}");
 }
 
+const RECORDED: &str = "The orchestrator of run #40 replied `approve` to the gate card https://github.com/o/r/issues/1#issuecomment-7.\n\nGrounds: Fine.\n\n<!-- s10x-run run=40 reply card=7 -->";
+
 #[test]
 fn a_reply_after_the_orchestrator_record_is_never_sent_again() {
     let mut h = H::new();
     let i = h.add(issue(12, "Twelve", "o", &["stage:building", "needs:human"]));
     card(i, 7, "o", false);
     // The orchestrator recorded its reply and stopped before it sent it; the requester then replied.
-    comment(i, 9, "o", NEW, "The orchestrator of run #40 replied `approve` to the gate card https://github.com/o/r/issues/1#issuecomment-7.\n\nGrounds: Fine.\n\n<!-- s10x-run run=40 reply card=7 -->");
+    comment(i, 9, "o", NEW, RECORDED);
     comment(
         i,
         10,
@@ -803,9 +1323,9 @@ fn a_reply_after_the_orchestrator_record_is_never_sent_again() {
         "Fix the export first.\n<!-- s10x-reply -->",
     );
     let auth = h.file("auth.toml", "reply = [\"gate\"]\n");
-    h.start(&["--authorization", &auth, "12"]);
+    h.start(&["--authorization", &auth], &[12]);
     h.t.gh("view_12", "OPEN o stage:building,needs:human");
-    fs::remove_file(h.t.fake.join("launched")).ok();
+    h.forget_launches();
     let grounds = h.file("grounds.md", "Fine.");
     let (ok, out) = h.s10x(&["_run", "reply", "12", &grounds, "approve"]);
     assert!(
@@ -817,22 +1337,26 @@ fn a_reply_after_the_orchestrator_record_is_never_sent_again() {
 }
 
 #[test]
-fn an_interrupted_reply_waits_for_the_orchestrator_and_is_sent_once() {
+fn an_interrupted_reply_is_reported_until_it_is_sent_and_is_sent_once() {
     let mut h = H::new();
     let i = h.add(issue(12, "Twelve", "o", &["stage:building", "needs:human"]));
     card(i, 7, "o", false);
     // The orchestrator recorded its reply and stopped before it sent it.
-    comment(i, 9, "o", NEW, "The orchestrator of run #40 replied `approve` to the gate card https://github.com/o/r/issues/1#issuecomment-7.\n\nGrounds: Fine.\n\n<!-- s10x-run run=40 reply card=7 -->");
+    comment(i, 9, "o", NEW, RECORDED);
     let auth = h.file("auth.toml", "reply = [\"gate\"]\n");
-    h.start(&["--authorization", &auth, "12"]);
-    let (_, out) = h.s10x(&["board"]);
+    h.start(&["--authorization", &auth], &[12]);
+    let again = "#12: send again the recorded reply `approve` to the gate card https://github.com/o/r/issues/1#issuecomment-7\n";
+    assert_eq!(h.wait(), again);
+    assert_eq!(h.wait(), again);
+    h.t.gh("view_12", "OPEN o stage:building,needs:human");
+    h.forget_launches();
+    let grounds = h.file("grounds.md", "Rework.");
+    let (ok, out) = h.s10x(&["_run", "reply", "12", &grounds, "Rework the export."]);
     assert!(
-        out.contains("#12 Twelve | waits for the orchestrator: gate card"),
+        !ok && out.contains("#12 records the reply `approve` to this card"),
         "{out}"
     );
-    h.t.gh("view_12", "OPEN o stage:building,needs:human");
-    fs::remove_file(h.t.fake.join("launched")).ok();
-    let grounds = h.file("grounds.md", "Fine.");
+    assert_eq!(h.launched(), "");
     let (ok, out) = h.s10x(&["_run", "reply", "12", &grounds, "approve"]);
     assert!(
         ok && out.contains("#12 already records a reply to this card"),
@@ -846,39 +1370,22 @@ fn an_interrupted_reply_waits_for_the_orchestrator_and_is_sent_once() {
 }
 
 #[test]
-fn an_interrupted_reply_is_sent_again_only_as_recorded() {
-    let mut h = H::new();
-    let i = h.add(issue(12, "Twelve", "o", &["stage:building", "needs:human"]));
-    card(i, 7, "o", false);
-    comment(i, 9, "o", NEW, "The orchestrator of run #40 replied `approve` to the gate card https://github.com/o/r/issues/1#issuecomment-7.\n\nGrounds: Fine.\n\n<!-- s10x-run run=40 reply card=7 -->");
-    let auth = h.file("auth.toml", "reply = [\"gate\"]\n");
-    h.start(&["--authorization", &auth, "12"]);
-    let (_, out) = h.s10x(&["_run", "wait", "--timeout", "0"]);
-    assert!(
-        out.contains("#12: send again the recorded reply `approve` to the gate card"),
-        "{out}"
-    );
-    fs::remove_file(h.t.fake.join("launched")).ok();
-    let grounds = h.file("grounds.md", "Rework.");
-    let (ok, out) = h.s10x(&["_run", "reply", "12", &grounds, "Rework the export."]);
-    assert!(
-        !ok && out.contains("#12 records the reply `approve` to this card"),
-        "{out}"
-    );
-    assert_eq!(h.posted("comment_12"), "");
-    assert_eq!(h.launched(), "");
-}
-
-#[test]
 fn an_interrupted_reply_with_backticks_is_sent_again_or_left() {
     let mut h = H::new();
     let i = h.add(issue(12, "Twelve", "o", &["stage:building", "needs:human"]));
     card(i, 7, "o", false);
-    comment(i, 9, "o", NEW, "The orchestrator of run #40 replied `Rename `x` to the name the issue uses.` to the gate card https://github.com/o/r/issues/1#issuecomment-7.\n\nGrounds: Fine.\n\n<!-- s10x-run run=40 reply card=7 -->");
+    comment(
+        i,
+        9,
+        "o",
+        NEW,
+        &RECORDED.replace("`approve`", "`Rename `x` to the name the issue uses.`"),
+    );
     let auth = h.file("auth.toml", "reply = [\"gate\"]\n");
-    h.start(&["--authorization", &auth, "12"]);
-    let (_, out) = h.s10x(&["_run", "wait", "--timeout", "0"]);
-    assert!(out.contains("send again the recorded reply `Rename `x` to the name the issue uses.` to the gate card"), "{out}");
+    h.start(&["--authorization", &auth], &[12]);
+    assert!(h.wait().contains(
+        "send again the recorded reply `Rename `x` to the name the issue uses.` to the gate card"
+    ));
     // Leaving the card instead is accepted, and the card then waits for the requester.
     let grounds = h.file("grounds.md", "An item is not tested.");
     let (ok, out) = h.s10x(&["_run", "leave", "12", &grounds]);
