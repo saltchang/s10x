@@ -620,9 +620,12 @@ impl Run {
 
     /// Whether the orchestrator recorded the list, every issue on it is done, and no closed issue still has a running session.
     fn over(&self) -> bool {
-        self.list.is_some()
-            && self.list().iter().all(|n| self.state(*n).done())
-            && self.closing() == 0
+        self.all_done() && self.closing() == 0
+    }
+
+    /// Whether the orchestrator recorded the list and every issue on it is done.
+    fn all_done(&self) -> bool {
+        self.list.is_some() && self.list().iter().all(|n| self.state(*n).done())
     }
 
     /// What needs the orchestrator now, each with a key when it is reported once only.
@@ -887,7 +890,7 @@ impl Run {
     fn end(&self) -> R<()> {
         if !self.stopped && !self.over() {
             // Every issue is done, so only a closed issue's session keeps the run open.
-            let why = if self.list.is_some() && self.list().iter().all(|n| self.state(*n).done()) {
+            let why = if self.all_done() {
                 "the sessions of closed issues may still finish their last steps, and s10x _run wait ends them within 10 minutes of the close: run s10x _run wait in the background, and end the run when it prints that the run is over"
             } else {
                 "s10x board lists the issues that are not done"

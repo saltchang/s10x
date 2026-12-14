@@ -291,7 +291,7 @@ s10x 核心不綁 Remote Control。只要你看得到 launcher 啟動的 session
 
 正式啟用前，用 `s10x triage --dry-run <issue>...` 判斷過去的 issue，跟你當時的做法比較。這個模式只印出結果，不寫入 GitHub，也不啟動 session。
 
-**朝一個目標的 run**：`s10x run [選項] <目標>` 開始一個 run。目標是你用自己的話寫的文字，例如「讓匯出相關的 open issue 上線，#12 在 #13 之前」。`s10x run --goal <檔案>` 從檔案讀目標。這個指令開一張 board，也就是有 `s10x-run` label 的 issue，並啟動執行 `/s10x:run` 的 orchestrator session。一個 repo 同時只有一個未結束的 run。開 board 之前，這個指令印出 orchestrator 的 agent profile、模型與 effort，issue session 的 agent profile、模型與 effort，以及生效的授權檔路徑。
+**朝一個目標的 run**：`s10x run [選項] <目標>` 開始一個 run。目標是你用自己的話寫的文字，例如「讓匯出相關的 open issue 上線，#12 在 #13 之前」。目標裡有以 `-` 開頭的字時，把目標放在引號裡。`s10x run --goal <檔案>` 從檔案讀目標。這個指令開一張 board，也就是有 `s10x-run` label 的 issue，並啟動執行 `/s10x:run` 的 orchestrator session。一個 repo 同時只有一個未結束的 run。開 board 之前，這個指令印出 orchestrator 的 agent profile、模型與 effort，issue session 的 agent profile、模型與 effort，以及生效的授權檔路徑。
 
 - **模型與 effort**：帶目標的 run 需要 `--orchestrator-model`、`--orchestrator-effort`、`--model` 和 `--effort`，讓長時間的 run 不會用到 Claude Code 的預設值，因為預設值會隨更新改變。前兩個設定 orchestrator session，後兩個設定 issue session。`--agent-profile <名稱>` 設定 issue session 的 agent profile，`--orchestrator-agent-profile <名稱>` 設定 orchestrator session 的 agent profile。沒有 `--orchestrator-agent-profile` 時，orchestrator session 用 issue session 的 agent profile。board 記下全部設定。已經記住模型、effort 或 agent profile 的 issue 沿用記住的值。
 - **清單**：orchestrator 從 repo 的 open issue 選出清單，並用 `s10x _run list` 把清單與順序記在 board 上。目標指定 phase issue 時，orchestrator 讀它，從它取得清單與順序。phase issue 說擋住某張 issue 的 issue 都上線後，那張 issue 才開始。phase issue 標為可平行的 issue 可以同時進行。phase issue 本身不在清單上。沒有 open issue 符合目標時，orchestrator 不開 issue，摘要說明沒有 issue 符合。
