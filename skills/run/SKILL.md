@@ -47,8 +47,8 @@ Write each grounds file, note file and rule file below in a `mktemp -d` director
    - `#<n>: judge the <kind> card <url>`: follow the section "Cards".
    - `#<n>: send again the recorded reply <reply> to the <kind> card <url>`: when the section "Cards" says to leave the card, leave it. Otherwise write the grounds of that reply again and send the same reply as in the section "Cards".
    - `#<n>: the session ended while the issue is open`, `#<n>: the session stopped at a rate limit` or `#<n>: no progress for <minutes> minutes`: follow the section "Step in".
-   - `the run is over: end it with s10x _run end`: go to the section "End". Go there after no other line, also when every issue on the list is done.
-4. Return to step 1.
+   - `the run is over: end it with s10x _run end`: go to the section "End".
+4. Return to step 1. Also return when every issue on the list is done. Go to the section "End" only after `s10x _run wait` prints that the run is over.
 
 ## Cards
 

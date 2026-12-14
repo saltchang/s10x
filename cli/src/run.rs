@@ -618,7 +618,7 @@ impl Run {
             .count()
     }
 
-    /// Whether the orchestrator recorded the list, every issue on it is done, and no closed issue still has a running session.
+    /// Whether `all_done()` holds and no closed issue still has a running session.
     fn over(&self) -> bool {
         self.all_done() && self.closing() == 0
     }
