@@ -1427,12 +1427,8 @@ fn agent_profile(wanted: Option<&str>, remembered: Option<&str>) -> R<Option<Str
     };
     if !names.contains(&name) {
         return Err(format!(
-            "the profile has no agent profile {name}: it lists {}",
-            if names.is_empty() {
-                "none".into()
-            } else {
-                names.join(", ")
-            }
+            "the profile has no agent profile {name}: it lists [{}]",
+            names.join(", ")
         ));
     }
     Ok(Some(name.to_string()))

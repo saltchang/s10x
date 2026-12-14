@@ -455,7 +455,7 @@ In a Kitty window (`KITTY_WINDOW_ID` exists), init proposes the `send` below ins
 send = 'if [ -n "${ZMX_SESSION:-}" ]; then zmx send "${ZMX_SESSION:-}"; elif [ -n "${KITTY_LISTEN_ON:-}" ]; then kitty @ --to "${KITTY_LISTEN_ON:-}" send-text --match "id:$(printenv KITTY_WINDOW_ID)" --stdin; else exit 1; fi'
 ```
 
-`[agent_profiles]` is an optional table. It names each of this machine's Claude Code config directories, one agent profile per name. Each path is absolute or starts with `~/` for the home directory. One account can have two agent profiles.
+`[agent_profiles]` is an optional table. It names each of this machine's Claude Code config directories, one agent profile per name. Each path is absolute or starts with `~/` for the home directory. One account can have two agent profiles. The table replaces the list `claude_config_dirs`. While the profile still has `claude_config_dirs`, each command that reads the table fails until you move the directories into the table.
 
 ```toml
 [agent_profiles]

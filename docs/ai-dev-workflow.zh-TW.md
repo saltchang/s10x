@@ -455,7 +455,7 @@ send = "zmx send \"${ZMX_SESSION:?}\""
 send = 'if [ -n "${ZMX_SESSION:-}" ]; then zmx send "${ZMX_SESSION:-}"; elif [ -n "${KITTY_LISTEN_ON:-}" ]; then kitty @ --to "${KITTY_LISTEN_ON:-}" send-text --match "id:$(printenv KITTY_WINDOW_ID)" --stdin; else exit 1; fi'
 ```
 
-`[agent_profiles]` 是選填的表格。它為這台機器的每個 Claude Code 設定目錄取名，一個名稱是一個 agent profile。每個路徑是絕對路徑，或以 `~/` 開頭代表家目錄。同一個帳號可以有兩個 agent profile。
+`[agent_profiles]` 是選填的表格。它為這台機器的每個 Claude Code 設定目錄取名，一個名稱是一個 agent profile。每個路徑是絕對路徑，或以 `~/` 開頭代表家目錄。同一個帳號可以有兩個 agent profile。這個表格取代清單 `claude_config_dirs`。profile 還有 `claude_config_dirs` 時，每個讀這個表格的指令都會失敗，直到你把目錄搬進表格。
 
 ```toml
 [agent_profiles]
