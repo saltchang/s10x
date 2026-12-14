@@ -754,6 +754,19 @@ fn an_empty_config_dir_list_checks_the_current_one() {
 }
 
 #[test]
+fn the_old_config_dir_list_fails_the_plugin_check() {
+    let t = configured();
+    t.profile("claude_config_dirs = [\"/x\"]\n");
+    let (ok, out) = doctor(&t);
+    assert!(!ok, "{out}");
+    let line = item(&out, "s10x plugin");
+    assert!(
+        line.starts_with("✗") && line.contains("still has claude_config_dirs"),
+        "{out}"
+    );
+}
+
+#[test]
 fn a_malformed_config_dir_list_fails_the_plugin_check() {
     let t = configured();
     t.profile("[agent_profiles]\nx = \"/x\"\ny = 1\n");

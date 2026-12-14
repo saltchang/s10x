@@ -318,6 +318,18 @@ fn reads_the_goal_from_a_file_and_needs_every_model_and_effort() {
 }
 
 #[test]
+fn refuses_an_empty_goal_file() {
+    let h = H::new();
+    let goal = h.file("goal.md", "\n");
+    let mut a = vec!["run"];
+    a.extend(FLAGS);
+    a.extend(["--goal", &goal]);
+    let (ok, out) = h.s10x(&a);
+    assert!(!ok && out.contains("is empty"), "{out}");
+    assert!(h.posted("created").is_empty());
+}
+
+#[test]
 fn refuses_to_start_when_the_setup_is_wrong() {
     let h = H::new();
     let (ok, out) = h.s10x(&["run"]);
@@ -642,6 +654,22 @@ fn wait_ends_the_sessions_of_a_closed_issue_and_reports_it_once() {
     let out = h.wait();
     assert!(!out.contains("closed") && !out.contains("shipped"), "{out}");
     assert!(out.contains("the run is over"), "{out}");
+}
+
+#[test]
+fn wait_lets_the_session_of_an_issue_closed_just_now_finish() {
+    let mut h = H::new();
+    let i = h.add(issue(12, "Twelve", "o", &["stage:shipping"]));
+    i["state"] = json!("CLOSED");
+    i["closedAt"] = json!(NEW);
+    h.start(&[], &[12]);
+    h.running(12);
+    let out = h.wait();
+    assert!(!out.contains("ended session"), "{out}");
+    assert!(
+        h.children[0].try_wait().unwrap().is_none(),
+        "the session ended"
+    );
 }
 
 #[test]

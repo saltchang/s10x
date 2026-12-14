@@ -49,7 +49,7 @@ fn issues_query(list: &[u64]) -> String {
     let mut q = "query RunIssues($owner: String!, $name: String!) { repository(owner: $owner, name: $name) {".to_string();
     for n in list {
         q += &format!(
-            " i{n}: issue(number: {n}) {{ number title url state author {{ login }} labels(first: 50) {{ nodes {{ name }} }} blockedBy(first: 20) {{ nodes {{ number state }} }} {} timelineItems(itemTypes: LABELED_EVENT, last: 20) {{ nodes {{ ... on LabeledEvent {{ createdAt label {{ name }} }} }} }} }} b{n}: ref(qualifiedName: \"refs/heads/s10x/{n}\") {{ target {{ ... on Commit {{ committedDate }} }} }}",
+            " i{n}: issue(number: {n}) {{ number title url state closedAt author {{ login }} labels(first: 50) {{ nodes {{ name }} }} blockedBy(first: 20) {{ nodes {{ number state }} }} {} timelineItems(itemTypes: LABELED_EVENT, last: 20) {{ nodes {{ ... on LabeledEvent {{ createdAt label {{ name }} }} }} }} }} b{n}: ref(qualifiedName: \"refs/heads/s10x/{n}\") {{ target {{ ... on Commit {{ committedDate }} }} }}",
             comments()
         );
     }
@@ -148,6 +148,7 @@ struct Issue {
     started: bool,
     /// When the issue last got `stage:shipping`, which is when its Gate card was approved.
     shipping_at: Option<i64>,
+    closed_at: Option<i64>,
 }
 
 impl Issue {
@@ -188,6 +189,7 @@ fn issue(v: &Value, branch: &Value, repo: &Repo) -> Option<Issue> {
         progress,
         started: false,
         shipping_at: labeled("stage:shipping").max(),
+        closed_at: epoch(&s(&v["closedAt"])),
     })
 }
 
@@ -691,7 +693,8 @@ impl Run {
 
     /// Ends the sessions of each closed issue on the list, so it no longer counts toward `max_sessions`.
     fn end_closed(&self) {
-        for i in self.issues.iter().filter(|i| !i.open) {
+        let ended = |i: &&Issue| !i.open && self.now - i.closed_at.unwrap_or(0) >= CLOSED_GRACE;
+        for i in self.issues.iter().filter(ended) {
             for (pid, session, alive) in crate::sessions(&self.dir, &i.n.to_string()) {
                 if alive && run(&self.dir, "kill", &[&pid]).is_ok() {
                     eprintln!("ended session {session}: #{} is closed", i.n);
@@ -927,7 +930,7 @@ fn authorization(file: &str) -> R<(Vec<String>, String)> {
         .parse()
         .map_err(|e| format!("the authorization {file} has a format error: {e}"))?;
     if let Some(k) = t.keys().find(|k| !["reply", "fix"].contains(&k.as_str())) {
-        return Err(format!("the authorization has an unknown key: {k}"));
+        return Err(format!("the authorization {file} has an unknown key: {k}"));
     }
     let reply = match t.get("reply") {
         None => Vec::new(),
@@ -1051,7 +1054,13 @@ pub fn start(a: Start) -> R<()> {
         ));
     }
     let goal = match &a.goal_file {
-        Some(file) => read_text(file)?,
+        Some(file) => read_text(file).and_then(|g| {
+            if g.is_empty() {
+                Err(format!("the goal file {file} is empty"))
+            } else {
+                Ok(g)
+            }
+        })?,
         None => a.goal.trim().to_string(),
     };
     let open = Run::read(&dir)?;
@@ -1176,6 +1185,9 @@ pub fn board(wait: Option<&str>, minutes: u64) -> R<()> {
         sleep(INTERVAL.min(left));
     }
 }
+
+/// How long, in seconds, the sessions of a closed issue may run on, so ship can finish the steps after it closes the issue.
+const CLOSED_GRACE: i64 = 10 * 60;
 
 /// How many reads of the run in a row may fail before `s10x _run wait` fails.
 const READ_TRIES: u32 = 5;

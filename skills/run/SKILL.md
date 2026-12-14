@@ -73,7 +73,8 @@ To reply, write the grounds to a file: what you checked, with a link to each pie
 
 Find the cause first. `s10x info <n>` prints the status comment, the worktree, the PR and the session of the issue.
 
-- When the session ended, or stopped at a rate limit, start the issue again with `s10x _run restart <n>`.
+- When the session ended, start the issue again with `s10x _run restart <n>`.
+- When the session stopped at a rate limit, start the issue again with `s10x _run restart <n>`. When it stopped at a rate limit again since that restart, first run `sleep 1800` in the background and wait for it to end.
 - When the cause is within the fixes the authorization allows, fix it. When the fix needs every session to work differently, write the instruction as a standing rule with `s10x _run rule <name> <file>`.
 - When the cause blocks more than one issue, write it to the board with `s10x _run blockers <file>` before you fix it. Each session that starts or reaches shipping after that waits at the board. Once it is fixed, clear it with an empty file.
 - Otherwise post an exception card on the issue with the `s10x:post` skill, with `<skill>` as the stage the issue is in. Its risk states the cause and what you found. Its options are what the requester can do. Then leave that card for the requester.

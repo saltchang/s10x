@@ -1,6 +1,6 @@
 //! `s10x doctor`: check, read-only, that s10x is set up for this repo and machine.
 use crate::{
-    claude_config_dirs, each_config_dir, field, gh_account, gh_default_check, inbox, init_prs,
+    agent_profile_dirs, each_config_dir, field, gh_account, gh_default_check, inbox, init_prs,
     init_record, json_objects, launcher, main_dir, manual_attach, missing_labels, missing_send,
     origin, profile, repo_config, repo_info, run, send_template, suggestion, PROFILE_DOCS, R,
     SEND_FIX,
@@ -132,7 +132,7 @@ pub fn doctor() -> R<()> {
 
     show("push webhook", push_check());
     let fix = "fix agent_profiles in the profile";
-    match claude_config_dirs() {
+    match agent_profile_dirs() {
         Ok(dirs) if dirs.is_empty() || plugin_dir() => show("s10x plugin", plugin_check(&main)),
         Ok(dirs) => each_config_dir(&dirs, |raw, found| {
             show(

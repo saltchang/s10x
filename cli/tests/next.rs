@@ -965,6 +965,16 @@ fn reports_a_closed_issue_with_nothing_left() {
     assert!(t.claude_args().is_none());
 }
 
+#[test]
+fn cleans_up_a_closed_issue_without_an_agent_profile() {
+    let t = T::new();
+    agent_profiles(&t, &["a", "b"]);
+    t.issue("CLOSED ");
+    let (ok, out) = t.s10x(&t.repo, &["next", "7"]);
+    assert!(ok, "{out}");
+    assert!(out.contains("is closed"), "{out}");
+}
+
 // 沒有執行過 init 時不啟動 session
 
 fn forget_init(t: &T) {

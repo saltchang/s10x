@@ -275,13 +275,13 @@ const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 /// The agent profile, model and effort of a session; each one given replaces the one the issue remembers.
 #[derive(clap::Args, Clone, Default)]
 struct Settings {
-    /// The agent profile, a name in [agent_profiles] of the profile, for this issue's sessions from now on
+    /// The agent profile of the issue sessions, a name in [agent_profiles] of the profile; each issue remembers it
     #[arg(long, value_name = "NAME")]
     agent_profile: Option<String>,
-    /// The Claude Code model for this issue's sessions from now on
+    /// The Claude Code model of the issue sessions; each issue remembers it
     #[arg(long)]
     model: Option<String>,
-    /// The Claude Code effort for this issue's sessions from now on
+    /// The Claude Code effort of the issue sessions; each issue remembers it
     #[arg(long, value_parser = EFFORTS)]
     effort: Option<String>,
 }
@@ -930,12 +930,13 @@ fn start(n: &str, reply: &str, wait: bool, settings: Settings) -> R<Option<Start
         .iter()
         .find(|(k, _)| k == AGENT_KEY)
         .map(|(_, v)| v.as_str());
-    let agent = agent_profile(settings.agent_profile.as_deref(), remembered)?;
-    let config_dir = agent.as_deref().map(agent_dir).transpose()?;
     if state == "CLOSED" {
         if !clean_up(&main, n, &wt, default, fetched, inited)? {
             return Ok(None);
         }
+        // Only a session needs the agent profile, so a closed issue with nothing left needs none.
+        let agent = agent_profile(settings.agent_profile.as_deref(), remembered)?;
+        let config_dir = agent.as_deref().map(agent_dir).transpose()?;
         let display = issue_ops::display(name, n, "closed");
         return launch(
             &main,
@@ -975,6 +976,8 @@ fn start(n: &str, reply: &str, wait: bool, settings: Settings) -> R<Option<Start
             return Err(e);
         }
     }
+    let agent = agent_profile(settings.agent_profile.as_deref(), remembered)?;
+    let config_dir = agent.as_deref().map(agent_dir).transpose()?;
     if !reply.is_empty() && waiting {
         issue_ops::reply(&main, n, reply)?;
     }
@@ -1374,7 +1377,14 @@ fn send_template() -> R<Option<String>> {
 
 /// The profile's `[agent_profiles]`: each name with its Claude Code config directory as written, in the order of the file.
 fn agent_profiles() -> R<Vec<(String, String)>> {
-    let Some(value) = profile()?.and_then(|p| p.get("agent_profiles").cloned()) else {
+    let profile = profile()?;
+    if profile
+        .as_ref()
+        .is_some_and(|p| p.contains_key("claude_config_dirs"))
+    {
+        return Err("the profile still has claude_config_dirs: replace it with an [agent_profiles] table of names and config directories".into());
+    }
+    let Some(value) = profile.and_then(|p| p.get("agent_profiles").cloned()) else {
         return Ok(Vec::new());
     };
     let bad = "agent_profiles in the profile must be a table of names and config directories";
@@ -1387,7 +1397,7 @@ fn agent_profiles() -> R<Vec<(String, String)>> {
 }
 
 /// The Claude Code config directories of the profile's agent profiles, as written; empty when it lists none.
-fn claude_config_dirs() -> R<Vec<String>> {
+fn agent_profile_dirs() -> R<Vec<String>> {
     Ok(agent_profiles()?.into_iter().map(|(_, d)| d).collect())
 }
 
