@@ -570,7 +570,7 @@ pub(crate) fn working() -> R<usize> {
 }
 
 /// `s10x triage`: one round in the current repo.
-pub fn triage() -> R<()> {
+pub fn triage(settings: crate::Settings) -> R<()> {
     let dir = crate::main_dir(&crate::here()?)?;
     if !crate::init_record(&dir)?.exists() {
         return Err(crate::NOT_INIT.into());
@@ -588,6 +588,8 @@ pub fn triage() -> R<()> {
             crate::PROFILE_DOCS
         ));
     }
+    // The issues triage starts are new, so none remembers an agent profile.
+    crate::agent_profile(settings.agent_profile.as_deref(), None)?;
     let path = lock_file()?;
     fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
     let lock = File::create(&path).map_err(|e| e.to_string())?;
@@ -621,7 +623,7 @@ pub fn triage() -> R<()> {
     }
     if !ready.is_empty() {
         ready.sort_by_key(|r| r.0);
-        failed += start(&ctx, &ready)?;
+        failed += start(&ctx, &ready, &settings)?;
     }
     if failed > 0 {
         return Err(format!("{failed} issues were not judged"));
@@ -630,7 +632,7 @@ pub fn triage() -> R<()> {
 }
 
 /// Starts the issues in `ready`, lowest number first, up to the profile's `max_sessions`; returns how many failed.
-fn start(ctx: &Ctx, ready: &[Ready]) -> R<usize> {
+fn start(ctx: &Ctx, ready: &[Ready], settings: &crate::Settings) -> R<usize> {
     let max = max_sessions()?;
     let mut busy = working()?;
     let mut failed = 0;
@@ -656,7 +658,7 @@ fn start(ctx: &Ctx, ready: &[Ready]) -> R<usize> {
                 continue;
             }
         }
-        match crate::next(&n.to_string(), "", false, None, None) {
+        match crate::next(&n.to_string(), "", false, settings.clone()) {
             Ok(()) => busy += 1,
             Err(e) => {
                 failed += 1;

@@ -41,6 +41,27 @@
           }
         ]
       }
+    ],
+    "PermissionRequest": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -z \"${S10X_ISSUE:-}\" ] || s10x _permission 2>/dev/null || true"
+          }
+        ]
+      }
+    ],
+    "StopFailure": [
+      {
+        "matcher": "rate_limit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -z \"${S10X_ISSUE:-}\" ] || s10x _limited >/dev/null 2>&1 || true"
+          }
+        ]
+      }
     ]
   }
 }

@@ -76,12 +76,8 @@ enum Cmd {
         /// Issue number
         #[arg(value_name = "ISSUE", value_parser = issue_arg)]
         n: String,
-        /// The Claude Code model for this issue's sessions from now on
-        #[arg(long)]
-        model: Option<String>,
-        /// The Claude Code effort for this issue's sessions from now on
-        #[arg(long, value_parser = ["low", "medium", "high", "xhigh", "max"])]
-        effort: Option<String>,
+        #[command(flatten)]
+        settings: Settings,
         /// Your reply to the issue's latest card
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         reply: Vec<String>,
@@ -91,6 +87,8 @@ enum Cmd {
         /// Issue number
         #[arg(value_name = "ISSUE", value_parser = issue_arg)]
         n: String,
+        #[command(flatten)]
+        settings: Settings,
         /// Your reply to the issue's latest card
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         reply: Vec<String>,
@@ -127,18 +125,35 @@ enum Cmd {
         /// Issue numbers, with --dry-run
         #[arg(value_name = "ISSUE", value_parser = issue_arg, requires = "dry_run")]
         issues: Vec<String>,
+        #[command(flatten)]
+        settings: Settings,
     },
-    /// Start a run of the listed issues, or without issues start a new orchestrator session for the open run
+    /// Start a run toward a goal, or without a goal start a new orchestrator session for the open run
     Run {
         /// Stop the open run
-        #[arg(long, conflicts_with_all = ["authorization", "issues"])]
+        #[arg(long, conflicts_with_all = ["authorization", "goal", "goal_file"])]
         stop: bool,
-        /// A TOML file with what the orchestrator may do without asking: `reply`, a list of gate or exception, and `fix`, text
-        #[arg(long, value_name = "FILE", requires = "issues")]
+        /// A TOML file with what the orchestrator may do without asking: `reply`, a list of gate or exception, and `fix`, text; ~/.config/s10x/authorization.toml by default
+        #[arg(long, value_name = "FILE")]
         authorization: Option<String>,
-        /// Issue numbers
-        #[arg(value_name = "ISSUE", value_parser = issue_arg)]
-        issues: Vec<String>,
+        /// A file with the goal of the run
+        #[arg(long = "goal", value_name = "FILE", conflicts_with = "goal")]
+        goal_file: Option<String>,
+        /// The agent profile of the orchestrator session; the agent profile of the issue sessions by default
+        #[arg(long, value_name = "NAME")]
+        orchestrator_agent_profile: Option<String>,
+        /// The Claude Code model of the orchestrator session
+        #[arg(long, value_name = "MODEL")]
+        orchestrator_model: Option<String>,
+        /// The Claude Code effort of the orchestrator session
+        #[arg(long, value_name = "EFFORT", value_parser = EFFORTS)]
+        orchestrator_effort: Option<String>,
+        /// The agent profile, model and effort of the issue sessions
+        #[command(flatten)]
+        settings: Settings,
+        /// The goal of the run, in your own words
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        goal: Vec<String>,
     },
     /// Print the open run's board
     Board {
@@ -223,6 +238,9 @@ enum Cmd {
     CheckReport { file: String },
     #[command(name = "_claude", hide = true)]
     Claude {
+        /// The Claude Code config directory of the session's agent profile
+        #[arg(long)]
+        config_dir: Option<PathBuf>,
         dir: PathBuf,
         #[arg(value_parser = issue_arg)]
         n: String,
@@ -239,6 +257,10 @@ enum Cmd {
     Ready,
     #[command(name = "_stop", hide = true)]
     Stop,
+    #[command(name = "_permission", hide = true)]
+    Permission,
+    #[command(name = "_limited", hide = true)]
+    Limited,
     #[command(name = "_end", hide = true)]
     End {
         pid: String,
@@ -247,13 +269,42 @@ enum Cmd {
     },
 }
 
+/// The Claude Code efforts s10x accepts.
+const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
+
+/// The agent profile, model and effort of a session; each one given replaces the one the issue remembers.
+#[derive(clap::Args, Clone, Default)]
+struct Settings {
+    /// The agent profile, a name in [agent_profiles] of the profile, for this issue's sessions from now on
+    #[arg(long, value_name = "NAME")]
+    agent_profile: Option<String>,
+    /// The Claude Code model for this issue's sessions from now on
+    #[arg(long)]
+    model: Option<String>,
+    /// The Claude Code effort for this issue's sessions from now on
+    #[arg(long, value_parser = EFFORTS)]
+    effort: Option<String>,
+}
+
 /// The orchestrator's commands.
 #[derive(Subcommand)]
 enum RunOp {
     Wait {
-        /// The time limit in minutes
-        #[arg(long, default_value_t = 30)]
-        timeout: u64,
+        /// Return after this many minutes even when nothing needs the orchestrator; no limit by default
+        #[arg(long)]
+        timeout: Option<u64>,
+    },
+    List {
+        #[arg(value_parser = issue_arg)]
+        issues: Vec<String>,
+    },
+    Start {
+        #[arg(value_parser = issue_arg)]
+        n: String,
+    },
+    Restart {
+        #[arg(value_parser = issue_arg)]
+        n: String,
     },
     Reply {
         #[arg(value_parser = issue_arg)]
@@ -279,10 +330,6 @@ enum RunOp {
     },
     Blockers {
         file: String,
-    },
-    Order {
-        #[arg(value_parser = issue_arg)]
-        issues: Vec<String>,
     },
     End,
 }
@@ -320,13 +367,8 @@ fn issue_arg(n: &str) -> R<String> {
 
 fn main() {
     let r = match Cli::parse().cmd {
-        Cmd::Next {
-            n,
-            model,
-            effort,
-            reply,
-        } => next(&n, &reply.join(" "), true, model, effort),
-        Cmd::Handoff { n, reply } => handoff(&n, &reply.join(" ")),
+        Cmd::Next { n, settings, reply } => next(&n, &reply.join(" "), true, settings),
+        Cmd::Handoff { n, settings, reply } => handoff(&n, &reply.join(" "), settings),
         Cmd::List { status, s } => list(status.or(s).map(|x| x.0).unwrap_or_default()),
         Cmd::Info { n } => info::info(&n),
         Cmd::Metrics { json } => metrics::metrics(json),
@@ -334,11 +376,15 @@ fn main() {
         Cmd::Doctor => doctor::doctor(),
         Cmd::Update { beta } => update::update(beta),
         Cmd::Inbox { push } => inbox::inbox(push),
-        Cmd::Triage { dry_run, issues } => {
+        Cmd::Triage {
+            dry_run,
+            issues,
+            settings,
+        } => {
             if dry_run {
                 triage::dry_run(&issues)
             } else {
-                triage::triage()
+                triage::triage(settings)
             }
         }
         Cmd::AfterUpdate { channel } => update::after_cli(&channel),
@@ -359,31 +405,52 @@ fn main() {
         Cmd::Run {
             stop,
             authorization,
-            issues,
-        } => run::start(stop, authorization, &issues),
+            goal_file,
+            orchestrator_agent_profile,
+            orchestrator_model,
+            orchestrator_effort,
+            settings,
+            goal,
+        } => run::start(run::Start {
+            stop,
+            authorization,
+            goal_file,
+            goal: goal.join(" "),
+            orchestrator: Settings {
+                agent_profile: orchestrator_agent_profile,
+                model: orchestrator_model,
+                effort: orchestrator_effort,
+            },
+            issues: settings,
+        }),
         Cmd::Board { wait, timeout } => run::board(wait.as_deref(), timeout),
         Cmd::RunOp { op } => match op {
             RunOp::Wait { timeout } => run::wait(timeout),
+            RunOp::List { issues } => run::list(&issues),
+            RunOp::Start { n } => run::start_issue(&n),
+            RunOp::Restart { n } => run::restart(&n),
             RunOp::Reply { n, file, reply } => run::reply(&n, &file, &reply.join(" ")),
             RunOp::Leave { n, file } => run::leave(&n, &file),
             RunOp::SteppedIn { n, file } => run::stepped_in(&n, &file),
             RunOp::Rule { name, file } => run::rule(&name, file.as_deref()),
             RunOp::Blockers { file } => run::blockers(&file),
-            RunOp::Order { issues } => run::order(&issues),
             RunOp::End => run::end(),
         },
         Cmd::TestChanges { base } => here().and_then(|d| report::test_changes(&d, &base)),
         Cmd::CheckReport { file } => report::check_report(&file),
         Cmd::Claude {
+            config_dir,
             dir,
             n,
             session,
             display,
             extra,
-        } => start_claude(&dir, &n, &session, &display, &extra),
+        } => start_claude(&dir, config_dir.as_deref(), &n, &session, &display, &extra),
         Cmd::Guard => guard::guard(),
         Cmd::Ready => ready(),
         Cmd::Stop => stop(),
+        Cmd::Permission => run::permission(),
+        Cmd::Limited => run::limited(),
         Cmd::End { pid, attach } => end(&pid, attach.as_deref()),
     };
     if let Err(e) = r {
@@ -777,15 +844,9 @@ fn display_name(main: &Path, repo: &str, n: &str, issue: &str, reply: &str) -> S
 }
 
 /// With `follow`, a terminal stays attached to the session and each one it hands off to.
-/// `model` and `effort`, when given, replace the ones remembered for the issue.
-fn next(
-    n: &str,
-    reply: &str,
-    follow: bool,
-    model: Option<String>,
-    effort: Option<String>,
-) -> R<()> {
-    let Some(s) = start(n, reply, false, model, effort)? else {
+/// Each of `settings` that is given replaces the one remembered for the issue.
+fn next(n: &str, reply: &str, follow: bool, settings: Settings) -> R<()> {
+    let Some(s) = start(n, reply, false, settings)? else {
         return Ok(());
     };
     println!("started session: {}", s.session);
@@ -841,13 +902,7 @@ struct Started {
 
 /// Prepares issue <n>'s worktree and starts its session through the launcher, or in this terminal without one; None when a closed issue needed no session.
 /// With `wait`, the session's `.wait` file exists until its Claude Code receives the prompt.
-fn start(
-    n: &str,
-    reply: &str,
-    wait: bool,
-    model: Option<String>,
-    effort: Option<String>,
-) -> R<Option<Started>> {
+fn start(n: &str, reply: &str, wait: bool, settings: Settings) -> R<Option<Started>> {
     let main = main_dir(&env::current_dir().map_err(|e| e.to_string())?)?;
     let issue = issue_line(&main, n)?;
     let [state, author, labels] = issue_fields(&issue);
@@ -870,6 +925,13 @@ fn start(
         }
     };
     let wt = main.join(".worktrees/s10x").join(n);
+    let remembered = remembered_model(&main, n);
+    let remembered = remembered
+        .iter()
+        .find(|(k, _)| k == AGENT_KEY)
+        .map(|(_, v)| v.as_str());
+    let agent = agent_profile(settings.agent_profile.as_deref(), remembered)?;
+    let config_dir = agent.as_deref().map(agent_dir).transpose()?;
     if state == "CLOSED" {
         if !clean_up(&main, n, &wt, default, fetched, inited)? {
             return Ok(None);
@@ -883,6 +945,7 @@ fn start(
             &display,
             &format!("/s10x:next {n}"),
             wait,
+            config_dir.as_deref(),
         )
         .map(Some);
     }
@@ -920,9 +983,12 @@ fn start(
     if launcher()?.is_none() && !has_terminal() {
         return Err(NO_TERMINAL.into());
     }
-    for (key, value) in remember_model(&main, n, model, effort)? {
-        let label = if key == "model" { "model" } else { "effort" };
-        println!("{label}: {value}");
+    let given = Settings {
+        agent_profile: settings.agent_profile.and(agent),
+        ..settings
+    };
+    for (key, value) in remember_model(&main, n, given)? {
+        println!("{}: {value}", key.replace('_', " "));
     }
     let prompt = if reply.is_empty() {
         format!("/s10x:next {n}")
@@ -930,11 +996,21 @@ fn start(
         format!("/s10x:next {n} {reply}")
     };
     let display = display_name(&main, name, n, &issue, reply);
-    launch(&main, &wt, n, name, &display, &prompt, wait).map(Some)
+    launch(
+        &main,
+        &wt,
+        n,
+        name,
+        &display,
+        &prompt,
+        wait,
+        config_dir.as_deref(),
+    )
+    .map(Some)
 }
 
 /// Starts a new session running `/s10x:next`, waits until its Claude Code receives it, then records that the Stop hook ends this one.
-fn handoff(n: &str, reply: &str) -> R<()> {
+fn handoff(n: &str, reply: &str, settings: Settings) -> R<()> {
     if launcher()?.is_none() {
         return Err(format!(
             "the profile has no launcher, so no new session can start: {PROFILE_DOCS}"
@@ -945,7 +1021,7 @@ fn handoff(n: &str, reply: &str) -> R<()> {
         .split(['\n', '\r'])
         .filter(|s| !s.is_empty())
         .collect();
-    let Some(s) = start(n, &words.join(" "), true, None, None)? else {
+    let Some(s) = start(n, &words.join(" "), true, settings)? else {
         return Ok(());
     };
     // shortcut: S10X_READY_SECS only lets the tests wait less; drop it if a setting is ever wanted.
@@ -1170,7 +1246,10 @@ fn state_file(main: &Path, n: &str, ext: &str) -> PathBuf {
     main.join(".worktrees/s10x").join(format!("{n}.{ext}"))
 }
 
-/// Issue <n>'s remembered model and effort, as `<key> <value>` lines in its `.model` file; Claude Code's own default applies to a missing key.
+/// The key of the agent profile in a `.model` file.
+const AGENT_KEY: &str = "agent_profile";
+
+/// Issue <n>'s remembered agent profile, model and effort, as `<key> <value>` lines in its `.model` file; Claude Code's own default applies to a missing model or effort.
 fn remembered_model(main: &Path, n: &str) -> Vec<(String, String)> {
     fs::read_to_string(state_file(main, n, "model"))
         .unwrap_or_default()
@@ -1180,21 +1259,17 @@ fn remembered_model(main: &Path, n: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-/// Replaces the given ones of issue <n>'s remembered model and effort, and returns the result.
-fn remember_model(
-    main: &Path,
-    n: &str,
-    model: Option<String>,
-    effort: Option<String>,
-) -> R<Vec<(String, String)>> {
+/// Replaces the given ones of issue <n>'s remembered agent profile, model and effort, and returns the result.
+fn remember_model(main: &Path, n: &str, given: Settings) -> R<Vec<(String, String)>> {
     let old = remembered_model(main, n);
-    if model.is_none() && effort.is_none() {
+    if given.agent_profile.is_none() && given.model.is_none() && given.effort.is_none() {
         return Ok(old);
     }
     let kept = |key| old.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone());
     let new: Vec<(String, String)> = [
-        ("model", model.or_else(|| kept("model"))),
-        ("effort", effort.or_else(|| kept("effort"))),
+        (AGENT_KEY, given.agent_profile.or_else(|| kept(AGENT_KEY))),
+        ("model", given.model.or_else(|| kept("model"))),
+        ("effort", given.effort.or_else(|| kept("effort"))),
     ]
     .into_iter()
     .filter_map(|(k, v)| Some((k.to_string(), v?)))
@@ -1297,15 +1372,69 @@ fn send_template() -> R<Option<String>> {
     Ok(profile()?.and_then(|p| p.get("send")?.as_str().map(String::from)))
 }
 
-/// The Claude Code config directories the profile lists, as written; empty when it lists none.
-fn claude_config_dirs() -> R<Vec<String>> {
-    let Some(value) = profile()?.and_then(|p| p.get("claude_config_dirs").cloned()) else {
+/// The profile's `[agent_profiles]`: each name with its Claude Code config directory as written, in the order of the file.
+fn agent_profiles() -> R<Vec<(String, String)>> {
+    let Some(value) = profile()?.and_then(|p| p.get("agent_profiles").cloned()) else {
         return Ok(Vec::new());
     };
-    value
-        .as_array()
-        .and_then(|a| a.iter().map(|v| v.as_str().map(String::from)).collect())
-        .ok_or("claude_config_dirs in the profile must be an array of strings".into())
+    let bad = "agent_profiles in the profile must be a table of names and config directories";
+    let table = value.as_table().ok_or(bad)?;
+    table
+        .iter()
+        .map(|(k, v)| Some((k.clone(), v.as_str()?.to_string())))
+        .collect::<Option<_>>()
+        .ok_or(bad.into())
+}
+
+/// The Claude Code config directories of the profile's agent profiles, as written; empty when it lists none.
+fn claude_config_dirs() -> R<Vec<String>> {
+    Ok(agent_profiles()?.into_iter().map(|(_, d)| d).collect())
+}
+
+/// A config directory as the profile writes it, with `~/` as the home directory.
+fn config_path(raw: &str) -> PathBuf {
+    match (raw.strip_prefix("~/"), env::var_os("HOME")) {
+        (Some(rest), Some(home)) => Path::new(&home).join(rest),
+        _ => PathBuf::from(raw),
+    }
+}
+
+/// The agent profile a session uses: `wanted`, else `remembered`, else the only one the profile lists; None when the profile lists none.
+/// Fails when the profile lists at least two and neither names one, or when the name is not in the profile.
+fn agent_profile(wanted: Option<&str>, remembered: Option<&str>) -> R<Option<String>> {
+    let all = agent_profiles()?;
+    let names: Vec<&str> = all.iter().map(|(k, _)| k.as_str()).collect();
+    let name = match (wanted.or(remembered), &names[..]) {
+        (None, []) => return Ok(None),
+        (None, [one]) => one,
+        (None, _) => {
+            return Err(format!(
+                "the profile lists more than one agent profile, so name one with --agent-profile: {}",
+                names.join(", ")
+            ))
+        }
+        (Some(n), _) => n,
+    };
+    if !names.contains(&name) {
+        return Err(format!(
+            "the profile has no agent profile {name}: it lists {}",
+            if names.is_empty() { "none".into() } else { names.join(", ") }
+        ));
+    }
+    Ok(Some(name.to_string()))
+}
+
+/// The config directory of agent profile `name`, which must exist.
+fn agent_dir(name: &str) -> R<PathBuf> {
+    let all = agent_profiles()?;
+    let raw = all.iter().find(|(k, _)| k == name).map(|(_, d)| d.as_str());
+    let raw = raw.ok_or(format!("the profile has no agent profile {name}"))?;
+    let path = config_path(raw);
+    if path.is_absolute() && path.is_dir() {
+        Ok(path)
+    } else {
+        Err(format!("the config directory of agent profile {name} does not exist: {raw}"))
+    }
 }
 
 /// Calls `f` for each listed directory with `CLAUDE_CONFIG_DIR` pointing at it, then restores the variable.
@@ -1314,10 +1443,7 @@ fn each_config_dir(dirs: &[String], mut f: impl FnMut(&str, R<()>)) {
     const VAR: &str = "CLAUDE_CONFIG_DIR";
     let old = env::var_os(VAR);
     for raw in dirs {
-        let path = match (raw.strip_prefix("~/"), env::var_os("HOME")) {
-            (Some(rest), Some(home)) => Path::new(&home).join(rest),
-            _ => PathBuf::from(raw),
-        };
+        let path = config_path(raw);
         let found = path.is_absolute() && path.is_dir();
         if found {
             env::set_var(VAR, &path);
@@ -1461,7 +1587,8 @@ fn now() -> R<std::time::Duration> {
 
 /// Starts a session in `dir` sending `prompt`. The prompt goes through a file, so issue text and replies never reach a shell.
 /// `display` becomes the session's display name in Claude Code; the launcher's session name stays `<repo>-<n>-<stamp>`.
-/// With `wait`, creates the session's `.wait` file before the launcher runs.
+/// With `wait`, creates the session's `.wait` file before the launcher runs. `config_dir` is the Claude Code config directory of the session's agent profile.
+#[allow(clippy::too_many_arguments)]
 fn launch(
     main: &Path,
     dir: &Path,
@@ -1470,6 +1597,7 @@ fn launch(
     display: &str,
     prompt: &str,
     wait: bool,
+    config_dir: Option<&Path>,
 ) -> R<Started> {
     let prompt_file = state_file(main, n, "prompt");
     fs::create_dir_all(prompt_file.parent().unwrap())
@@ -1483,7 +1611,7 @@ fn launch(
     let get = |k| profile.as_ref()?.get(k)?.as_str().map(String::from);
     let Some(template) = get("launcher") else {
         println!("starting session {session} in this terminal");
-        start_claude(dir, n, &session, display, &[])?;
+        start_claude(dir, config_dir, n, &session, display, &[])?;
         unreachable!("start_claude becomes claude when it succeeds");
     };
     let wait_file = state_file(main, &session, "wait");
@@ -1491,8 +1619,12 @@ fn launch(
         write_file(&wait_file, "")?;
     }
     let exe = env::current_exe().map_err(|e| e.to_string())?;
+    let config = match config_dir {
+        Some(c) => format!(" --config-dir {}", quote(path_str(c)?)),
+        None => String::new(),
+    };
     let command = format!(
-        "{} _claude {} {n} {session} {display}",
+        "{} _claude{config} {} {n} {session} {display}",
         quote(path_str(&exe)?),
         quote(d)
     );
@@ -1553,8 +1685,15 @@ const SESSION_VARS: &[&str] = &[
 
 const NO_TERMINAL: &str = "no terminal, so Claude Code does not start: run s10x next in a terminal, or set a launcher in the profile that starts sessions in a new terminal";
 
-/// `s10x _claude <dir> <n> <session> <display> [claude args...]`: record this process as issue <n>'s session, then become claude.
-fn start_claude(dir: &Path, n: &str, session: &str, display: &str, extra: &[String]) -> R<()> {
+/// `s10x _claude [--config-dir <dir>] <dir> <n> <session> <display> [claude args...]`: record this process as issue <n>'s session, then become claude.
+fn start_claude(
+    dir: &Path,
+    config_dir: Option<&Path>,
+    n: &str,
+    session: &str,
+    display: &str,
+    extra: &[String],
+) -> R<()> {
     if !has_terminal() {
         return Err(NO_TERMINAL.into());
     }
@@ -1576,7 +1715,12 @@ fn start_claude(dir: &Path, n: &str, session: &str, display: &str, extra: &[Stri
     }
     claude.args(["--name", display]);
     for (key, value) in remembered_model(&main, n) {
-        claude.arg(format!("--{key}")).arg(value);
+        if key != AGENT_KEY {
+            claude.arg(format!("--{key}")).arg(value);
+        }
+    }
+    if let Some(c) = config_dir {
+        claude.env("CLAUDE_CONFIG_DIR", c);
     }
     let e = claude
         // The prompt comes before the launcher's options: a last option that takes an optional value, like `--remote-control`, would take the prompt as its value.
@@ -1584,6 +1728,7 @@ fn start_claude(dir: &Path, n: &str, session: &str, display: &str, extra: &[Stri
         .args(extra)
         .current_dir(dir)
         .env("S10X_SESSION", session)
+        .env("S10X_ISSUE", n)
         .exec();
     Err(format!("cannot run claude: {e}"))
 }
@@ -1609,6 +1754,7 @@ fn clean_up(
     fs::remove_file(state_file(main, n, "handoff")).ok();
     fs::remove_file(state_file(main, n, "model")).ok();
     fs::remove_file(state_file(main, n, "start")).ok();
+    fs::remove_file(state_file(main, n, "limited")).ok();
     if wt.exists() {
         found = true;
         let w = path_str(wt)?;

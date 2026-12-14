@@ -131,7 +131,7 @@ pub fn doctor() -> R<()> {
     }
 
     show("push webhook", push_check());
-    let fix = "fix claude_config_dirs in the profile";
+    let fix = "fix agent_profiles in the profile";
     match claude_config_dirs() {
         Ok(dirs) if dirs.is_empty() || plugin_dir() => show("s10x plugin", plugin_check(&main)),
         Ok(dirs) => each_config_dir(&dirs, |raw, found| {

@@ -293,7 +293,7 @@ fn updated_in(t: &T, dir: &str) -> bool {
 fn updates_every_listed_config_dir_and_no_other() {
     let t = setup();
     let (a, b) = config_dirs(&t);
-    t.profile(&format!("claude_config_dirs = [\"{a}\", \"~/b\"]\n"));
+    t.profile(&format!("[agent_profiles]\na = \"{a}\"\nb = \"~/b\"\n"));
     let (ok, out) = update(&t);
     assert!(ok, "{out}");
     assert!(updated_in(&t, &a) && updated_in(&t, &b), "{}", t.log());
@@ -311,7 +311,7 @@ fn a_failed_config_dir_does_not_stop_the_others() {
         let t = setup();
         let (a, b) = config_dirs(&t);
         fs::write(t.root.join("a").join(broken), "").unwrap();
-        t.profile(&format!("claude_config_dirs = [\"{a}\", \"{b}\"]\n"));
+        t.profile(&format!("[agent_profiles]\na = \"{a}\"\nb = \"{b}\"\n"));
         let (ok, out) = update(&t);
         assert!(!ok, "{out}");
         assert!(
@@ -329,7 +329,7 @@ fn a_missing_plugin_in_a_config_dir_prints_its_install_command() {
     let t = setup();
     let (a, _) = config_dirs(&t);
     fs::write(t.root.join("a/plugins.json"), "[]\n").unwrap();
-    t.profile(&format!("claude_config_dirs = [\"{a}\"]\n"));
+    t.profile(&format!("[agent_profiles]\na = \"{a}\"\n"));
     let (ok, out) = update(&t);
     assert!(ok, "{out}");
     assert!(
@@ -346,7 +346,7 @@ fn a_bad_config_dir_path_fails_and_is_not_created() {
     let (_, b) = config_dirs(&t);
     let gone = t.root.join("gone");
     t.profile(&format!(
-        "claude_config_dirs = [\"{}\", \"rel/dir\", \"{b}\"]\n",
+        "[agent_profiles]\ngone = \"{}\"\nrel = \"rel/dir\"\nb = \"{b}\"\n",
         gone.display()
     ));
     let (ok, out) = update(&t);
@@ -363,7 +363,7 @@ fn a_bad_config_dir_path_fails_and_is_not_created() {
 #[test]
 fn an_empty_config_dir_list_updates_the_current_one() {
     let t = setup();
-    t.profile("claude_config_dirs = []\n");
+    t.profile("[agent_profiles]\n");
     let (ok, out) = update(&t);
     assert!(ok, "{out}");
     assert!(updated_in(&t, ""), "{}", t.log());
@@ -373,10 +373,10 @@ fn an_empty_config_dir_list_updates_the_current_one() {
 #[test]
 fn a_malformed_config_dir_list_updates_no_plugin() {
     let t = setup();
-    t.profile("claude_config_dirs = [\"/x\", 1]\n");
+    t.profile("[agent_profiles]\nx = \"/x\"\ny = 1\n");
     let (ok, out) = update(&t);
     assert!(!ok, "{out}");
-    assert!(out.contains("claude_config_dirs"), "{out}");
+    assert!(out.contains("agent_profiles"), "{out}");
     assert!(!plugin_updated(&t));
     assert!(out.contains("no repo needs s10x init"), "{out}");
 }
