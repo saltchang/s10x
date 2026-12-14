@@ -8,13 +8,13 @@
 - `triage-judge`: judges whether the issue is agent-ready, blocked or a duplicate, with evidence for each. It prints `judging #<n>: <title>`.
 - `triage-write`: leaves one judgement comment per issue and sets `agent-ready` or `s10x-blocked:external`. It links each issue that blocks it as a GitHub dependency.
 - `triage-again`: judges an issue again only when its text changed or every issue blocking it is closed.
-- `triage-start`: starts ready issues with `s10x next`, lowest number first. It stops when the working sessions on this machine reach `max_sessions`, 2 by default.
+- `triage-start`: starts ready issues with `s10x next`, lowest number first, with the `--agent-profile`, `--model` and `--effort` given to `s10x triage`. It stops when the working sessions on this machine reach `max_sessions`, 2 by default. When the profile lists at least two agent profiles and `--agent-profile` is missing, the round fails and lists the names.
 - `triage-lock`: runs only one round at a time on a machine.
 - `triage-dry-run`: prints `#<n> <title>` and the judgement for each issue named, and changes nothing.
 
 ## How to get to it (user POV)
 
-- Run `s10x triage` in a repo, by hand or on a schedule.
+- Run `s10x triage [--agent-profile <name>] [--model <model>] [--effort <level>]` in a repo, by hand or on a schedule.
 - Run `s10x triage --dry-run <n>...` in a repo.
 - Run `/s10x:triage <n>` in Claude Code.
 
