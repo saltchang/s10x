@@ -886,20 +886,13 @@ impl Run {
     /// Ends the run: posts the summary on the board, closes the board and removes the rules the run added.
     fn end(&self) -> R<()> {
         if !self.stopped && !self.over() {
-            return Err(
-                // Every issue is done, so only a closed issue's session keeps the run open.
-                if self.list.is_some() && self.list().iter().all(|n| self.state(*n).done()) {
-                    format!(
-                    "run #{} is not over: the sessions of closed issues may still finish their last steps, and s10x _run wait ends them within 10 minutes of the close: run s10x _run wait in the background, and end the run when it prints that the run is over",
-                    self.n
-                )
-                } else {
-                    format!(
-                        "run #{} is not over: s10x board lists the issues that are not done",
-                        self.n
-                    )
-                },
-            );
+            // Every issue is done, so only a closed issue's session keeps the run open.
+            let why = if self.list.is_some() && self.list().iter().all(|n| self.state(*n).done()) {
+                "the sessions of closed issues may still finish their last steps, and s10x _run wait ends them within 10 minutes of the close: run s10x _run wait in the background, and end the run when it prints that the run is over"
+            } else {
+                "s10x board lists the issues that are not done"
+            };
+            return Err(format!("run #{} is not over: {why}", self.n));
         }
         let summary = self.render();
         if !self.ended {
