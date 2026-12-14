@@ -605,16 +605,24 @@ impl Run {
         State::NotStarted(None)
     }
 
+    /// How many closed issues on the list have a latest session that still runs, as `triage::working` counts them.
+    fn closing(&self) -> usize {
+        self.issues
+            .iter()
+            .filter(|i| {
+                !i.open
+                    && crate::sessions(&self.dir, &i.n.to_string())
+                        .pop()
+                        .is_some_and(|s| s.2)
+            })
+            .count()
+    }
+
     /// Whether the orchestrator recorded the list, every issue on it is done, and no closed issue still has a running session.
     fn over(&self) -> bool {
         self.list.is_some()
             && self.list().iter().all(|n| self.state(*n).done())
-            && !self.issues.iter().any(|i| {
-                !i.open
-                    && crate::sessions(&self.dir, &i.n.to_string())
-                        .iter()
-                        .any(|s| s.2)
-            })
+            && self.closing() == 0
     }
 
     /// What needs the orchestrator now, each with a key when it is reported once only.
@@ -1278,7 +1286,11 @@ pub fn start_issue(n: &str) -> R<()> {
             "#{n} was opened by an account that is not an approver, so it does not start"
         ));
     }
-    let (max, busy) = (triage::max_sessions()?, triage::working()?);
+    // A closed issue's session may run on while ship finishes, but it no longer counts.
+    let (max, busy) = (
+        triage::max_sessions()?,
+        triage::working()?.saturating_sub(r.closing()),
+    );
     if busy >= max {
         return Err(format!(
             "{busy} sessions already work and max_sessions is {max}, so #{n} does not start"

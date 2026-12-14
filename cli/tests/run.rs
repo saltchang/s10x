@@ -659,6 +659,7 @@ fn wait_ends_the_sessions_of_a_closed_issue_and_reports_it_once() {
 #[test]
 fn wait_lets_the_session_of_an_issue_closed_just_now_finish() {
     let mut h = H::new();
+    h.t.profile(&format!("{LAUNCHER}max_sessions = 1\n"));
     let i = h.add(issue(12, "Twelve", "o", &["stage:shipping"]));
     i["state"] = json!("CLOSED");
     i["closedAt"] = json!(NEW);
@@ -672,6 +673,22 @@ fn wait_lets_the_session_of_an_issue_closed_just_now_finish() {
     );
     // The run is not over while the session of its last issue may still run.
     assert!(!out.contains("the run is over"), "{out}");
+}
+
+#[test]
+fn an_issue_closed_just_now_does_not_count_toward_max_sessions() {
+    let mut h = H::new();
+    h.t.profile(&format!("{LAUNCHER}max_sessions = 1\n"));
+    let i = h.add(issue(12, "Twelve", "o", &["stage:shipping"]));
+    i["state"] = json!("CLOSED");
+    i["closedAt"] = json!(NEW);
+    h.add(issue(13, "Thirteen", "o", &[]));
+    h.start(&[], &[12, 13]);
+    h.running(12);
+    h.forget_launches();
+    let (ok, out) = h.s10x(&["_run", "start", "13"]);
+    assert!(ok, "{out}");
+    assert_eq!(h.launched().trim(), "/s10x:next 13");
 }
 
 #[test]
