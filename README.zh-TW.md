@@ -40,7 +40,7 @@ session 變亂時，執行 `/s10x:handoff <issue 編號>`。它 commit 並 push 
 
 ## s10x CLI
 
-skill 呼叫 `s10x` CLI 來改階段 label、貼卡片，並把每則回覆記錄在 issue 上。`s10x next [--model <模型>] [--effort <等級>] <issue 編號> [回覆]` 從你的終端機替你啟動 session：
+skill 呼叫 `s10x` CLI 來改階段 label、貼卡片，並把每則回覆記錄在 issue 上。`s10x next [--agent-profile <名稱>] [--model <模型>] [--effort <等級>] <issue 編號> [回覆]` 從你的終端機替你啟動 session：
 
 - clone 裡還沒執行過 `s10x init` 時，它不啟動任何東西。見[設定 repo](#設定-repo)。
 - 它建立或沿用 `.worktrees/s10x/` 底下這張 issue 的 worktree，然後在那裡啟動執行 `/s10x:next <issue 編號> [回覆]` 的 Claude Code session。下列條件都成立時，它改為印出執行中 session 的名稱與 worktree，並以失敗結束：
@@ -48,6 +48,7 @@ skill 呼叫 `s10x` CLI 來改階段 label、貼卡片，並把每則回覆記�
   - 這張 issue 沒有在等你。
   - 那個 session 本身沒有在執行交接指令。
 - 附了回覆、而且 issue 在等你時，它先用你的帳號把回覆記錄在 issue 上。這個帳號不是核准者時，它不記錄，也不啟動 session。
+- 帶 `--agent-profile` 時，它用 profile 裡 `[agent_profiles]` 對應的設定目錄啟動 Claude Code，並為這張 issue 記住它。profile 列出至少兩個 agent profile、issue 也沒有記住任何一個時，這個選項是必要的。
 - 帶 `--model` 或 `--effort` 時，它在這台機器上記住這張 issue 的值。之後它為這張 issue 啟動的每個 session，包括 `s10x handoff`，都把記住的值傳給 Claude Code 的 `--model` 與 `--effort`，並印出來。只給其中一個時，另一個沿用記住的值。`--effort` 接受 `low`、`medium`、`high`、`xhigh` 或 `max`。這些選項要放在回覆前面：放在回覆後面時，它們算回覆的一部分。s10x 不改 Claude Code 的設定檔。清理已關閉的 issue 時，記住的值也一併清除。
 - issue 關閉後，它結束 session。worktree 與本機 branch 可以安全刪除時，它刪除它們。不然它啟動 `/s10x:next`，跟你一起處理剩下的項目。
 - 每次執行時，它把 repo 主目錄的預設 branch fast-forward 到最新，不切換 branch。
@@ -165,16 +166,18 @@ stale_hours = 2
 
 要收到通知時，自己排程執行 `s10x inbox --push`，例如用 cron 每 15 分鐘一次。`s10x init` 不設定排程。`s10x doctor` 檢查 webhook，但不送訊息。
 
-### 一次跑一份 issue 清單
+### 朝一個目標跑 issue
 
-`s10x run [--authorization <檔案>] <issue 編號>...` 開始一個 run：一個 orchestrator session 推進清單上的每張 issue，直到它已上線、已關閉、無法開始或停在等你的卡片。它需要 profile 裡有 `launcher`。`s10x board` 印出 run 的狀態。不帶 issue 編號的 `s10x run` 為未結束的 run 啟動新的 orchestrator session，`s10x run --stop` 停止 run。授權是一個 TOML 檔，說明 orchestrator 不必問你就可以做什麼。沒有這個檔案時，orchestrator 不回覆任何卡片，也不修任何東西：
+`s10x run <目標>` 開始一個 run，目標用你自己的話寫，例如 `s10x run --orchestrator-model opus --orchestrator-effort high --model sonnet --effort medium "讓匯出相關的 open issue 上線，#12 在 #13 之前"`。`--goal <檔案>` 從檔案讀目標。帶目標的 run 需要這四個模型與 effort 選項。`--agent-profile` 和 `--orchestrator-agent-profile` 選擇 issue session 和 orchestrator session 的 agent profile。orchestrator session 從 open issue 選出清單，或從目標指定的 phase issue 取得清單。它啟動每張 issue，回覆授權涵蓋的卡片，只在動作無法復原、需要產品或偏好決策，或走不下去時把卡片留給你。只有在有事需要它時，CLI 才喚醒它。它需要 profile 裡有 `launcher`。`s10x board` 印出 run 的狀態。不帶目標的 `s10x run` 為未結束的 run 啟動新的 orchestrator session，`s10x run --stop` 停止 run。
+
+授權說明 orchestrator 不必問你就可以做什麼。`s10x run` 用 `s10x init` 寫一次的 `~/.config/s10x/authorization.toml`，除非 `--authorization <檔案>` 指定另一個檔案。兩者都沒有時，orchestrator 不回覆任何卡片，也不修任何東西。要讓它回覆 Gate 卡，移除 `reply` 前面的 `#`：
 
 ```toml
 reply = ["gate"]
 fix = "重啟測試資料庫。"
 ```
 
-[流程文件](docs/ai-dev-workflow.zh-TW.md#7-inbox-與推播)在「一次跑一份 issue 清單（run）」說明 run。
+[流程文件](docs/ai-dev-workflow.zh-TW.md#7-inbox-與推播)在「朝一個目標的 run」說明 run。
 
 ### 衡量流程
 

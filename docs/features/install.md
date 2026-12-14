@@ -53,6 +53,6 @@ Scenarios:
   - updating the s10x marketplace;
   - reading the latest commit of the marketplace clone;
   - updating the plugin.
-- When the profile lists `claude_config_dirs`, `s10x update` updates the plugin in each directory and prints `config directory <dir>:` before each one.
+- When the profile has an `[agent_profiles]` table, `s10x update` updates the plugin in each directory and prints `config directory <dir>:` before each one.
 - `$run` is inside the checkout's git repo, so the outside-a-repo scenario cannot run in `$run`.
 - After the out-of-date section scenario, restore `$run/clone/AGENTS.md`.

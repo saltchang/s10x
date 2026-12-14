@@ -146,7 +146,8 @@ pub fn init(noconfirm: bool) -> R<()> {
         files.insert(0, (".s10x.toml", String::new(), config(&set)));
     }
 
-    if files.is_empty() && missing.is_empty() && ex_new == ex_old && profile.is_none() && !new_auth {
+    if files.is_empty() && missing.is_empty() && ex_new == ex_old && profile.is_none() && !new_auth
+    {
         println!("nothing to write");
     } else {
         println!("s10x init makes these changes:");

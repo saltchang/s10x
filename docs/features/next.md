@@ -9,6 +9,7 @@ A user starts or continues an issue by running `s10x next <n>` in a terminal or 
 - `next-approver`: when the issue's author is not an approver, starts nothing and says why.
 - `next-one-session`: refuses to start a second session while the issue's session is running and the issue is not waiting for a reply.
 - `next-model`: remembers `--model` and `--effort` for the issue on this machine and prints them.
+- `next-agent-profile`: starts Claude Code with the config directory of the agent profile that `--agent-profile` names in `[agent_profiles]` of the profile, and remembers it for the issue. When the profile lists one agent profile, it uses that one without the option. When it lists at least two and the issue remembers none, the command fails without the option and lists the names.
 - `next-attach`: when the profile has `attach`, attaches the terminal to the new session. With no terminal, it prints the attach command.
 - `next-stage`: runs `build` when the issue has `stage:building` or no stage. It runs `ship` when the issue has `stage:shipping`.
 - `next-closed`: after the issue is closed, ends its sessions. When it is safe to delete them, it removes the worktree and the local branch. It leaves the other items for `/s10x:next` to judge.
@@ -18,7 +19,7 @@ A user starts or continues an issue by running `s10x next <n>` in a terminal or 
 
 ## How to get to it (user POV)
 
-- Run `s10x next [--model <model>] [--effort <level>] <n> [reply]` in a terminal.
+- Run `s10x next [--agent-profile <name>] [--model <model>] [--effort <level>] <n> [reply]` in a terminal.
 - Run `/s10x:next <n> [reply]` in Claude Code.
 - Run `/s10x:handoff <n>` in Claude Code. It runs `s10x handoff <n>`. A user can also run `s10x handoff <n>` directly in the session's terminal.
 - Let Claude Code compact the session's context. The plugin then reminds the session to hand off after the current step.
@@ -39,6 +40,7 @@ Scenarios:
 - **Start.** Run `s10x next <n>`. The output has `started session: <repo>-<n>-<stamp>`. When the profile has `attach`, the output also has the attach command. The output has `worktree:` followed by the path of `.worktrees/s10x/<n>`. `git -C "$run/scratch/.worktrees/s10x/<n>" branch --show-current` prints `s10x/<n>`. The session's display name is `<repo>-<n>-building`.
 - **One session only.** While that session runs, run `s10x next <n>` again. Standard error has `s10x: #<n> already has a running session: <repo>-<n>-<stamp>` and a `worktree:` line. The exit code is `1`.
 - **Model and effort.** End the session, then run `s10x next --model <model> --effort low <n>`. `model: <model>` and `effort: low` come before `started session:`. Then run `s10x next --effort huge <n>`. The exit code is `2`, and standard error lists `low, medium, high, xhigh, max`.
+- **Agent profile.** End the session. Save the profile to `$run/profile.toml`, then add `[agent_profiles]` with `a = "~/.claude"` and `b = "~/.claude"` to it. Delete `$run/scratch/.worktrees/s10x/<n>.model`. Run `s10x next <n>`. Standard error has `name one with --agent-profile: a, b`. The exit code is `1`. Restore the profile from `$run/profile.toml`.
 - **Handoff.** Run `/s10x:handoff <n>` in the issue's session. The session prints a handoff note that starts with `🔁 Handoff: #<n>` and has `Done:` and `Next:` lines. With a `launcher`, the note has `New session: <repo>-<n>-<stamp>`. When `s10x handoff` fails, the note ends with `Run /clear, then paste:` and `/s10x:next <n>`. The commits that origin did not have appear on `origin/s10x/<n>`.
 - **Issue closed.** End every session of the issue, then close it with `gh issue close <n> --reason "not planned"`. Run `s10x next <n>`. The output has `issue #<n> is closed; this machine is cleaned up`. `$run/scratch` no longer has `.worktrees/s10x/<n>` or the branch `s10x/<n>`. Run it again. The output has `issue #<n> is closed; this machine has no worktree, branch or session for it`.
 

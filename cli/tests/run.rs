@@ -294,7 +294,7 @@ fn starts_a_run_toward_a_goal_with_a_board_and_an_orchestrator_session() {
 
 #[test]
 fn reads_the_goal_from_a_file_and_needs_every_model_and_effort() {
-    let mut h = H::new();
+    let h = H::new();
     let (ok, out) = h.s10x(&["run", "--model", "sonnet", "Ship it"]);
     assert!(
         !ok && out.contains(

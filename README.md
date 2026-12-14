@@ -40,7 +40,7 @@ When needed, run these yourself. `/s10x:create-verification-skill` writes the pr
 
 ## s10x CLI
 
-The skills call the `s10x` CLI to change stage labels, post cards and record each reply on the issue. `s10x next [--model <model>] [--effort <level>] <issue number> [reply]` starts the session for you, from your terminal:
+The skills call the `s10x` CLI to change stage labels, post cards and record each reply on the issue. `s10x next [--agent-profile <name>] [--model <model>] [--effort <level>] <issue number> [reply]` starts the session for you, from your terminal:
 
 - Until `s10x init` has run in the clone, it starts nothing. See [Set up a repo](#set-up-a-repo).
 - It creates or reuses the issue's worktree under `.worktrees/s10x/`, then starts a Claude Code session there running `/s10x:next <issue number> [reply]`. When all of these apply, it prints the running session's name and worktree instead and fails:
@@ -48,6 +48,7 @@ The skills call the `s10x` CLI to change stage labels, post cards and record eac
   - The issue is not waiting for you.
   - That session itself does not run the command to hand off.
 - With a reply while the issue waits for you, it first records the reply on the issue with your account. When that account is not an approver, it records nothing and starts no session.
+- With `--agent-profile`, it starts Claude Code with that agent profile's config directory from `[agent_profiles]` in the profile, and remembers it for the issue. When the profile lists at least two agent profiles and the issue remembers none, the option is required.
 - With `--model` or `--effort`, it remembers the value for the issue on this machine. It passes the remembered values to Claude Code's `--model` and `--effort` in every session it starts for the issue from then on, including `s10x handoff`, and prints them. Giving only one keeps the other remembered value. `--effort` takes `low`, `medium`, `high`, `xhigh` or `max`. Put these options before the reply: after the reply starts, they are part of the reply. s10x changes no Claude Code settings file. Cleaning up a closed issue forgets the values.
 - Once the issue is closed, it ends the session. When the worktree and local branch are safe to delete, it removes them. Otherwise, it starts `/s10x:next` to sort out the rest with you.
 - Every run fast-forwards the default branch of the repo's main working tree, without switching branches.
@@ -165,16 +166,18 @@ stale_hours = 2
 
 To get notified, schedule `s10x inbox --push` yourself, for example every 15 minutes with cron. `s10x init` sets up no schedule. `s10x doctor` checks the webhook without sending a message.
 
-### Run a list of issues
+### Run issues toward a goal
 
-`s10x run [--authorization <file>] <issue number>...` starts a run: an orchestrator session advances every issue on the list until it is shipped, is closed, cannot start or waits for you at a card. It needs a `launcher` in the profile. `s10x board` prints the state of the run. `s10x run` without issue numbers starts a new orchestrator session for the open run, and `s10x run --stop` stops the run. The authorization is a TOML file that says what the orchestrator may do without asking. Without it, the orchestrator replies to no card and fixes nothing:
+`s10x run <goal>` starts a run toward a goal in your own words, such as `s10x run --orchestrator-model opus --orchestrator-effort high --model sonnet --effort medium "Ship the open export issues, #12 before #13"`. `--goal <file>` reads the goal from a file. A run with a goal needs the four model and effort options. `--agent-profile` and `--orchestrator-agent-profile` choose the agent profiles of the issue sessions and of the orchestrator session. An orchestrator session chooses the list from the open issues, or takes it from a phase issue that the goal names. It starts each issue, replies to the cards the authorization covers, and leaves a card for you only for an action that cannot be undone, a product or preference decision, or a dead end. The CLI wakes it only when something needs it. It needs a `launcher` in the profile. `s10x board` prints the state of the run. `s10x run` without a goal starts a new orchestrator session for the open run, and `s10x run --stop` stops the run.
+
+The authorization says what the orchestrator may do without asking. `s10x run` uses `~/.config/s10x/authorization.toml`, which `s10x init` writes once, unless `--authorization <file>` names another file. Without either, the orchestrator replies to no card and fixes nothing. To let it reply to Gate cards, remove the `#` before `reply`:
 
 ```toml
 reply = ["gate"]
 fix = "Restart the test database."
 ```
 
-[The workflow document](docs/ai-dev-workflow.md#7-inbox-and-push-notifications) describes the run under "A run of a list of issues".
+[The workflow document](docs/ai-dev-workflow.md#7-inbox-and-push-notifications) describes the run under "A run toward a goal".
 
 ### Measure the flow
 

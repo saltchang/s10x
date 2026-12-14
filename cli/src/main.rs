@@ -1407,10 +1407,12 @@ fn agent_profile(wanted: Option<&str>, remembered: Option<&str>) -> R<Option<Str
     let name = match (wanted.or(remembered), &names[..]) {
         (None, []) => return Ok(None),
         (None, [one]) => one,
-        (None, _) => return Err(format!(
+        (None, _) => {
+            return Err(format!(
             "the profile lists more than one agent profile, so name one with --agent-profile: {}",
             names.join(", ")
-        )),
+        ))
+        }
         (Some(n), _) => n,
     };
     if !names.contains(&name) {
