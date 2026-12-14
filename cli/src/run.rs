@@ -605,9 +605,16 @@ impl Run {
         State::NotStarted(None)
     }
 
-    /// Whether the orchestrator recorded the list and every issue on it is done.
+    /// Whether the orchestrator recorded the list, every issue on it is done, and no closed issue still has a running session.
     fn over(&self) -> bool {
-        self.list.is_some() && self.list().iter().all(|n| self.state(*n).done())
+        self.list.is_some()
+            && self.list().iter().all(|n| self.state(*n).done())
+            && !self.issues.iter().any(|i| {
+                !i.open
+                    && crate::sessions(&self.dir, &i.n.to_string())
+                        .iter()
+                        .any(|s| s.2)
+            })
     }
 
     /// What needs the orchestrator now, each with a key when it is reported once only.

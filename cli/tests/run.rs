@@ -670,6 +670,8 @@ fn wait_lets_the_session_of_an_issue_closed_just_now_finish() {
         h.children[0].try_wait().unwrap().is_none(),
         "the session ended"
     );
+    // The run is not over while the session of its last issue may still run.
+    assert!(!out.contains("the run is over"), "{out}");
 }
 
 #[test]
