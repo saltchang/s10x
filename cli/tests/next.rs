@@ -1546,6 +1546,61 @@ fn starts_without_model_or_effort_when_none_was_given() {
     assert!(!out.contains("model") && !out.contains("effort"), "{out}");
 }
 
+// The agent profile of an issue's sessions
+
+/// Writes a profile with an agent profile for each name, and returns their config directories.
+fn agent_profiles(t: &T, names: &[&str]) -> Vec<PathBuf> {
+    let mut text = "[agent_profiles]\n".to_string();
+    let dirs: Vec<PathBuf> = names
+        .iter()
+        .map(|n| t.root.join(format!("claude-{n}")))
+        .collect();
+    for (n, d) in names.iter().zip(&dirs) {
+        fs::create_dir_all(d).unwrap();
+        text += &format!("{n} = \"{}\"\n", d.display());
+    }
+    t.profile(&text);
+    dirs
+}
+
+fn config_dir(t: &T) -> String {
+    let env = fs::read_to_string(t.fake.join("claude.env")).unwrap();
+    env.lines()
+        .find_map(|l| l.strip_prefix("CLAUDE_CONFIG_DIR="))
+        .unwrap_or_default()
+        .to_string()
+}
+
+#[test]
+fn starts_with_the_named_agent_profile_and_remembers_it() {
+    let t = T::new();
+    let dirs = agent_profiles(&t, &["a", "b"]);
+    let (ok, out) = t.s10x(&t.repo, &["next", "7"]);
+    assert!(
+        !ok && out.contains("name one with --agent-profile: a, b"),
+        "{out}"
+    );
+    let (ok, out) = t.s10x(&t.repo, &["next", "7", "--agent-profile", "b"]);
+    assert!(ok, "{out}");
+    assert_eq!(config_dir(&t), dirs[1].display().to_string());
+    // A later session without the flag uses the remembered agent profile.
+    fs::remove_file(t.fake.join("claude.env")).unwrap();
+    let (ok, out) = t.s10x(&t.repo, &["next", "7"]);
+    assert!(ok, "{out}");
+    assert_eq!(config_dir(&t), dirs[1].display().to_string());
+    let (ok, out) = t.s10x(&t.repo, &["next", "7", "--agent-profile", "c"]);
+    assert!(!ok && out.contains("no agent profile c"), "{out}");
+}
+
+#[test]
+fn uses_the_only_agent_profile_without_the_flag() {
+    let t = T::new();
+    let dirs = agent_profiles(&t, &["a"]);
+    let (ok, out) = t.s10x(&t.repo, &["next", "7"]);
+    assert!(ok, "{out}");
+    assert_eq!(config_dir(&t), dirs[0].display().to_string());
+}
+
 #[test]
 fn forgets_the_model_once_a_closed_issue_is_cleaned_up() {
     let t = T::new();

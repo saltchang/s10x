@@ -1407,18 +1407,20 @@ fn agent_profile(wanted: Option<&str>, remembered: Option<&str>) -> R<Option<Str
     let name = match (wanted.or(remembered), &names[..]) {
         (None, []) => return Ok(None),
         (None, [one]) => one,
-        (None, _) => {
-            return Err(format!(
-                "the profile lists more than one agent profile, so name one with --agent-profile: {}",
-                names.join(", ")
-            ))
-        }
+        (None, _) => return Err(format!(
+            "the profile lists more than one agent profile, so name one with --agent-profile: {}",
+            names.join(", ")
+        )),
         (Some(n), _) => n,
     };
     if !names.contains(&name) {
         return Err(format!(
             "the profile has no agent profile {name}: it lists {}",
-            if names.is_empty() { "none".into() } else { names.join(", ") }
+            if names.is_empty() {
+                "none".into()
+            } else {
+                names.join(", ")
+            }
         ));
     }
     Ok(Some(name.to_string()))
@@ -1433,7 +1435,9 @@ fn agent_dir(name: &str) -> R<PathBuf> {
     if path.is_absolute() && path.is_dir() {
         Ok(path)
     } else {
-        Err(format!("the config directory of agent profile {name} does not exist: {raw}"))
+        Err(format!(
+            "the config directory of agent profile {name} does not exist: {raw}"
+        ))
     }
 }
 

@@ -365,6 +365,10 @@ fn find(dir: &Path, repo: &Repo) -> R<Option<u64>> {
 }
 
 fn read_issues(dir: &Path, repo: &Repo, list: &[u64]) -> R<Vec<Issue>> {
+    // GraphQL refuses a query with an empty selection.
+    if list.is_empty() {
+        return Ok(Vec::new());
+    }
     let v = repo.graphql(dir, &issues_query(list), &[])?;
     let r = &v["data"]["repository"];
     Ok(list
@@ -401,14 +405,20 @@ impl Run {
         let words = mark(text.lines().next().unwrap_or_default())
             .ok_or(format!("the board #{n} has no s10x-run marker"))?;
         let word = |k: &str| words.iter().find_map(|w| w.strip_prefix(k));
-        let get = |k: &str| word(k).unwrap_or_default().split(',').filter(|x| !x.is_empty());
+        let get = |k: &str| {
+            word(k)
+                .unwrap_or_default()
+                .split(',')
+                .filter(|x| !x.is_empty())
+        };
         let side = |prefix: &str| Settings {
             agent_profile: word(&format!("{prefix}agent=")).map(String::from),
             model: word(&format!("{prefix}model=")).map(String::from),
             effort: word(&format!("{prefix}effort=")).map(String::from),
         };
         // A board from before goals lists its issues in the marker.
-        let listed = word("issues=").map(|_| get("issues=").filter_map(|x| x.parse().ok()).collect());
+        let listed =
+            word("issues=").map(|_| get("issues=").filter_map(|x| x.parse().ok()).collect());
         let goal = text.split_once(GOAL_HEADING).map_or("", |(_, g)| g);
         let goal = goal.split(FIX_HEADING).next().unwrap_or_default();
         let mut r = Run {
@@ -600,8 +610,12 @@ impl Run {
 
     /// What needs the orchestrator now, each with a key when it is reported once only.
     fn events(&self) -> Vec<(Option<String>, String)> {
-        if self.stopped || self.over() {
-            return vec![(None, "the run is over: end it with s10x _run end".into())];
+        let over = (
+            None,
+            "the run is over: end it with s10x _run end".to_string(),
+        );
+        if self.stopped {
+            return vec![over];
         }
         let mut v: Vec<(Option<String>, String)> = self
             .added
@@ -638,6 +652,10 @@ impl Run {
                 _ => {}
             }
         }
+        // After the lines of the issues, so the last shipped issue is still reported.
+        if self.over() {
+            v.push(over);
+        }
         v
     }
 
@@ -651,7 +669,10 @@ impl Run {
         let stepped_in = i
             .notes
             .iter()
-            .filter(|c| self.record(c).is_some_and(|w| w.first() == Some(&"stepped-in")))
+            .filter(|c| {
+                self.record(c)
+                    .is_some_and(|w| w.first() == Some(&"stepped-in"))
+            })
             .filter_map(|c| c.at)
             .max();
         let ended = crate::sessions(&self.dir, &n).pop().is_some_and(|s| !s.2);
@@ -736,7 +757,10 @@ impl Run {
             .map(|(n, c)| format!("#{n}: {}", one_line(&issue_ops::clean(&c.body))))
             .collect();
         if !records.is_empty() {
-            out += &format!("Records of the orchestrator:\n{}", indent(&records.join("\n")));
+            out += &format!(
+                "Records of the orchestrator:\n{}",
+                indent(&records.join("\n"))
+            );
         }
         out
     }
@@ -933,10 +957,23 @@ fn launch(dir: &Path, repo: &Repo, n: u64, orch: &Settings) -> R<()> {
         ..orch.clone()
     };
     crate::remember_model(dir, &n, given)?;
-    let config = orch.agent_profile.as_deref().map(crate::agent_dir).transpose()?;
+    let config = orch
+        .agent_profile
+        .as_deref()
+        .map(crate::agent_dir)
+        .transpose()?;
     let display = issue_ops::display(name, &n, "run");
     let prompt = format!("/s10x:run {n}");
-    let s = crate::launch(dir, dir, &n, name, &display, &prompt, false, config.as_deref())?;
+    let s = crate::launch(
+        dir,
+        dir,
+        &n,
+        name,
+        &display,
+        &prompt,
+        false,
+        config.as_deref(),
+    )?;
     println!("started the orchestrator session: {}", s.session);
     if let Some(attach) = crate::attach_line(&s.session)? {
         println!("{attach}");
@@ -974,7 +1011,10 @@ fn authorization_in_effect(named: Option<String>) -> R<(Option<String>, Vec<Stri
 
 /// The first line of the goal, cut to a title's length.
 fn title(goal: &str) -> String {
-    let line = goal.lines().find(|l| !l.trim().is_empty()).unwrap_or_default();
+    let line = goal
+        .lines()
+        .find(|l| !l.trim().is_empty())
+        .unwrap_or_default();
     let mut t: String = line.trim().chars().take(60).collect();
     if line.trim().chars().count() > 60 {
         t += "...";
@@ -1038,7 +1078,11 @@ pub fn start(a: Start) -> R<()> {
         ("--model", &i.model),
         ("--effort", &i.effort),
     ];
-    let missing: Vec<&str> = flags.iter().filter(|f| f.1.is_none()).map(|f| f.0).collect();
+    let missing: Vec<&str> = flags
+        .iter()
+        .filter(|f| f.1.is_none())
+        .map(|f| f.0)
+        .collect();
     if !missing.is_empty() {
         return Err(format!("a run with a goal needs {}", missing.join(", ")));
     }
@@ -1053,12 +1097,18 @@ pub fn start(a: Start) -> R<()> {
         agent_profile: crate::agent_profile(i.agent_profile.as_deref(), None)?,
         ..i.clone()
     };
-    let wanted = o.agent_profile.as_deref().or(sessions.agent_profile.as_deref());
+    let wanted = o
+        .agent_profile
+        .as_deref()
+        .or(sessions.agent_profile.as_deref());
     let orch = Settings {
         agent_profile: crate::agent_profile(wanted, None)?,
         ..o.clone()
     };
-    for agent in [&orch.agent_profile, &sessions.agent_profile].into_iter().flatten() {
+    for agent in [&orch.agent_profile, &sessions.agent_profile]
+        .into_iter()
+        .flatten()
+    {
         crate::agent_dir(agent)?;
     }
     let (file, reply, fix) = authorization_in_effect(a.authorization)?;
@@ -1147,7 +1197,10 @@ pub fn wait(minutes: Option<u64>) -> R<()> {
             .filter(|(k, _)| k.as_ref().is_none_or(|k| !done.lines().any(|l| l == k)))
             .collect();
         if !new.is_empty() {
-            let keys: String = new.iter().filter_map(|e| Some(format!("{}\n", e.0.as_ref()?))).collect();
+            let keys: String = new
+                .iter()
+                .filter_map(|e| Some(format!("{}\n", e.0.as_ref()?)))
+                .collect();
             crate::write_file(&file, &format!("{done}{keys}"))?;
             for (_, line) in new {
                 println!("{line}");
@@ -1238,7 +1291,10 @@ const DECLINED: &str = "s10x declined this permission request, because no person
 /// `s10x _permission`, the PermissionRequest hook: declines the request in the orchestrator session and in each session of an issue on the list of an open run.
 /// Prints nothing in other sessions, or when the run cannot be read, so Claude Code asks as before.
 pub fn permission() -> R<()> {
-    let Some(n) = env::var("S10X_ISSUE").ok().and_then(|n| n.parse::<u64>().ok()) else {
+    let Some(n) = env::var("S10X_ISSUE")
+        .ok()
+        .and_then(|n| n.parse::<u64>().ok())
+    else {
         return Ok(());
     };
     let Some(r) = Run::read(&main_dir()?)? else {
