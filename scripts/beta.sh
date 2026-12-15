@@ -23,17 +23,30 @@ if ! git log --format=%s "${last:+$last..}origin/main" | grep -Eq '^(feat|fix)(\
   skip "main has no feat or fix commit since ${last:-the first commit}"
 fi
 
+# Prints none, pending, passed or failed for the newest run of each check on the PR's head commit.
+# It reads the commit, because gh pr checks leaves out a run started by hand.
+checks() {
+  gh api "repos/{owner}/{repo}/commits/$head/check-runs?per_page=100" --jq '
+    [.check_runs | group_by(.name)[] | max_by(.id)] |
+    if . == [] then "none"
+    elif any(.status != "completed") then "pending"
+    elif all(.conclusion == "success" or .conclusion == "skipped" or .conclusion == "neutral") then "passed"
+    else "failed" end'
+}
+
 # GitHub runs no workflow for a PR that the workflow token opened or updated, so the checks run by hand on its head when it has none.
-none() { gh pr checks "$number" --required 2>&1 | grep -q 'no .*checks reported'; }
-if none; then
-  gh workflow run checks.yml --ref "$branch"
-  for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
-    sleep 10
-    none || break
-  done
-fi
-gh pr checks "$number" --required --watch >/dev/null 2>&1 ||
-  skip "the checks of release PR #$number did not pass: $(gh pr view "$number" --json url --jq .url)/checks"
+state=$(checks)
+[ "$state" != none ] || gh workflow run checks.yml --ref "$branch"
+tries=0
+while [ "$state" = none ] || [ "$state" = pending ]; do
+  # 30 minutes
+  [ "$tries" -lt 180 ] || break
+  tries=$((tries + 1))
+  sleep 10
+  state=$(checks)
+done
+[ "$state" = passed ] ||
+  skip "the checks of release PR #$number did not pass ($state): $(gh pr view "$number" --json url --jq .url)/checks"
 
 if [ "$dry" = --dry-run ]; then
   echo "beta: would merge release PR #$number ($title)"
