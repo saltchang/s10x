@@ -8,6 +8,7 @@
 //! `s10x update [--beta]`: update the CLI and the s10x plugin from the stable or beta channel, and list repos to run `s10x init` in again.
 //! `s10x triage [--dry-run <n>...]`: judge the repo's new issues and start those that can start.
 //! `s10x run [<n>...]` and `s10x board`: run a list of issues with an orchestrator session, and print the run's board.
+//! `s10x --version`: print the version, channel and commit of the CLI and of the s10x plugin.
 mod agent;
 mod checks;
 mod doctor;
@@ -22,6 +23,7 @@ mod report;
 mod run;
 mod triage;
 mod update;
+mod version;
 
 use clap::{Parser, Subcommand};
 use std::{
@@ -48,11 +50,15 @@ const STATUSES: [(&str, char, &str, &str); 5] = [
 #[derive(Parser)]
 #[command(
     about = "s10x: run GitHub issues through build and ship",
-    arg_required_else_help = true
+    arg_required_else_help = true,
+    args_conflicts_with_subcommands = true
 )]
 struct Cli {
+    /// Print the version, channel and commit of the CLI and of the s10x plugin
+    #[arg(short = 'V', long)]
+    version: bool,
     #[command(subcommand)]
-    cmd: Cmd,
+    cmd: Option<Cmd>,
 }
 
 #[derive(Subcommand)]
@@ -365,7 +371,11 @@ fn issue_arg(n: &str) -> R<String> {
 }
 
 fn main() {
-    let r = match Cli::parse().cmd {
+    // arg_required_else_help leaves no subcommand only with --version.
+    let Some(cmd) = Cli::parse().cmd else {
+        return version::print();
+    };
+    let r = match cmd {
         Cmd::Next { n, settings, reply } => next(&n, &reply.join(" "), true, settings),
         Cmd::Handoff { n, settings, reply } => handoff(&n, &reply.join(" "), settings),
         Cmd::List { status, s } => list(status.or(s).map(|x| x.0).unwrap_or_default()),

@@ -4,7 +4,7 @@ This directory records the s10x features a user sees, one file per feature. When
 
 ## Feature files
 
-- [Install and update](./install.md): `install.sh` and `s10x update`.
+- [Install and update](./install.md): `install.sh`, `s10x update` and `s10x --version`.
 - [Set up a repo](./init-and-doctor.md): `s10x init`, `s10x doctor` and `/s10x:setup`.
 - [Run an issue](./next.md): `s10x next`, `/s10x:next`, handoff and the session lifecycle.
 - [Standing rules](./standing-rules.md): instructions in `.s10x/rules/` that every session that works on an issue follows.
