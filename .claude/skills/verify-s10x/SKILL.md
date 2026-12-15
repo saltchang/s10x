@@ -77,6 +77,19 @@ gh repo clone <test repo> "$run/clone" -- -q
 
 Without a terminal, `s10x init` prints its checks and planned changes, then stops without writing. Commands that change GitHub, such as `next`, `handoff` or `_card`, need a test issue; see the next part.
 
+### The install and update flow
+
+`--plugin-dir` skips the install, so a change to `install.sh`, `s10x update` or channels needs a real install. Push the PR branch, then install it into a home of its own under `$run`, so the CLI and plugins the user installed stay untouched. Run it with `bash --noprofile --norc`, so `claude` is the binary and not a shell function, and from a directory outside any repo:
+
+```sh
+iso="HOME=$PWD/$run/home CARGO_HOME=$PWD/$run/cargo RUSTUP_HOME=$HOME/.rustup CLAUDE_CONFIG_DIR=$PWD/$run/home/.claude PATH=$PWD/$run/cargo/bin:$PATH"
+mkdir -p "$run/home/.claude" "$run/cargo/bin"
+(cd / && env $iso bash --noprofile --norc -c 'claude plugin marketplace add <owner>/<repo>#stable && claude plugin install s10x@s10x --scope user')
+(cd / && env $iso CARGO_BUILD_JOBS=2 bash --noprofile --norc -c '<checkout>/cli/target/debug/s10x update --channel <PR branch> && s10x --version')
+```
+
+`<owner>/<repo>` is this repo. The update builds the CLI in release mode, so run it under the memory cap of the machine, if it has one. `s10x --version` then names the PR branch as the channel of the CLI and of the plugin.
+
 ### The skills
 
 A skill runs in a non-interactive Claude Code session, as `CONTRIBUTING.md` says. Each session uses about 500 MB, so run one at a time. Drive the scenarios of one feature file on one test issue, one session after another. Open each test issue in `<test repo>` only:
