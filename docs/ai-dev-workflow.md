@@ -169,7 +169,7 @@ Before it stops, the AI always leaves a state you can see. It may stop in only 4
 - It breaks a requirement written in the issue.
 - It breaks an existing feature.
 - A completion condition or an acceptance scenario fails verification on the app.
-- A completion condition or an acceptance scenario was neither verified nor marked as after the release or not tested with a reason. After the release means that a test can run only after ship's own steps: the merge, and the `release` and `deploy` that `[ship]` in `.s10x.toml` sets. A test that also needs a step that ship does not take, such as a manual promotion, is marked as not tested, with that step named.
+- A completion condition or an acceptance scenario was neither verified nor marked as after the release or not tested with a reason. After the release means that a test needs only ship's own steps before it can run. These steps are the merge, and the `release` and `deploy` that `[ship]` in `.s10x.toml` sets. A test that also needs another step, such as a manual promotion, is marked as not tested, with that step named.
 - It brings a data, security or release risk.
 
 **When to post an exception card**:

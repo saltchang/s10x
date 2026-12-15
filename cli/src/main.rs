@@ -386,9 +386,9 @@ fn main() {
         Cmd::Metrics { json } => metrics::metrics(json),
         Cmd::Init { noconfirm } => init::init(noconfirm),
         Cmd::Doctor => doctor::doctor(),
-        Cmd::Update { beta, channel } => update::update(
-            &channel.unwrap_or_else(|| if beta { "beta" } else { "stable" }.into()),
-        ),
+        Cmd::Update { beta, channel } => {
+            update::update(&channel.unwrap_or_else(|| if beta { "beta" } else { "stable" }.into()))
+        }
         Cmd::Inbox { push } => inbox::inbox(push),
         Cmd::Triage {
             dry_run,

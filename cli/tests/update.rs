@@ -136,10 +136,15 @@ fn installs_any_branch_with_channel() {
     assert!(ok, "{out}");
     let log = t.log();
     assert!(
-        log.contains("cargo install --locked --git https://github.com/o/r.git --branch s10x/9-try s10x"),
+        log.contains(
+            "cargo install --locked --git https://github.com/o/r.git --branch s10x/9-try s10x"
+        ),
         "{log}"
     );
-    assert!(log.contains("claude plugin marketplace add o/r#s10x/9-try"), "{log}");
+    assert!(
+        log.contains("claude plugin marketplace add o/r#s10x/9-try"),
+        "{log}"
+    );
     assert!(out.contains("from the s10x/9-try channel"), "{out}");
 }
 
