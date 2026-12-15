@@ -169,7 +169,7 @@ s10x 核心不綁 Remote Control。只要你看得到 launcher 啟動的 session
 - 違反 issue 寫的需求。
 - 破壞既有功能。
 - 完成條件或驗收情境在應用程式上驗證失敗。
-- 完成條件或驗收情境既沒有驗證，也沒有標成上線後測試或沒測到並寫明原因。上線後測試指只能在 merge 或 release 之後執行的測試。
+- 完成條件或驗收情境既沒有驗證，也沒有標成上線後測試或沒測到並寫明原因。上線後測試指只需要 ship 自己的步驟就能執行的測試。ship 自己的步驟是 merge，以及 `.s10x.toml` 的 `[ship]` 設定的 `release` 與 `deploy`。測試還需要 ship 不做的步驟（例如手動 promote）時，標成沒測到，並寫明那個步驟。
 - 有資料、安全或上線風險。
 
 **什麼時候貼例外卡**：
@@ -221,7 +221,7 @@ s10x 核心不綁 Remote Control。只要你看得到 launcher 啟動的 session
 
 | 卡片 | 檢查項目 | 時間 |
 | --- | --- | --- |
-| Gate 卡（驗收） | ① 交付報告的每條變更與它的前後截圖或實際輸出（只改文件的變更不附）：行為與產出是否符合預期 ② AI 理解的目標對不對 ③ 交付報告 Decisions 裡的決定要不要推翻 ④ 卡片列出的沒測到項目與各自的原因：核准就是接受它們沒測到。只能在 merge 或 release 之後執行的測試，AI 不問你。卡片列出這些測試，ship 在上線後執行它們。review 在應用程式上驗證每條完成條件與受影響的情境。review 留下驗證的證據。證據在證據 release | 約 10 分鐘 |
+| Gate 卡（驗收） | ① 交付報告的每條變更與它的前後截圖或實際輸出（只改文件的變更不附）：行為與產出是否符合預期 ② AI 理解的目標對不對 ③ 交付報告 Decisions 裡的決定要不要推翻 ④ 卡片列出的沒測到項目與各自的原因：核准就是接受它們沒測到。第 4 節定義的上線後測試，AI 不問你。卡片列出這些測試，ship 在上線後執行它們。review 在應用程式上驗證每條完成條件與受影響的情境。review 留下驗證的證據。證據在證據 release | 約 10 分鐘 |
 | 例外卡 | ① 風險是什麼 ② 1 到 3 個有編號的選項和推薦，以及上線有風險時的還原方式 ③ 選一個。卡片只有一個選項時，回「核准」就照做 | 約 5 分鐘 |
 
 - **找出同類問題**：AI 改到一個地方時，要找出所有類似的地方。在這張 issue 範圍內的地方，AI 一起改。範圍外的地方，AI 不改。問題在真實使用的正常路徑上會發生、而且現有流程沒有處理它時，AI 把它寫在交付報告的 Followups，由你決定要不要開 issue。AI 不自己開 issue。不符合這兩個條件時，AI 把問題與理由寫在交付報告的 Decisions。
@@ -653,7 +653,7 @@ plugin 自帶三個 hook：
 
 **`s10x update`**（不會直接改 repo 裡的檔案）：
 
-1. 以 Claude Code 記錄的 s10x marketplace 來源為更新來源。不詢問就從預設 branch 編譯安裝 CLI。失敗時，update 停止。
+1. 以 Claude Code 記錄的 s10x marketplace 來源為更新來源。不詢問就從預設 branch 編譯安裝 CLI。加上 `--channel <branch>` 時，update 改從那個 branch 安裝 CLI 和 plugin。失敗時，update 停止。
 2. 更新 s10x marketplace。顯示 s10x plugin 目前與最新的 commit，以及兩者之間改到 plugin 檔案的 commit 標題。接著直接在使用者層更新 plugin。
 3. 讀 repo 清單，列出 `AGENTS.md` 的 `## s10x` 段落與新版不同或不存在的 repo。update 提示你到這些 repo 執行 `s10x init`。有這種 repo 時，update 也印出一段給 coding agent 的提示。提示列出這些 repo。提示也指向這次更新的 marketplace clone 裡的[遷移說明](./migrating.zh-TW.md)。遷移說明寫著 agent 的步驟。
 4. 在執行過 init 的 repo 裡執行時，最後執行 `s10x doctor`。

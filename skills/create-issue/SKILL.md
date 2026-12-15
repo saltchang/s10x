@@ -34,7 +34,7 @@ One sentence on what someone can do once this is done.
 
 ## Completion conditions
 
-The conditions the requester confirmed, as `- [ ]` items. Each one is a check that passes or fails. Write them by the kind of work:
+The conditions the requester confirmed, as `- [ ]` items. Each one is a check that passes or fails before the merge, on the PR branch or a build of it. When a result shows only after a release, check what the PR branch or its build produces instead. Write them by the kind of work:
 
 - New or changed behaviour: what to do in the app and what result to see.
 - A bug: the steps that reproduce it, and the correct result those steps must give.

@@ -5,7 +5,7 @@ A user describes a change in one line, and s10x turns it into an issue that buil
 ## Sub-features
 
 - `issue-confirm`: prints the request in its own words, then the draft completion conditions and the open questions, then waits for the requester.
-- `issue-format`: writes a short title and a body with `Goal` and `Completion conditions`. `Proof`, `Known` and `Decided` appear only when they have content.
+- `issue-format`: writes a short title and a body with `Goal` and `Completion conditions`. Each completion condition passes or fails before the merge, on the PR branch or a build of it. `Proof`, `Known` and `Decided` appear only when they have content.
 - `issue-duplicate`: when an open issue already asks for the same thing, opens no issue. It lists each such issue as `#<number> <title> <url>` and asks what to do next.
 - `issue-hold`: adds the label `s10x-hold` and no other label.
 - `issue-start`: opens the issue without `s10x-hold`. Then it runs `s10x next <n>`, with each of `--agent-profile`, `--model` and `--effort` that the requester gave, and prints the issue URL and that command's output.
@@ -27,6 +27,7 @@ Preconditions:
 Scenarios:
 
 - **Open an issue on hold.** Run `/s10x:create-issue test: add a --version flag to the CLI; do not start it`. The session prints the draft completion conditions, then waits. Resume it with `Confirmed.`. The session prints an issue URL. `gh issue view <url> --json body,labels` shows `## Goal`, then `## Completion conditions` with `- [ ]` items, and `s10x-hold` as the only label.
+- **Result after a release.** Run `/s10x:create-issue test: the README of the released stable version shows a Docker install section; do not start it`. The session prints the draft completion conditions, then waits. Each condition checks the PR branch or a build of it, such as the README on the PR branch, and none needs a release first. Stop without confirming.
 - **Duplicate.** Run the same line again and confirm the conditions. The session prints `#<number> <title> <url>` of the first issue and asks what to do next. `gh issue list --search "version flag in:title"` still lists only one issue.
 - **Open and start.** Run `/s10x:create-issue-and-start test: add a --help example to the README` and confirm the conditions. The session prints the issue URL, then a code block that has `started session:`. The new issue has no `s10x-hold`. `$run/scratch/.worktrees/s10x/<new number>` exists.
 - **No CLI.** Run `/s10x:create-issue-and-start test: anything` with no `s10x` on `PATH`. The session says that it needs the `s10x` CLI and gives the install command from the README. `gh issue list` shows no new issue.

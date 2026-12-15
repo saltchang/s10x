@@ -169,7 +169,7 @@ Before it stops, the AI always leaves a state you can see. It may stop in only 4
 - It breaks a requirement written in the issue.
 - It breaks an existing feature.
 - A completion condition or an acceptance scenario fails verification on the app.
-- A completion condition or an acceptance scenario was neither verified nor marked as after the release or not tested with a reason. After the release means that a test can run only after the merge or the release.
+- A completion condition or an acceptance scenario was neither verified nor marked as after the release or not tested with a reason. After the release means that a test needs only ship's own steps before it can run. These steps are the merge, and the `release` and `deploy` that `[ship]` in `.s10x.toml` sets. A test that also needs another step, such as a manual promotion, is marked as not tested, with that step named.
 - It brings a data, security or release risk.
 
 **When to post an exception card**:
@@ -221,7 +221,7 @@ Reply: run s10x next 42 and type approve or your feedback
 
 | Card | What to check | Time |
 | --- | --- | --- |
-| Gate card (acceptance) | ① Each change in the delivery report with its before and after screenshots or real output (none for a change to docs only): do the behaviour and the output match what you expect? ② Is the goal as the AI understands it right? ③ Should any decision under Decisions in the delivery report be overturned? ④ The items not tested, each with its reason, listed on the card: approving accepts them as not tested. The AI does not ask you about a test that can run only after the merge or the release. The card lists it, and ship runs it after the release. Review verifies each completion condition and each affected scenario on the app and keeps the evidence. The evidence is in the evidence release | about 10 minutes |
+| Gate card (acceptance) | ① Each change in the delivery report with its before and after screenshots or real output (none for a change to docs only): do the behaviour and the output match what you expect? ② Is the goal as the AI understands it right? ③ Should any decision under Decisions in the delivery report be overturned? ④ The items not tested, each with its reason, listed on the card: approving accepts them as not tested. The AI does not ask you about a test after the release, as section 4 defines it. The card lists it, and ship runs it after the release. Review verifies each completion condition and each affected scenario on the app and keeps the evidence. The evidence is in the evidence release | about 10 minutes |
 | Exception card | ① What is the risk? ② 1 to 3 numbered options with a recommendation, and how to undo the release when the release is at risk ③ Pick one. When the card has only one option, `approve` carries it out | about 5 minutes |
 
 - **Find problems of the same kind**: when the AI changes one place, it finds every similar place. It changes those within the issue's scope, and leaves those outside it. When the problem happens on the normal path of real use, and the current flow does not handle it, the AI writes it under Followups in the delivery report, and you decide whether to open an issue. The AI never opens an issue itself. When the problem meets neither of these two conditions, the AI writes it with its reason under Decisions in the delivery report.
@@ -653,7 +653,7 @@ The plugin has three hooks:
 
 **`s10x update`** (it never changes files in a repo directly):
 
-1. Uses the s10x marketplace source that Claude Code recorded as the update source. Builds and installs the CLI from the default branch without asking. When that fails, update stops.
+1. Uses the s10x marketplace source that Claude Code recorded as the update source. Builds and installs the CLI from the default branch without asking. With `--channel <branch>`, update installs the CLI and the plugin from that branch instead. When that fails, update stops.
 2. Updates the s10x marketplace. Shows the s10x plugin's current and newest commits, and the titles of the commits between them that change plugin files. Then updates the plugin at user scope directly.
 3. Reads the repo list and lists the repos whose `## s10x` section in `AGENTS.md` differs from the new version or does not exist. update tells you to run `s10x init` in these repos. When there are such repos, update also prints a prompt for a coding agent. The prompt lists these repos, and points to the [migration notes](./migrating.md) in the marketplace clone of this update. The migration notes hold the agent's steps.
 4. When it runs in a repo that ran init, it finally runs `s10x doctor`.

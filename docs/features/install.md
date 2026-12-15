@@ -1,6 +1,6 @@
 # Install and update
 
-A user installs the stable channel of the `s10x` CLI and the s10x Claude Code plugin with one command, then updates both with `s10x update`. `s10x update --beta` switches to the beta channel. When a required tool is missing, the install stops before it changes anything. `s10x update` also lists the repos whose `## s10x` section in `AGENTS.md` is out of date. When such repos exist, it prints a prompt that has a coding agent update them. Last, it runs `s10x doctor` in the current repo. `s10x --version` shows which version, channel and commit of the CLI and of the plugin are installed.
+A user installs the stable channel of the `s10x` CLI and the s10x Claude Code plugin with one command, then updates both with `s10x update`. `s10x update --beta` switches to the beta channel. `s10x update --channel <branch>` installs from any branch, such as a PR branch to test. When a required tool is missing, the install stops before it changes anything. `s10x update` also lists the repos whose `## s10x` section in `AGENTS.md` is out of date. When such repos exist, it prints a prompt that has a coding agent update them. Last, it runs `s10x doctor` in the current repo. `s10x --version` shows which version, channel and commit of the CLI and of the plugin are installed.
 
 ## Sub-features
 
@@ -8,6 +8,7 @@ A user installs the stable channel of the `s10x` CLI and the s10x Claude Code pl
 - `install-run`: installs the CLI from the stable channel on GitHub and installs the plugin in user scope. Running it again updates both.
 - `update-cli`: installs the latest CLI of the stable channel from the source of the s10x marketplace in Claude Code.
 - `update-beta`: `s10x update --beta` installs the latest CLI and plugin of the beta channel. When the marketplace follows a channel other than the one to install, it adds the marketplace again with the channel to install, then installs the plugin.
+- `update-channel`: `s10x update --channel <branch>` installs the latest CLI and plugin of that branch, in the same way as `update-beta`. A branch name may contain `/`.
 - `update-plugin`: updates the plugin in user scope and lists the titles of the new commits. When the plugin is already the latest version, it says so.
 - `update-stale`: among the repos where `s10x init` has run, lists those whose `## s10x` section differs from the one this CLI version writes.
 - `update-migrate`: when out-of-date repos exist, prints a prompt for a coding agent. The prompt lists those repos. The prompt also points to [`docs/migrating.md`](../migrating.md) in the marketplace clone. With no out-of-date repo, it prints no prompt.
@@ -18,7 +19,7 @@ A user installs the stable channel of the `s10x` CLI and the s10x Claude Code pl
 
 - Run the install command from the README: `curl -fsSL https://raw.githubusercontent.com/<owner>/<repo>/main/install.sh | sh`.
 - Run `sh install.sh` in a checkout.
-- Run `s10x update` or `s10x update --beta` in a terminal.
+- Run `s10x update`, `s10x update --beta` or `s10x update --channel <branch>` in a terminal.
 - Run `s10x --version` in a terminal.
 
 ## Driving it with verify-s10x
@@ -42,11 +43,13 @@ Scenarios:
 - **Beta channel.** Run `s10x update --beta`. The output has `installed the s10x plugin from the beta channel: restart Claude Code`. The `s10x` entry of `claude plugin marketplace list --json` has `"ref": "beta"`. Run `s10x update` again. The output has `installed the s10x plugin from the stable channel`, and the `ref` of that entry becomes `stable`.
 - **Version of a local build.** Run `s10x --version` with the built CLI. The first line is `s10x CLI <version in cli/Cargo.toml> (<git rev-parse --short=7 HEAD>, not installed from a channel)`. Then comes an empty line and `Claude Code Plugin`. Each later line is `- Profile <config directory>: <channel> channel, <commit>`, with the first 7 characters of `gitCommitSha` in that directory's `plugins/installed_plugins.json`. `s10x -V` prints the same.
 - **Version after an update.** After the beta channel scenario, run `command -v s10x` to find the installed CLI, then run it with `--version`. The first line ends with `(stable channel, <commit>)`, with the commit of origin's `stable` branch.
+- **Any branch as the channel.** Push the branch under test, then install it in an isolated home as the install and update flow part of verify-s10x says. `s10x --version` there prints `(<branch> channel, <commit>)` on the first line, with the branch's head commit, and the same branch and commit on each plugin line. The CLI and plugin outside the isolated home stay the same.
+- **Channel with beta.** Run `s10x update --channel x --beta`. The exit code is `2`, and standard error has `the argument '--channel <BRANCH>' cannot be used with '--beta'`. Nothing is installed.
 - **Outside a repo.** Run `s10x update` in `$HOME/s10x-verify-outside`. The output has `skipped s10x doctor: s10x init has not run in the current directory's repo`. When the CLI and the plugin both update, the exit code is `0`. Then delete the directory with `rmdir "$HOME/s10x-verify-outside"`.
 
 ## Gotchas
 
-- Both entry points install the CLI and the plugin from the `stable` or `beta` branch on GitHub, not from the checkout. To verify a change in the checkout, install the channel's version first, then run the checkout's script or program.
+- Both entry points install the CLI and the plugin from a branch on GitHub, not from the checkout. Only `--channel` can install the branch under test, once it is pushed. To verify a change in the checkout, install the channel's version first, then run the checkout's script or program.
 - Install and `s10x update` fail while the repo has no `stable` branch. The first promote creates it. The first release creates the `beta` branch.
 - After `s10x update` installs the CLI, it runs the remaining steps with the first `s10x` on `PATH`. When the built CLI comes first, those steps run the checkout's code.
 - `cargo install` compiles the CLI, which takes a few minutes and uses a lot of memory. On a machine with little free memory, run it under a memory cap.
