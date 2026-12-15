@@ -41,8 +41,7 @@ Scenarios:
 - **Doctor before init.** Run `s10x doctor`. One line is `✗ init record: s10x init has not run in this clone`, and the next line is an indented `fix: s10x init`. The last line is `s10x: <count> checks failed`. The exit code is `1`.
 - **No terminal.** Run `s10x init < /dev/null`. The output has `s10x init makes these changes:` and a diff of `== .git/info/exclude`. The diff has `+.worktrees/`, `+.s10x/evidence/` and `+.s10x/rules/`. Standard error ends with `s10x: no terminal, so nothing was written: run s10x init in a terminal, or run s10x init --noconfirm`. The exit code is `1`. `$run/clone/.git/info/exclude` has not changed.
 - **Not on the default branch.** Run `git -C "$run/clone" switch -c verify-branch`, then run `s10x init < /dev/null`. Standard error has `s10x: the repo's main working tree is not on <default>: switch back to <default> first` and a `fix:` line with `switch`. Nothing is written. Then switch back to the default branch.
-- **Write without asking.** Run `s10x init --noconfirm`. The exclude file has `.worktrees/`, `.s10x/evidence/` and `.s10x/rules/`. The doctor part of the output has `✓ init record`. `~/.config/s10x/repos` has a line with the path of `$run/clone`.
-- **Run again.** Run `s10x init --noconfirm` again. The output has `nothing to write`, followed by the doctor check lines.
+- **Write without asking.** Run `s10x init --noconfirm`. The exclude file has `.worktrees/`, `.s10x/evidence/` and `.s10x/rules/`. The doctor part of the output has `✓ init record`. `~/.config/s10x/repos` has a line with the path of `$run/clone`. Run `s10x init --noconfirm` again. The output has `nothing to write`, followed by the doctor check lines.
 - **Instruction section.** Delete `$run/clone/CLAUDE.md` and the `## s10x` section of `$run/clone/AGENTS.md`. Run `s10x init --noconfirm`. The plan has `== AGENTS.md` and `== CLAUDE.md (new)`. `AGENTS.md` has a `## s10x` section whose text starts with `This repo uses s10x.`. The content of `CLAUDE.md` is `@AGENTS.md`. Then restore the files written.
 - **New repo config.** Delete `$run/clone/.s10x.toml` and run `s10x init --noconfirm`. The output has the following, in order:
   - `reading the repo to propose lint and smoke (setup agent, at most 5 minutes)`;
@@ -52,6 +51,7 @@ Scenarios:
   - the doctor check lines.
 
   `git -C "$run/clone" log -1` shows no new commit. Do not run the printed command. Then restore the files written.
+- **Agent profiles.** Save the profile to `$run/profile.toml`, then remove its `[agent_profiles]` table. Run `s10x doctor`. One line is `✗ agent profiles:` with each Claude Code config directory that has the s10x plugin, and the next line is `fix: s10x init`. Run `s10x init < /dev/null`. The diff of `== ~/.config/s10x/profile.toml` has `+[agent_profiles]` and one line for each of those directories, such as `+default = "~/.claude"`. A directory that matches `~/.claude-*` without the s10x plugin is not in either output. Restore the profile from `$run/profile.toml`.
 - **Check the config.** Run `/s10x:setup` in `$run/clone`. The session lists each value that cannot work, with its key and the reason, or says that no value is unusable. It shows the result of `lint`. It proposes a value with its source for each key not set, then waits. Until the requester agrees, `git -C "$run/clone" status --short` shows no change.
 
 ## Gotchas
@@ -61,4 +61,5 @@ Scenarios:
 - When the repo lacks a label, `s10x init --noconfirm` creates it on GitHub.
 - When origin has an unmerged PR that `s10x init` opened and this run would write repo files, `s10x init` stops and lists that PR. The scenario then fails, with that reason.
 - The doctor checks for CI and the push webhook depend on the repo and the profile. A `✗` on a check that no scenario names is a problem of the environment, not a scenario failure.
+- The agent profiles scenario needs the s10x plugin in at least two config directories. With only one, doctor passes the check, init lists no table, and the scenario fails with that reason.
 - When a scenario needs a profile key to be empty or a label to be missing, and the machine already has it, the scenario fails, with that reason.
