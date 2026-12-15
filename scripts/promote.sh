@@ -24,7 +24,7 @@ if git rev-parse -q --verify refs/remotes/origin/stable >/dev/null; then
 fi
 # install.sh and s10x update download the stable binaries from the latest release, which promote reuses as they are.
 binaries=$(gh release view "$tag" --json assets --jq '[.assets[].name | select(startswith("s10x-") or . == "SHA256SUMS")] | length')
-if [ "$binaries" -lt 5 ]; then
+if ! [ "$binaries" -ge 5 ] 2>/dev/null; then
   echo "promote: $tag lacks its binaries; run the release workflow with tag $tag first" >&2
   exit 1
 fi

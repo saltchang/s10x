@@ -1,48 +1,125 @@
 mod common;
 use common::{calls, fake_tools, repo_root, TempDir};
-use std::{fs, os::unix::fs::PermissionsExt, process::Command};
+use std::{fs, os::unix::fs::PermissionsExt, path::Path, process::Command};
 
-// Runs install.sh with only fake `tools` on PATH.
-fn run(tools: &[&str]) -> (i32, String, Vec<String>) {
-    let dir = TempDir::new("install-sh");
+// A curl that logs its call and writes the file named by -o: SHA256SUMS lists the files downloaded before it,
+// or a wrong sum when `sums` is "bad"; any other file gets fixed bytes.
+fn fake_curl(bin: &Path, log: &Path, sums: &str) {
+    let path = bin.join("curl");
+    fs::write(
+        &path,
+        format!(
+            "#!/bin/sh\necho \"curl $*\" >> \"{}\"\nwhile [ $# -gt 1 ]; do [ \"$1\" = -o ] && out=$2; shift; done\ncase $out in\n  */SHA256SUMS) (cd \"${{out%/*}}\" && sha256sum s10x-*) > \"$out\"; [ {sums} = bad ] && sed -i 's/^./0/' \"$out\"; true ;;\n  *) echo binary > \"$out\" ;;\nesac\n",
+            log.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+struct Run {
+    status: i32,
+    stderr: String,
+    calls: Vec<String>,
+    dir: TempDir,
+}
+
+// Runs install.sh in a temporary HOME. The fakes in `bin` come first on PATH, then the system's tools,
+// unless `system` is false.
+fn run(dir: TempDir, system: bool) -> Run {
     let (bin, log) = (dir.0.join("bin"), dir.0.join("log"));
-    fake_tools(&bin, &log, tools, &[]);
+    let path = if system {
+        format!("{}:/usr/bin:/bin", bin.display())
+    } else {
+        bin.display().to_string()
+    };
     let out = Command::new("/bin/sh")
         .arg(repo_root().join("install.sh"))
         .env_clear()
-        .env("PATH", &bin)
+        .env("PATH", path)
+        .env("HOME", dir.0.join("home"))
         .output()
         .unwrap();
-    let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
-    (out.status.code().unwrap_or(-1), stderr, calls(&log))
+    Run {
+        status: out.status.code().unwrap_or(-1),
+        stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+        calls: calls(&log),
+        dir,
+    }
+}
+
+fn setup(sums: &str) -> TempDir {
+    let dir = TempDir::new("install-sh");
+    let (bin, log) = (dir.0.join("bin"), dir.0.join("log"));
+    fake_tools(&bin, &log, &["git", "claude"], &[]);
+    fake_curl(&bin, &log, sums);
+    dir
+}
+
+fn repo() -> String {
+    let script = fs::read_to_string(repo_root().join("install.sh")).unwrap();
+    script
+        .lines()
+        .find_map(|l| l.strip_prefix("repo="))
+        .unwrap()
+        .into()
 }
 
 #[test]
 fn installs_the_cli_and_the_plugin_at_user_scope() {
-    let script = fs::read_to_string(repo_root().join("install.sh")).unwrap();
-    let repo = script
-        .lines()
-        .find_map(|l| l.strip_prefix("repo="))
-        .unwrap();
-    let (status, stderr, calls) = run(&["git", "cargo", "claude"]);
-    assert_eq!(status, 0, "{stderr}");
+    let repo = repo();
+    let r = run(setup("good"), true);
+    assert_eq!(r.status, 0, "{}", r.stderr);
+    let (curls, rest): (Vec<_>, Vec<_>) = r.calls.iter().partition(|c| c.starts_with("curl "));
+    let base = format!("https://github.com/{repo}/releases/latest/download/");
+    assert_eq!(curls.len(), 2, "{curls:?}");
+    assert!(curls[0].contains(&format!("{base}s10x-")), "{curls:?}");
+    assert!(
+        curls[1].ends_with(&format!("{base}SHA256SUMS")),
+        "{curls:?}"
+    );
     assert_eq!(
-        calls,
+        rest,
         [
-            format!("cargo install --locked --git https://github.com/{repo} --branch stable s10x"),
-            format!("claude plugin marketplace add {repo}#stable"),
-            "claude plugin marketplace update s10x".into(),
-            "claude plugin install s10x@s10x --scope user".into(),
-            "claude plugin update s10x@s10x --scope user".into(),
+            &format!("claude plugin marketplace add {repo}#stable"),
+            "claude plugin marketplace update s10x",
+            "claude plugin install s10x@s10x --scope user",
+            "claude plugin update s10x@s10x --scope user",
         ]
+    );
+    let home = r.dir.0.join("home");
+    assert_eq!(
+        fs::read_to_string(home.join(".local/bin/s10x")).unwrap(),
+        "binary\n"
+    );
+    let record = fs::read_to_string(home.join(".config/s10x/install.json")).unwrap();
+    assert!(
+        record.starts_with(r#"{"channel":"stable","source":false,"path":""#),
+        "{record}"
+    );
+}
+
+#[test]
+fn stops_when_the_checksum_does_not_match() {
+    let r = run(setup("bad"), true);
+    assert_eq!(r.status, 1);
+    assert!(
+        r.stderr.contains("does not match SHA256SUMS"),
+        "{}",
+        r.stderr
+    );
+    assert!(!r.dir.0.join("home/.local/bin/s10x").exists());
+    assert!(
+        !r.calls.iter().any(|c| c.starts_with("claude ")),
+        "{:?}",
+        r.calls
     );
 }
 
 #[test]
 fn adds_the_marketplace_again_when_it_has_another_source() {
-    let dir = TempDir::new("install-sh");
+    let dir = setup("good");
     let (bin, log) = (dir.0.join("bin"), dir.0.join("log"));
-    fake_tools(&bin, &log, &["git", "cargo"], &[]);
     // A claude whose first `marketplace add` fails, as when the marketplace follows another branch.
     fs::write(
         bin.join("claude"),
@@ -52,29 +129,16 @@ fn adds_the_marketplace_again_when_it_has_another_source() {
         ),
     )
     .unwrap();
-    fs::set_permissions(bin.join("claude"), fs::Permissions::from_mode(0o755)).unwrap();
-    let out = Command::new("/bin/sh")
-        .arg(repo_root().join("install.sh"))
-        .env_clear()
-        .env("PATH", &bin)
-        .output()
-        .unwrap();
+    let r = run(dir, true);
+    assert_eq!(r.status, 0, "{}", r.stderr);
+    let adds = r.calls.iter().filter(|c| c.contains("marketplace add"));
+    assert_eq!(adds.count(), 2, "{:?}", r.calls);
     assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    let calls = calls(&log);
-    let adds: Vec<&String> = calls
-        .iter()
-        .filter(|c| c.contains("marketplace add"))
-        .collect();
-    assert_eq!(adds.len(), 2, "{calls:?}");
-    assert!(
-        calls
+        r.calls
             .iter()
             .any(|c| c == "claude plugin marketplace remove s10x"),
-        "{calls:?}"
+        "{:?}",
+        r.calls
     );
 }
 
@@ -82,19 +146,22 @@ fn adds_the_marketplace_again_when_it_has_another_source() {
 fn stops_before_changing_anything_when_a_tool_is_missing() {
     for (missing, link) in [
         ("git", "https://git-scm.com/downloads"),
-        ("cargo", "https://www.rust-lang.org/tools/install"),
+        ("curl", "https://curl.se/download.html"),
         ("claude", "https://code.claude.com/docs/en/setup"),
     ] {
-        let tools: Vec<_> = ["git", "cargo", "claude"]
+        let dir = TempDir::new("install-sh");
+        let tools: Vec<_> = ["git", "curl", "claude"]
             .into_iter()
             .filter(|t| *t != missing)
             .collect();
-        let (status, stderr, calls) = run(&tools);
-        assert_ne!(status, 0, "{missing}");
-        let line = stderr
+        fake_tools(&dir.0.join("bin"), &dir.0.join("log"), &tools, &[]);
+        let r = run(dir, false);
+        assert_ne!(r.status, 0, "{missing}");
+        let line = r
+            .stderr
             .lines()
             .find(|l| l.contains(missing) && l.contains(link));
-        assert!(line.is_some(), "{missing}: {stderr}");
-        assert!(calls.is_empty(), "{missing}: {calls:?}");
+        assert!(line.is_some(), "{missing}: {}", r.stderr);
+        assert!(r.calls.is_empty(), "{missing}: {:?}", r.calls);
     }
 }

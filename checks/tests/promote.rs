@@ -1,6 +1,6 @@
 mod common;
-use common::{calls, fake_tools, repo_root, TempDir};
-use std::{path::Path, process::Command};
+use common::{calls, repo_root, TempDir};
+use std::{fs, os::unix::fs::PermissionsExt, path::Path, process::Command};
 
 fn sh(dir: &Path, script: &str) -> String {
     let out = Command::new("/bin/sh")
@@ -44,10 +44,29 @@ fn setup(dir: &TempDir, stable: Option<&str>) -> std::path::PathBuf {
     work
 }
 
-/// Runs promote.sh with a fake `gh`; returns the exit status, the output and gh's calls.
+/// Runs promote.sh with a fake `gh` that counts `binaries` assets on the release; returns the exit status, the output
+/// and gh's calls.
 fn promote(dir: &TempDir, work: &Path, version: &str) -> (i32, String, Vec<String>) {
+    promote_with(dir, work, version, 5)
+}
+
+fn promote_with(
+    dir: &TempDir,
+    work: &Path,
+    version: &str,
+    binaries: u8,
+) -> (i32, String, Vec<String>) {
     let (bin, log) = (dir.0.join("bin"), dir.0.join("log"));
-    fake_tools(&bin, &log, &["gh"], &[]);
+    fs::create_dir_all(&bin).unwrap();
+    fs::write(
+        bin.join("gh"),
+        format!(
+            "#!/bin/sh\necho \"gh $*\" >> \"{}\"\n[ \"$1 $2\" = \"release view\" ] && echo {binaries}\ntrue\n",
+            log.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(bin.join("gh"), fs::Permissions::from_mode(0o755)).unwrap();
     let out = Command::new("/bin/sh")
         .arg(repo_root().join("scripts/promote.sh"))
         .arg(version)
@@ -79,9 +98,23 @@ fn points_the_stable_channel_at_a_newer_release() {
     assert_eq!(status, 0, "{out}");
     assert_eq!(stable(&work), "v0.10.0");
     assert_eq!(
-        calls,
-        ["gh release edit v0.10.0 --prerelease=false --latest"]
+        calls.last().unwrap(),
+        "gh release edit v0.10.0 --prerelease=false --latest"
     );
+}
+
+#[test]
+fn refuses_a_release_without_its_binaries() {
+    let dir = TempDir::new("promote");
+    let work = setup(&dir, Some("0.2.0"));
+    let (status, out, calls) = promote_with(&dir, &work, "0.10.0", 0);
+    assert_eq!(status, 1, "{out}");
+    assert!(out.contains("v0.10.0 lacks its binaries"), "{out}");
+    assert!(
+        !calls.iter().any(|c| c.contains("release edit")),
+        "{calls:?}"
+    );
+    assert_eq!(stable(&work), "v0.2.0");
 }
 
 #[test]
