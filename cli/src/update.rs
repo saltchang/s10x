@@ -113,7 +113,7 @@ fn build(url: &str, branch: &str, stage: &Path) -> R<PathBuf> {
     Ok(root.join("bin/s10x"))
 }
 
-/// The release asset suffix for a platform as `uname -s` and `uname -m` print it.
+/// The release asset suffix for a platform as `uname -s` and `uname -m` print it. install.sh has the same table.
 fn target(os: &str, arch: &str) -> Option<&'static str> {
     Some(match (os, arch) {
         ("Linux", "x86_64") => "x86_64-unknown-linux-musl",

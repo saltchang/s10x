@@ -3,13 +3,13 @@ use common::{calls, fake_tools, repo_root, TempDir};
 use std::{fs, os::unix::fs::PermissionsExt, path::Path, process::Command};
 
 // A curl that logs its call and writes the file named by -o: SHA256SUMS lists the files downloaded before it,
-// or a wrong sum when `sums` is "bad"; any other file gets fixed bytes.
+// or a wrong sum when `sums` is "bad"; any other file gets fixed bytes. With `sums` "missing", every download fails.
 fn fake_curl(bin: &Path, log: &Path, sums: &str) {
     let path = bin.join("curl");
     fs::write(
         &path,
         format!(
-            "#!/bin/sh\necho \"curl $*\" >> \"{}\"\nwhile [ $# -gt 1 ]; do [ \"$1\" = -o ] && out=$2; shift; done\ncase $out in\n  */SHA256SUMS) (cd \"${{out%/*}}\" && sha256sum s10x-*) > \"$out\"; [ {sums} = bad ] && sed -i 's/^./0/' \"$out\"; true ;;\n  *) echo binary > \"$out\" ;;\nesac\n",
+            "#!/bin/sh\necho \"curl $*\" >> \"{}\"\n[ {sums} = missing ] && exit 22\nwhile [ $# -gt 1 ]; do [ \"$1\" = -o ] && out=$2; shift; done\ncase $out in\n  */SHA256SUMS) (cd \"${{out%/*}}\" && sha256sum s10x-*) > \"$out\"; [ {sums} = bad ] && sed -i 's/^./0/' \"$out\"; true ;;\n  *) echo binary > \"$out\" ;;\nesac\n",
             log.display()
         ),
     )
@@ -19,17 +19,22 @@ fn fake_curl(bin: &Path, log: &Path, sums: &str) {
 
 struct Run {
     status: i32,
+    stdout: String,
     stderr: String,
     calls: Vec<String>,
     dir: TempDir,
 }
 
-// Runs install.sh in a temporary HOME. The fakes in `bin` come first on PATH, then the system's tools,
-// unless `system` is false.
+// Runs install.sh in a temporary HOME. The fakes in `bin` come first on PATH, then the install directory and the
+// system's tools, unless `system` is false.
 fn run(dir: TempDir, system: bool) -> Run {
     let (bin, log) = (dir.0.join("bin"), dir.0.join("log"));
     let path = if system {
-        format!("{}:/usr/bin:/bin", bin.display())
+        format!(
+            "{}:{}:/usr/bin:/bin",
+            bin.display(),
+            dir.0.join("home/.local/bin").display()
+        )
     } else {
         bin.display().to_string()
     };
@@ -42,6 +47,7 @@ fn run(dir: TempDir, system: bool) -> Run {
         .unwrap();
     Run {
         status: out.status.code().unwrap_or(-1),
+        stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
         stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
         calls: calls(&log),
         dir,
@@ -114,6 +120,30 @@ fn stops_when_the_checksum_does_not_match() {
         "{:?}",
         r.calls
     );
+}
+
+#[test]
+fn stops_when_the_channel_has_no_binaries() {
+    let r = run(setup("missing"), true);
+    assert_eq!(r.status, 1);
+    assert!(
+        r.stderr.contains("cannot download https://github.com/")
+            && r.stderr.contains("nothing was installed"),
+        "{}",
+        r.stderr
+    );
+    assert!(!r.dir.0.join("home/.local/bin/s10x").exists());
+}
+
+#[test]
+fn warns_when_another_s10x_comes_first_on_path() {
+    let dir = setup("good");
+    let bin = dir.0.join("bin");
+    fake_tools(&bin, &dir.0.join("log"), &["s10x"], &[]);
+    let r = run(dir, true);
+    assert_eq!(r.status, 0, "{}", r.stderr);
+    let line = format!("s10x install: {}/s10x comes before", bin.display());
+    assert!(r.stdout.contains(&line), "{}", r.stdout);
 }
 
 #[test]

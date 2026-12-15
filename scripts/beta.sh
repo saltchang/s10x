@@ -41,5 +41,5 @@ if [ "$dry" = --dry-run ]; then
 fi
 gh pr merge "$number" --squash --match-head-commit "$head"
 gh workflow run release.yml --ref main
-gh workflow run canary.yml --ref main
+gh workflow run canary.yml --ref main -f tag=canary
 echo "beta: merged release PR #$number ($title)"

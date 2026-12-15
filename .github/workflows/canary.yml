@@ -8,8 +8,8 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: The tag and branch to publish to
-        default: canary
+        description: The tag and branch to publish to; canary publishes to every canary user
+        required: true
 
 permissions:
   contents: write

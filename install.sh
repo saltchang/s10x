@@ -23,6 +23,7 @@ main() {
 
   channel=${S10X_CHANNEL:-stable}
   dir=${S10X_INSTALL_DIR:-$HOME/.local/bin}
+  # The same table is target() in cli/src/update.rs.
   case "$(uname -s) $(uname -m)" in
     "Linux x86_64") target=x86_64-unknown-linux-musl ;;
     "Linux aarch64" | "Linux arm64") target=aarch64-unknown-linux-musl ;;
@@ -53,8 +54,14 @@ main() {
   # Staged in the same directory, so the move that installs the binary is atomic.
   stage=$(mktemp -d "$dir/.s10x-install-XXXXXX")
   trap 'rm -rf "$stage"' EXIT
-  curl -fsSL --retry 2 -o "$stage/s10x-$target" "$url/s10x-$target"
-  curl -fsSL --retry 2 -o "$stage/SHA256SUMS" "$url/SHA256SUMS"
+  get() {
+    if ! curl -fsSL --retry 2 -o "$stage/$1" "$url/$1"; then
+      echo "s10x install: cannot download $url/$1; nothing was installed. When the $channel channel has no binaries yet, pick another channel with S10X_CHANNEL." >&2
+      exit 1
+    fi
+  }
+  get "s10x-$target"
+  get SHA256SUMS
   want=$(awk -v f="s10x-$target" '$2 == f { print $1 }' "$stage/SHA256SUMS")
   got=$( (sha256sum "$stage/s10x-$target" 2>/dev/null || shasum -a 256 "$stage/s10x-$target") | awk '{ print $1 }')
   if [ -z "$want" ] || [ "$want" != "$got" ]; then
@@ -78,7 +85,11 @@ main() {
   claude plugin update s10x@s10x --scope user
 
   case ":$PATH:" in
-    *":$dir:"*) ;;
+    *":$dir:"*)
+      # An s10x that cargo installed before binaries existed may come first on PATH.
+      found=$(command -v s10x)
+      [ "$found" = "$dir/s10x" ] || echo "s10x install: $found comes before $dir/s10x on PATH; remove it, such as with cargo uninstall s10x."
+      ;;
     *) echo "s10x install: add $dir to PATH to run s10x." ;;
   esac
   echo "s10x install: done. Restart Claude Code to load the s10x plugin."
