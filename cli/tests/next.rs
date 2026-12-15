@@ -1736,3 +1736,21 @@ fn starts_the_default_config_dir_without_the_variable() {
         assert_eq!(config_dir(&t), work.display().to_string());
     }
 }
+
+#[test]
+fn an_issue_that_remembers_an_agent_profile_still_needs_the_table() {
+    let t = T::new();
+    let work = claude_home(&t, ".claude-work", true);
+    claude_home(&t, ".claude", true);
+    t.profile(&format!(
+        "[agent_profiles]\nwork = \"{}\"\n",
+        work.display()
+    ));
+    assert!(t.s10x(&t.repo, &["next", "7"]).0);
+    t.profile("");
+    let (ok, out) = t.s10x(&t.repo, &["next", "7"]);
+    assert!(
+        !ok && out.contains("~/.claude, ~/.claude-work") && out.contains("s10x init"),
+        "{out}"
+    );
+}

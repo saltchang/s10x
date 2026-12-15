@@ -385,14 +385,14 @@ fn profile_keys() -> R<Option<(PathBuf, String, String)>> {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(e) => {
-            println!("cannot read the profile, so launcher, attach and send are not added: fix ~/.config/s10x/profile.toml first ({e})\n");
+            println!("cannot read the profile, so launcher, attach, send and agent_profiles are not added: fix ~/.config/s10x/profile.toml first ({e})\n");
             return Ok(None);
         }
     };
     let table: toml::Table = match text.parse() {
         Ok(t) => t,
         Err(e) => {
-            println!("the profile has a format error, so launcher, attach and send are not added: fix ~/.config/s10x/profile.toml first ({e})\n");
+            println!("the profile has a format error, so launcher, attach, send and agent_profiles are not added: fix ~/.config/s10x/profile.toml first ({e})\n");
             return Ok(None);
         }
     };
@@ -401,7 +401,7 @@ fn profile_keys() -> R<Option<(PathBuf, String, String)>> {
         match table.get(key) {
             Some(v) if v.is_str() => {}
             Some(_) => {
-                println!("{key} in the profile is not a string, so launcher, attach and send are not added: fix {key} in ~/.config/s10x/profile.toml first\n");
+                println!("{key} in the profile is not a string, so launcher, attach, send and agent_profiles are not added: fix {key} in ~/.config/s10x/profile.toml first\n");
                 return Ok(None);
             }
             None => lacking.push(key),

@@ -1425,7 +1425,11 @@ fn config_dirs() -> Vec<(String, String)> {
         .collect();
     paths.sort();
     paths.insert(0, home.join(".claude"));
-    paths.extend(env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from));
+    paths.extend(
+        env::var_os("CLAUDE_CONFIG_DIR")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute()),
+    );
     let mut found: Vec<(String, String)> = Vec::new();
     for path in paths {
         // shortcut: reads Claude Code's record of installed plugins instead of running `claude plugin list` for each directory; switch if Claude Code moves that file.
@@ -1439,12 +1443,20 @@ fn config_dirs() -> Vec<(String, String)> {
             continue;
         }
         let file = path.file_name().unwrap_or_default().to_string_lossy();
-        let name = match file.strip_prefix(".claude-") {
+        let base = match file.strip_prefix(".claude-") {
             Some(suffix) => suffix,
             None if file == ".claude" => "default",
             None => file.trim_start_matches('.'),
         };
-        found.push((name.to_string(), raw));
+        // A CLAUDE_CONFIG_DIR outside the home directory can have the base name of one inside it.
+        let mut name = base.to_string();
+        for i in 2.. {
+            if !found.iter().any(|(n, _)| *n == name) {
+                break;
+            }
+            name = format!("{base}-{i}");
+        }
+        found.push((name, raw));
     }
     found
 }
@@ -1486,9 +1498,12 @@ fn config_path(raw: &str) -> PathBuf {
 /// Fails when the profile lists at least two and neither names one, or when the name is not in the profile.
 fn agent_profile(wanted: Option<&str>, remembered: Option<&str>) -> R<Option<String>> {
     let all = agent_profiles()?;
+    if all.is_empty() {
+        agent_profiles_setup()?;
+    }
     let names: Vec<&str> = all.iter().map(|(k, _)| k.as_str()).collect();
     let name = match (wanted.or(remembered), &names[..]) {
-        (None, []) => return agent_profiles_setup().map(|_| None),
+        (None, []) => return Ok(None),
         (None, [one]) => one,
         (None, _) => {
             return Err(format!(

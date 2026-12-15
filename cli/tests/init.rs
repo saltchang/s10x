@@ -976,3 +976,18 @@ fn keeps_an_existing_agent_profile_table() {
     assert!(!out.contains("profile.toml"), "{out}");
     assert_eq!(fs::read_to_string(profile_path(&t)).unwrap(), old);
 }
+
+#[test]
+fn gives_each_agent_profile_its_own_name() {
+    let t = T::new("init");
+    t.profile(PROFILE);
+    t.claude_home(".claude", true);
+    t.claude_home(".claude-work", true);
+    let other = t.claude_home("other/.claude-work", true);
+    let var = other.display().to_string();
+    t.s10x_tty_env(&[("CLAUDE_CONFIG_DIR", &var)], &t.repo, &["init"], "y\n");
+    let p = profile(&t);
+    let table = p["agent_profiles"].as_table().unwrap();
+    assert_eq!(table["work"].as_str(), Some("~/.claude-work"));
+    assert_eq!(table["work-2"].as_str(), Some("~/other/.claude-work"));
+}
