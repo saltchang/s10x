@@ -1,0 +1,34 @@
+name: beta
+
+# Releases a beta version on Mondays, Wednesdays and Fridays at 01:00 UTC, when there is something to release; see scripts/beta.sh.
+on:
+  schedule:
+    - cron: "0 1 * * 1,3,5"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Print the release PR it would merge, and merge nothing
+        type: boolean
+        default: true
+
+permissions:
+  actions: write
+  checks: read
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: beta
+  cancel-in-progress: false
+
+jobs:
+  beta:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: scripts/beta.sh ${{ inputs.dry_run && '--dry-run' || '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}

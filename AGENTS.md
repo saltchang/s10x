@@ -32,7 +32,7 @@ Run the tests and test each skill you change as `CONTRIBUTING.md` says.
 - Minimal v1: make the normal path work well. For unusual cases, the AI stops and asks the requester.
 - Scan anything posted to GitHub with `gitleaks` first.
 - Commit and PR titles use Conventional Commits. Reference issues as `Refs #N`. The workflow closes issues, so leave out `Closes` and `Fixes`.
-- After a PR merges into the default branch, run `s10x update`.
+- After a PR merges into the default branch, run `scripts/wait-canary.sh <merge commit>` as a background task. It waits until the canary release contains the merge commit, then runs `s10x update --canary`. When it fails, report the failure in the session only. Closing the issue does not wait for it.
 - Language: docs, PR descriptions and issues are in English.
 - Each doc that people read, other than `docs/features/`, also has a Traditional Chinese version named `<name>.zh-TW.md` next to it. The English version is the main one. The two versions link to each other. Change both in the same PR.
 - Docs never cite this repo's issue or PR numbers. Describe the change itself instead.

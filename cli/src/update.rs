@@ -1,37 +1,237 @@
-//! `s10x update [--beta | --channel <branch>]`: update the CLI and the s10x plugin to the newest version of the stable
-//! channel, of the beta channel with `--beta`, or of any branch with `--channel`, from the s10x marketplace's source. A
-//! channel is a branch of that repo. Then list repos whose `## s10x` section is stale with a prompt that has a coding
-//! agent update them, then run `s10x doctor`.
+//! `s10x update [--stable | --beta | --canary | --channel <branch>]`: update the CLI and the s10x plugin to the newest
+//! version of the current channel, or switch to another one. A channel is a GitHub release with prebuilt binaries and a
+//! branch of the s10x marketplace's source repo, which the plugin installs from. `--channel` builds the CLI of any
+//! branch from source instead. The new binary replaces the running one. Then list repos whose `## s10x` section is
+//! stale with a prompt that has a coding agent update them, then run `s10x doctor`.
 //! Changes no file in any repo.
 use crate::{
     agent_profile_dirs, doctor, each_config_dir, field, git, init, init_record, json_objects,
     main_dir, path_str, repo_list_text, run, R,
 };
+use serde_json::{json, Value};
 use std::{
     env, fs,
-    os::unix::process::CommandExt,
+    os::unix::{fs::PermissionsExt, process::CommandExt},
     path::{Path, PathBuf},
     process::Command,
 };
 
 const PLUGIN: &str = "s10x@s10x";
 
-pub fn update(channel: &str) -> R<()> {
+/// What the last `s10x update` or install recorded for one binary.
+pub struct Install {
+    pub channel: String,
+    /// Built from source with `--channel` rather than downloaded.
+    pub source: bool,
+}
+
+/// The record of the binary at `exe`, a canonical path: `~/.config/s10x/installs/<exe with each / as %>.json`.
+/// install.sh writes the same file.
+fn record_path(exe: &Path) -> Option<PathBuf> {
+    let name = format!("{}.json", exe.to_string_lossy().replace('/', "%"));
+    Some(
+        Path::new(&env::var_os("HOME")?)
+            .join(".config/s10x/installs")
+            .join(name),
+    )
+}
+
+/// The install record of the binary at `exe`, or None when there is none or it cannot be read.
+pub fn installed(exe: &Path) -> Option<Install> {
+    let text = fs::read_to_string(record_path(exe)?).ok()?;
+    let v: Value = serde_json::from_str(&text).ok()?;
+    Some(Install {
+        channel: v["channel"].as_str().filter(|c| !c.is_empty())?.into(),
+        source: v["source"].as_bool().unwrap_or(false),
+    })
+}
+
+/// `release` is `--stable`, `--beta` or `--canary`; `branch` is `--channel`. With neither, the current channel stays.
+pub fn update(release: Option<&str>, branch: Option<String>) -> R<()> {
     let m = marketplace(&crate::here()?)?;
+    let exe = env::current_exe()
+        .and_then(fs::canonicalize)
+        .map_err(|e| format!("cannot find the running s10x: {e}"))?;
+    let (channel, source) = match (release, branch) {
+        (Some(c), _) => (c.to_string(), false),
+        (None, Some(b)) => (b, true),
+        (None, None) => match installed(&exe) {
+            Some(i) => (i.channel, i.source),
+            // A CLI that cargo installed before binaries existed: stable and beta move to binaries.
+            None => match crate::version::cargo_channel() {
+                Some(c) => {
+                    let source = c != "stable" && c != "beta";
+                    (c, source)
+                }
+                None => ("stable".into(), false),
+            },
+        },
+    };
+    let dir = exe.parent().ok_or("the running s10x has no directory")?;
+    // The new binary is staged in the same directory, so the rename that replaces the running one is atomic.
+    let stage = dir.join(format!(".s10x-update-{}", std::process::id()));
+    fs::create_dir_all(&stage).map_err(|e| format!("cannot write to {}: {e}", dir.display()))?;
+    let new = if source {
+        build(&m.url, &channel, &stage)
+    } else {
+        download(&m, &channel, &stage)
+    };
+    let done = new.and_then(|new| {
+        fs::set_permissions(&new, fs::Permissions::from_mode(0o755))
+            .and_then(|_| fs::rename(&new, &exe))
+            .map_err(|e| format!("cannot replace {}: {e}", exe.display()))
+    });
+    fs::remove_dir_all(&stage).ok();
+    done.map_err(|e| format!("{e}; the CLI was not updated"))?;
+    record(&channel, source, &exe);
+    // The new CLI does the rest, so the sections it compares are its own.
+    let e = Command::new(&exe).args(["_update", &channel]).exec();
+    Err(format!("cannot run the new s10x: {e}"))
+}
+
+fn record(channel: &str, source: bool, exe: &Path) {
+    let Some(path) = record_path(exe) else { return };
+    let text = json!({ "channel": channel, "source": source });
+    if let Err(e) = fs::create_dir_all(path.parent().unwrap_or(Path::new("/")))
+        .and_then(|_| fs::write(&path, format!("{text}\n")))
+    {
+        println!("cannot record the channel in {}: {e}", path.display());
+    }
+}
+
+/// Builds the CLI of `branch` from source into `stage` and returns the binary.
+fn build(url: &str, branch: &str, stage: &Path) -> R<PathBuf> {
+    let root = stage.join("root");
     let status = Command::new("cargo")
         .args([
-            "install", "--locked", "--git", &m.url, "--branch", channel, "s10x",
+            "install", "--locked", "--git", url, "--branch", branch, "s10x", "--root",
         ])
+        .arg(&root)
+        // With the staging directory on PATH, cargo does not tell the user to add it.
+        .env(
+            "PATH",
+            env::join_paths(
+                std::iter::once(root.join("bin"))
+                    .chain(env::split_paths(&env::var_os("PATH").unwrap_or_default())),
+            )
+            .map_err(|e| e.to_string())?,
+        )
         // Fetch with the system git, which follows the user's git config such as an https-to-ssh rewrite.
         .env("CARGO_NET_GIT_FETCH_WITH_CLI", "true")
         .status()
-        .map_err(|e| format!("cannot run cargo; the CLI was not updated: {e}"))?;
+        .map_err(|e| format!("cannot run cargo: {e}"))?;
     if !status.success() {
-        return Err(format!("the CLI update failed ({status})"));
+        return Err(format!("the CLI build failed ({status})"));
     }
-    // The new CLI does the rest, so the sections it compares are its own.
-    let e = Command::new("s10x").args(["_update", channel]).exec();
-    Err(format!("cannot run the new s10x: {e}"))
+    Ok(root.join("bin/s10x"))
+}
+
+/// The release asset suffix for a platform as `uname -s` and `uname -m` print it. install.sh has the same table.
+fn target(os: &str, arch: &str) -> Option<&'static str> {
+    Some(match (os, arch) {
+        ("Linux", "x86_64") => "x86_64-unknown-linux-musl",
+        ("Linux", "aarch64" | "arm64") => "aarch64-unknown-linux-musl",
+        ("Darwin", "x86_64") => "x86_64-apple-darwin",
+        ("Darwin", "arm64" | "aarch64") => "aarch64-apple-darwin",
+        _ => return None,
+    })
+}
+
+/// Downloads the binary of `channel` for this platform into `stage`, checks it against the release's SHA256SUMS and
+/// returns it.
+fn download(m: &Market, channel: &str, stage: &Path) -> R<PathBuf> {
+    let uname = |flag| run(stage, "uname", &[flag]).unwrap_or_default();
+    let (os, arch) = (uname("-s"), uname("-m"));
+    let target = target(&os, &arch).ok_or_else(|| {
+        format!(
+            "there is no prebuilt s10x binary for {os} {arch}; build it from source with: cargo install --locked --git {} --branch {channel} s10x",
+            m.url
+        )
+    })?;
+    let repo = github_repo(m).ok_or(
+        "the s10x marketplace's source is not on GitHub, so there is no binary to download; build from a branch with s10x update --channel <branch>",
+    )?;
+    let base = match channel {
+        "stable" => format!("https://github.com/{repo}/releases/latest/download"),
+        "beta" => format!(
+            "https://github.com/{repo}/releases/download/{}",
+            beta_tag(&m.url)?
+        ),
+        tag => format!("https://github.com/{repo}/releases/download/{tag}"),
+    };
+    let asset = format!("s10x-{target}");
+    let get = |name: &str| {
+        let url = format!("{base}/{name}");
+        run(stage, "curl", &["-fsSL", "--retry", "2", "-o", name, &url])
+            .map_err(|e| format!("cannot download {url}: {e}"))
+    };
+    get(&asset)?;
+    get("SHA256SUMS")?;
+    let sums = fs::read_to_string(stage.join("SHA256SUMS")).map_err(|e| e.to_string())?;
+    let want = sums
+        .lines()
+        .find_map(|l| l.strip_suffix(&format!("  {asset}")))
+        .ok_or(format!(
+            "SHA256SUMS of the {channel} channel has no {asset}"
+        ))?;
+    let got = sha256(stage, &asset)?;
+    if got != want {
+        return Err(format!(
+            "the checksum of {asset} does not match SHA256SUMS of the {channel} channel"
+        ));
+    }
+    Ok(stage.join(asset))
+}
+
+/// The SHA-256 of `file` in `dir`, with sha256sum on Linux or shasum on macOS.
+fn sha256(dir: &Path, file: &str) -> R<String> {
+    run(dir, "sha256sum", &[file])
+        .or_else(|_| run(dir, "shasum", &["-a", "256", file]))
+        .map_err(|e| format!("cannot compute the checksum of {file}: {e}"))
+        .map(|out| {
+            out.split_whitespace()
+                .next()
+                .unwrap_or_default()
+                .to_string()
+        })
+}
+
+/// The newest beta release: the tag at the head of the beta branch, which the release workflow moves after it attaches
+/// the binaries. install.sh does the same.
+fn beta_tag(url: &str) -> R<String> {
+    let refs = git(
+        Path::new("/"),
+        &["ls-remote", url, "refs/heads/beta", "refs/tags/v*"],
+    )
+    .map_err(|e| format!("cannot read the beta channel from {url}: {e}"))?;
+    let lines: Vec<(&str, &str)> = refs.lines().filter_map(|l| l.split_once('\t')).collect();
+    let head = lines
+        .iter()
+        .find(|(_, r)| *r == "refs/heads/beta")
+        .ok_or(format!("{url} has no beta branch yet"))?
+        .0;
+    lines
+        .iter()
+        .filter(|(sha, _)| *sha == head)
+        .find_map(|(_, r)| r.strip_prefix("refs/tags/"))
+        .map(|t| t.trim_end_matches("^{}").to_string())
+        .ok_or(format!("no release tag points at the beta branch of {url}"))
+}
+
+/// `owner/name` of the marketplace's source on github.com, or None when it is elsewhere.
+fn github_repo(m: &Market) -> Option<String> {
+    let rest = [
+        "https://github.com/",
+        "git@github.com:",
+        "ssh://git@github.com/",
+    ]
+    .iter()
+    .find_map(|p| m.url.strip_prefix(p))?;
+    Some(
+        rest.trim_end_matches('/')
+            .trim_end_matches(".git")
+            .to_string(),
+    )
 }
 
 /// `s10x _update <channel>`: the steps after the CLI update, run by the new CLI.

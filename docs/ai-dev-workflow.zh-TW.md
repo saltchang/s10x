@@ -631,7 +631,7 @@ plugin 自帶三個 hook：
 
 **安裝方式**：
 
-- 一行安裝指令下載 repo 根目錄的 `install.sh` 並執行它。`install.sh` 用 `cargo install --git` 從 GitHub 預設 branch 編譯安裝 CLI。接著，它用 `claude plugin` 加入 marketplace。最後它在使用者層安裝 s10x plugin。之後用 `s10x update` 更新。CLI 用 Rust 寫，所以要先裝 Rust。預先編譯的執行檔之後再做。
+- 一行安裝指令下載 repo 根目錄的 `install.sh` 並執行它。`install.sh` 從 stable channel 的 GitHub release 下載該平台預先編譯的 CLI，用 release 的 `SHA256SUMS` 驗證它，再安裝到 `~/.local/bin`。接著，它用 `claude plugin` 加入 marketplace。最後它在使用者層安裝 s10x plugin。之後用 `s10x update` 更新。預先編譯的 binary 支援 Linux 與 macOS，各有 x64 與 arm64。在其他平台上，安裝會停下來，並印出從原始碼編譯 CLI 的 `cargo install` 指令。
 - s10x 的 git repo 本身就是 plugin marketplace。`s10x init` 不安裝 s10x plugin 或任何工具。工具缺少時，init 只列出來。
 
 **`s10x init` 做什麼**（可以重複執行。init 只改 s10x 自己的段落。寫入前，init 一次顯示所有變更，只問一次。帶上 `--noconfirm` 時，init 不問）：
@@ -653,7 +653,7 @@ plugin 自帶三個 hook：
 
 **`s10x update`**（不會直接改 repo 裡的檔案）：
 
-1. 以 Claude Code 記錄的 s10x marketplace 來源為更新來源。不詢問就從預設 branch 編譯安裝 CLI。加上 `--channel <branch>` 時，update 改從那個 branch 安裝 CLI 和 plugin。失敗時，update 停止。
+1. 以 Claude Code 記錄的 s10x marketplace 來源為更新來源。不詢問就下載目前 channel 預先編譯的 CLI，驗證 checksum，再取代正在執行的 binary。`--stable`、`--beta` 與 `--canary` 切換 channel。加上 `--channel <branch>` 時，update 改從那個 branch 用原始碼編譯 CLI，並從它安裝 plugin。失敗時，update 停止，binary 不變。
 2. 更新 s10x marketplace。顯示 s10x plugin 目前與最新的 commit，以及兩者之間改到 plugin 檔案的 commit 標題。接著直接在使用者層更新 plugin。
 3. 讀 repo 清單，列出 `AGENTS.md` 的 `## s10x` 段落與新版不同或不存在的 repo。update 提示你到這些 repo 執行 `s10x init`。有這種 repo 時，update 也印出一段給 coding agent 的提示。提示列出這些 repo。提示也指向這次更新的 marketplace clone 裡的[遷移說明](./migrating.zh-TW.md)。遷移說明寫著 agent 的步驟。
 4. 在執行過 init 的 repo 裡執行時，最後執行 `s10x doctor`。

@@ -12,15 +12,21 @@ The design and its reasons are in [docs/ai-dev-workflow.md](docs/ai-dev-workflow
 
 ## Install
 
-Install the tools in [Requirements](#requirements) and the [Rust toolchain](https://www.rust-lang.org/tools/install), then run:
+Install the tools in [Requirements](#requirements) and `curl`, then run:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/saltchang/s10x/main/install.sh | sh
 ```
 
-It installs the newest stable version of the `s10x` CLI and the s10x plugin for Claude Code at user scope. Restart Claude Code to load the plugin.
+It downloads the prebuilt `s10x` CLI of the newest stable version to `~/.local/bin`, checks it against the release's checksum, and installs the s10x plugin for Claude Code at user scope. Restart Claude Code to load the plugin. To put the CLI in another directory, set `S10X_INSTALL_DIR` to that directory. Prebuilt binaries exist for Linux and macOS, on x64 and arm64. On another platform, the install stops and prints the `cargo install` command that builds the CLI from source with the [Rust toolchain](https://www.rust-lang.org/tools/install).
 
-To update, run `s10x update`. To install the newest beta version instead, run `s10x update --beta`. To install from another branch of this repo, such as a pull request's branch to test it, run `s10x update --channel <branch>`. To see the installed version, channel and commit of the CLI and the plugin, run `s10x --version`. A maintainer makes a beta version stable after trying it. A CLI installed before `s10x update` existed needs the install command above once more.
+s10x has three channels. Each channel is a GitHub release with prebuilt binaries, and a branch of this repo that the plugin installs from:
+
+- `stable`: the release marked as Latest. A maintainer makes a beta version stable after trying it.
+- `beta`: the newest release. A workflow releases one on Mondays, Wednesdays and Fridays, when the default branch has a `feat` or `fix` commit since the last release.
+- `canary`: the `canary` pre-release, built from each commit on the default branch.
+
+To update, run `s10x update`. It stays on the current channel. To switch channels, run `s10x update --stable`, `s10x update --beta` or `s10x update --canary`. To install the CLI with the install command on another channel, set `S10X_CHANNEL` to `beta` or `canary`. To build the CLI from source from another branch of this repo, such as a pull request's branch to test it, run `s10x update --channel <branch>`. `s10x update` replaces the running `s10x` binary. To see the installed version, channel and commit of the CLI and the plugin, run `s10x --version`. A CLI installed before `s10x update` existed needs the install command above once more.
 
 `s10x update` lists the repos whose `## s10x` section in `AGENTS.md` is out of date. It also prints a prompt for those repos to paste into a coding agent. The prompt points the agent to [docs/migrating.md](docs/migrating.md). That file holds the steps.
 

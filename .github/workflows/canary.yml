@@ -1,0 +1,60 @@
+name: canary
+
+# Each push to main replaces the binaries of the canary pre-release, then moves the canary tag and branch to the pushed commit.
+# A maintainer can run it by hand with another tag to publish a test channel of the same shape.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The tag and branch to publish to; canary publishes to every canary user
+        required: true
+
+permissions:
+  contents: write
+
+# Runs one at a time per tag; a newer push waits and then publishes over the older one.
+concurrency:
+  group: canary-${{ inputs.tag || 'canary' }}
+  cancel-in-progress: false
+
+jobs:
+  binaries:
+    uses: ./.github/workflows/binaries.yml
+    with:
+      ref: ${{ github.sha }}
+
+  publish:
+    needs: binaries
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: s10x-*
+          path: dist
+          merge-multiple: true
+      # The binaries go up before the tag moves, so a commit in the tag always has its binaries in the release.
+      # git gets the token through gh, which reads GH_TOKEN, and GH_TOKEN is set only in this step; the checkout keeps no credentials.
+      - name: Publish
+        run: |
+          gh auth setup-git
+          notes="Built from $GITHUB_SHA. Replaced on each push to main."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            scripts/upload-binaries.sh "$TAG" dist
+            git push --force origin "$GITHUB_SHA:refs/tags/$TAG"
+            gh release edit "$TAG" --prerelease --notes "$notes"
+          else
+            # A draft has no tag yet; publishing it creates the tag at the target. The draft keeps a release without binaries out of view.
+            gh release create "$TAG" --draft --prerelease --target "$GITHUB_SHA" --title "$TAG" --notes "$notes"
+            scripts/upload-binaries.sh "$TAG" dist
+            gh release edit "$TAG" --draft=false
+          fi
+          # The plugin installs from the branch of the same name.
+          git push --force origin "$GITHUB_SHA:refs/heads/$TAG"
+        env:
+          TAG: ${{ inputs.tag || 'canary' }}
+          GH_TOKEN: ${{ github.token }}

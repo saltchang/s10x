@@ -5,6 +5,8 @@ on:
     types: [opened, synchronize, reopened, edited]
   push:
     branches: [main]
+  # The beta workflow runs the checks on the release PR, which GitHub starts no workflow for.
+  workflow_dispatch:
 
 permissions:
   contents: read
