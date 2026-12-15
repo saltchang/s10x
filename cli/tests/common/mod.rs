@@ -197,6 +197,25 @@ impl T {
         .unwrap();
     }
 
+    /// Creates the directory `name` in the home directory; with `plugin`, it is a Claude Code config directory with the s10x plugin installed and enabled.
+    pub fn claude_home(&self, name: &str, plugin: bool) -> PathBuf {
+        let d = self.root.join("home").join(name);
+        fs::create_dir_all(d.join("plugins")).unwrap();
+        if plugin {
+            fs::write(
+                d.join("plugins/installed_plugins.json"),
+                "{\"version\": 2, \"plugins\": {\"s10x@s10x\": []}}\n",
+            )
+            .unwrap();
+            fs::write(
+                d.join("plugins.json"),
+                "[\n  {\n    \"id\": \"s10x@s10x\",\n    \"enabled\": true\n  }\n]\n",
+            )
+            .unwrap();
+        }
+        d
+    }
+
     pub fn profile(&self, text: &str) {
         let dir = self.root.join("home/.config/s10x");
         fs::create_dir_all(&dir).unwrap();

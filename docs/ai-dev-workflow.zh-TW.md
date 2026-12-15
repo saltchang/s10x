@@ -455,7 +455,7 @@ send = "zmx send \"${ZMX_SESSION:?}\""
 send = 'if [ -n "${ZMX_SESSION:-}" ]; then zmx send "${ZMX_SESSION:-}"; elif [ -n "${KITTY_LISTEN_ON:-}" ]; then kitty @ --to "${KITTY_LISTEN_ON:-}" send-text --match "id:$(printenv KITTY_WINDOW_ID)" --stdin; else exit 1; fi'
 ```
 
-`[agent_profiles]` 是選填的表格。它為這台機器的每個 Claude Code 設定目錄取名，一個名稱是一個 agent profile。每個路徑是絕對路徑，或以 `~/` 開頭代表家目錄。同一個帳號可以有兩個 agent profile。這個表格取代清單 `claude_config_dirs`。profile 還有 `claude_config_dirs` 時，每個讀這個表格的指令都會失敗，直到你把目錄搬進表格。
+`[agent_profiles]` 是選填的表格。它為這台機器的每個 Claude Code 設定目錄取名，一個名稱是一個 agent profile。每個路徑是絕對路徑，或以 `~/` 開頭代表家目錄。同一個帳號可以有兩個 agent profile。設定目錄是 `~/.claude` 的 session，不論以 `~/` 或絕對路徑寫，都在沒有 `CLAUDE_CONFIG_DIR` 的情況下執行 Claude Code。這個變數設成 `~/.claude` 時，Claude Code 從 `~/.claude/.claude.json` 而不是 `~/.claude.json` 讀取狀態，並顯示首次設定畫面。這個表格取代清單 `claude_config_dirs`。profile 還有 `claude_config_dirs` 時，每個讀這個表格的指令都會失敗，直到你把目錄搬進表格。
 
 ```toml
 [agent_profiles]
@@ -464,6 +464,14 @@ work = "~/.claude-work"
 ```
 
 `s10x update` 更新表格裡每個設定目錄的 s10x plugin，`s10x doctor` 的「s10x plugin」檢查也逐一檢查它們。`s10x --version` 逐一列出它們的 plugin。沒有這個表格時，三者只處理當下的設定目錄。`s10x next`、`s10x handoff`、`s10x triage` 和 `s10x run` 接受 `--agent-profile <名稱>`，它們啟動的每個 session 都用那個設定目錄執行 Claude Code。issue 記住它的 agent profile，就像記住模型與 effort，所以之後的 session 不必再給選項。表格只列一個 agent profile 時，這些指令不帶選項也用它。表格列出至少兩個、issue 沒有記住任何一個、指令也沒有 `--agent-profile` 時，指令失敗並列出名稱。這種機器上排程的 `s10x triage` 要用 `--agent-profile` 指定一個。
+
+設定目錄是裝了 s10x plugin 的 `~/.claude`、符合 `~/.claude-*` 的目錄，或 `CLAUDE_CONFIG_DIR` 指定的目錄。profile 沒有這個表格、而且機器有至少兩個設定目錄時，設定不完整：
+
+- `s10x init` 在變更裡列出這個表格，每個設定目錄一個 agent profile，並對所有變更只問一次。`~/.claude` 的 agent profile 名稱是 `default`，`~/.claude-<後綴>` 的名稱是 `<後綴>`。它從不改動已有的表格。
+- `s10x doctor` 的「agent profiles」檢查失敗，列出這些設定目錄，修正方式是 `s10x init`。
+- `s10x next`、`s10x handoff`、`s10x triage` 和 `s10x run` 在啟動 session 或開 board 之前失敗，列出這些設定目錄，並請你執行 `s10x init`。
+
+只有一個設定目錄時，不需要這個表格，這些指令用呼叫端 shell 的 `CLAUDE_CONFIG_DIR`。
 
 **常設規則**：每條常設規則寫成 repo 主目錄 `.s10x/rules/` 裡的一個檔案。檔名由你決定。`s10x next` 啟動的 session 與交接後接手的 session 都從 `/s10x:next` 開始。session 每次執行 `/s10x:next` 時，讀這裡每個 git 沒有追蹤的檔案，並在整個執行過程遵守，所以不必再傳一次規則。review 的 subagent 讀同一批檔案。你刪掉檔案之後才啟動的 session 不遵守那條規則。
 
@@ -520,7 +528,7 @@ doctor 逐項檢查，每項顯示 ✓、✗ 或「不支援」。✗ 會附上�
 1. repo 設定和 profile 都讀得懂。profile 有字串的 `launcher`、`attach` 與 `send`。這三個鍵缺少或不是字串、而且 `s10x init` 能提議寫法時，修正方式是 `s10x init`。其他情況的修正方式指向附錄 A。在 Claude Code 裡執行時，`send` 寫成 `$NAME` 或 `${NAME...}` 的環境變數都存在。引號裡的寫法也算，`${NAME:-…}` 這類帶預設值的寫法不算。doctor 也檢查在這個終端機手動執行的 `claude` 交接後能不能自動接上（「手動 claude 交接」）。不能自動接上時，doctor 顯示「不支援」，不算失敗。目前不是雲端 session。這個 clone 已經執行過 `s10x init`。
 2. `gh` 已登入。`gh` 的預設 repo 是 origin。`gh` 登入的帳號是核准者。label 都存在。`.s10x.toml`、`AGENTS.md` 的 `## s10x` 段落，以及引用 `@AGENTS.md` 的 `CLAUDE.md` 都已進預設 branch。doctor 不印開 PR 的指令。repo 有 workflow 時，分支保護或 ruleset 要求至少一項 CI 通過才能 merge，而且必要的 CI 沒有路徑篩選。GitHub Free 的私人 repo 在這項顯示「不支援」。release 和部署的 workflow 有 `concurrency`，而且不取消執行中的工作。
 3. 有設定 `push_webhook_file` 時：檔案存在，而且只有擁有者能讀寫。網址是 Discord 或 Slack 的 webhook，而且服務確認 webhook 有效。這項檢查不送訊息到頻道。doctor 不檢查推播排程。
-4. s10x plugin 已安裝並啟用，或 profile 的 launcher 以 `--plugin-dir` 載入它。secret scanner 可以執行。這項是 ✗ 時，禁止貼文。
+4. profile 沒有 `[agent_profiles]` 表格時，裝了 s10x plugin 的設定目錄少於兩個（附錄 A）。s10x plugin 已安裝並啟用，或 profile 的 launcher 以 `--plugin-dir` 載入它。secret scanner 可以執行。這項是 ✗ 時，禁止貼文。
 
 doctor 不檢查上線監控排程和健康檢查指令。兩者目前沒有設定鍵，而且健康檢查指令可能改變狀態。
 

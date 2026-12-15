@@ -374,7 +374,8 @@ pub fn with_section(text: &str) -> String {
     format!("{}{SECTION}{sep}{after}", lines[..i].concat())
 }
 
-/// The profile's path, text, and text with the suggested `launcher`, `attach` and `send` it lacks; None when it lacks none or init cannot suggest them, saying why.
+/// The profile's path, text, and text with the suggested `launcher`, `attach` and `send` it lacks and, on a machine with more than one config directory, an `[agent_profiles]` table it lacks.
+/// None when it lacks none or init cannot suggest them, saying why.
 fn profile_keys() -> R<Option<(PathBuf, String, String)>> {
     let home = env::var_os("HOME").ok_or("HOME is not set")?;
     let path = Path::new(&home).join(".config/s10x/profile.toml");
@@ -384,14 +385,14 @@ fn profile_keys() -> R<Option<(PathBuf, String, String)>> {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(e) => {
-            println!("cannot read the profile, so launcher, attach and send are not added: fix ~/.config/s10x/profile.toml first ({e})\n");
+            println!("cannot read the profile, so launcher, attach, send and agent_profiles are not added: fix ~/.config/s10x/profile.toml first ({e})\n");
             return Ok(None);
         }
     };
     let table: toml::Table = match text.parse() {
         Ok(t) => t,
         Err(e) => {
-            println!("the profile has a format error, so launcher, attach and send are not added: fix ~/.config/s10x/profile.toml first ({e})\n");
+            println!("the profile has a format error, so launcher, attach, send and agent_profiles are not added: fix ~/.config/s10x/profile.toml first ({e})\n");
             return Ok(None);
         }
     };
@@ -400,26 +401,38 @@ fn profile_keys() -> R<Option<(PathBuf, String, String)>> {
         match table.get(key) {
             Some(v) if v.is_str() => {}
             Some(_) => {
-                println!("{key} in the profile is not a string, so launcher, attach and send are not added: fix {key} in ~/.config/s10x/profile.toml first\n");
+                println!("{key} in the profile is not a string, so launcher, attach, send and agent_profiles are not added: fix {key} in ~/.config/s10x/profile.toml first\n");
                 return Ok(None);
             }
             None => lacking.push(key),
         }
     }
-    if lacking.is_empty() {
-        return Ok(None);
-    }
-    let Some(suggested) = suggestion() else {
-        println!("the profile lacks {}: {PROFILE_DOCS}\n", lacking.join(", "));
-        return Ok(None);
-    };
     // Top-level keys must come before any table, so they go first; the rest of the text stays as it is.
     let mut new = String::new();
-    for (key, value) in suggested.iter().filter(|(k, _)| lacking.contains(k)) {
-        new += &format!("{key} = {}\n", toml::Value::from(*value));
+    match suggestion() {
+        _ if lacking.is_empty() => {}
+        Some(suggested) => {
+            for (key, value) in suggested.iter().filter(|(k, _)| lacking.contains(k)) {
+                new += &format!("{key} = {}\n", toml::Value::from(*value));
+            }
+        }
+        None => println!("the profile lacks {}: {PROFILE_DOCS}\n", lacking.join(", ")),
     }
     new += &text;
-    Ok(Some((path, text, new)))
+    let dirs = crate::config_dirs();
+    if !table.contains_key("agent_profiles") && dirs.len() > 1 {
+        if !new.is_empty() {
+            new += if new.ends_with('\n') { "\n" } else { "\n\n" };
+        }
+        let mut list = toml::Table::new();
+        for (name, dir) in dirs {
+            list.insert(name, dir.into());
+        }
+        let mut wrap = toml::Table::new();
+        wrap.insert("agent_profiles".into(), list.into());
+        new += &wrap.to_string();
+    }
+    Ok((new != text).then_some((path, text, new)))
 }
 
 /// Prints the lines that differ between `old` and `new`, which share a prefix and a suffix.

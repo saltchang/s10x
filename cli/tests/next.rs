@@ -122,6 +122,7 @@ impl T {
             "S10X_SESSION",
             "CLAUDE_PID",
             "CLAUDECODE",
+            "CLAUDE_CONFIG_DIR",
             "ZMX_SESSION",
             "KITTY_WINDOW_ID",
             "KITTY_LISTEN_ON",
@@ -1631,4 +1632,125 @@ fn records_nothing_when_a_session_already_runs() {
     let (ok, out) = t.s10x(&t.repo, &["next", "7", "--model", "sonnet"]);
     assert!(!ok, "{out}");
     assert!(!t.repo.join(".worktrees/s10x/7.model").exists());
+}
+
+// 缺少 agent profile 表，以及預設的 config 目錄
+
+/// Makes `~/<name>` a Claude Code config directory; with `plugin`, the s10x plugin is installed in it.
+fn claude_home(t: &T, name: &str, plugin: bool) -> PathBuf {
+    let d = t.root.join("home").join(name);
+    fs::create_dir_all(d.join("plugins")).unwrap();
+    if plugin {
+        fs::write(
+            d.join("plugins/installed_plugins.json"),
+            "{\"plugins\": {\"s10x@s10x\": []}}\n",
+        )
+        .unwrap();
+    }
+    d
+}
+
+fn has_config_var(t: &T) -> bool {
+    fs::read_to_string(t.fake.join("claude.env"))
+        .unwrap()
+        .lines()
+        .any(|l| l.starts_with("CLAUDE_CONFIG_DIR="))
+}
+
+#[test]
+fn refuses_to_start_without_an_agent_profile_table_and_two_config_dirs() {
+    let mut t = T::new();
+    t.profile(&format!("{DETACHED}\n"));
+    claude_home(&t, ".claude", true);
+    claude_home(&t, ".claude-work", true);
+    claude_home(&t, ".claude-shell", false);
+    let (ok, out) = t.s10x(&t.repo, &["next", "7"]);
+    assert!(!ok, "{out}");
+    assert!(
+        out.contains("~/.claude, ~/.claude-work") && out.contains("s10x init"),
+        "{out}"
+    );
+    assert!(!out.contains("claude-shell"), "{out}");
+    let old = t.claude_from_a_shell();
+    let (ok, out) = t.handoff(&["7"], &[("CLAUDE_PID", &old.to_string())]);
+    assert!(!ok && out.contains("~/.claude, ~/.claude-work"), "{out}");
+    assert!(t.claude_args().is_none());
+}
+
+#[test]
+fn starts_without_an_agent_profile_table_and_one_config_dir() {
+    let t = T::new();
+    claude_home(&t, ".claude", true);
+    claude_home(&t, ".claude-shell", false);
+    let (ok, out) = t.s10x(&t.repo, &["next", "7"]);
+    assert!(ok, "{out}");
+    assert!(!has_config_var(&t));
+}
+
+#[test]
+fn the_agent_profiles_init_writes_need_a_name() {
+    let t = T::new();
+    claude_home(&t, ".claude", true);
+    claude_home(&t, ".claude-work", true);
+    t.profile("[agent_profiles]\ndefault = \"~/.claude\"\nwork = \"~/.claude-work\"\n");
+    let (ok, out) = t.s10x(&t.repo, &["next", "7"]);
+    assert!(
+        !ok && out.contains("name one with --agent-profile: default, work"),
+        "{out}"
+    );
+}
+
+#[test]
+fn starts_the_default_config_dir_without_the_variable() {
+    let other = ("CLAUDE_CONFIG_DIR", "/elsewhere");
+    for dir in ["~/.claude", "HOME/.claude/"] {
+        let mut t = T::new();
+        let home = claude_home(&t, ".claude", true);
+        let work = claude_home(&t, ".claude-work", true);
+        let dir = dir.replace("HOME", &t.root.join("home").display().to_string());
+        let table = format!(
+            "[agent_profiles]\npersonal = \"{dir}\"\nwork = \"{}\"\n",
+            work.display()
+        );
+        t.profile(&table);
+        let (ok, out) = t.s10x_in(
+            &t.repo,
+            &["next", "7", "--agent-profile", "personal"],
+            &[other],
+        );
+        assert!(ok, "{dir}: {out}");
+        assert!(!has_config_var(&t), "{dir}");
+        assert!(home.is_dir());
+        fs::remove_file(t.fake.join("claude.env")).unwrap();
+        t.profile(&format!("{DETACHED}\n{table}"));
+        let old = t.claude_from_a_shell();
+        let pid = old.to_string();
+        let (ok, out) = t.handoff(&["7"], &[("CLAUDE_PID", &pid), other]);
+        assert!(ok, "{dir}: {out}");
+        assert!(!has_config_var(&t), "{dir}");
+        // Another directory still gets the variable.
+        fs::remove_file(t.fake.join("claude.env")).unwrap();
+        t.profile(&table);
+        let (ok, out) = t.s10x_in(&t.repo, &["next", "7", "--agent-profile", "work"], &[other]);
+        assert!(ok, "{out}");
+        assert_eq!(config_dir(&t), work.display().to_string());
+    }
+}
+
+#[test]
+fn an_issue_that_remembers_an_agent_profile_still_needs_the_table() {
+    let t = T::new();
+    let work = claude_home(&t, ".claude-work", true);
+    claude_home(&t, ".claude", true);
+    t.profile(&format!(
+        "[agent_profiles]\nwork = \"{}\"\n",
+        work.display()
+    ));
+    assert!(t.s10x(&t.repo, &["next", "7"]).0);
+    t.profile("");
+    let (ok, out) = t.s10x(&t.repo, &["next", "7"]);
+    assert!(
+        !ok && out.contains("~/.claude, ~/.claude-work") && out.contains("s10x init"),
+        "{out}"
+    );
 }

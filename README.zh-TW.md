@@ -48,7 +48,7 @@ skill 呼叫 `s10x` CLI 來改階段 label、貼卡片，並把每則回覆記�
   - 這張 issue 沒有在等你。
   - 那個 session 本身沒有在執行交接指令。
 - 附了回覆、而且 issue 在等你時，它先用你的帳號把回覆記錄在 issue 上。這個帳號不是核准者時，它不記錄，也不啟動 session。
-- 帶 `--agent-profile` 時，它用 profile 裡 `[agent_profiles]` 對應的設定目錄啟動 Claude Code，並為這張 issue 記住它。profile 列出至少兩個 agent profile、issue 也沒有記住任何一個時，這個選項是必要的。
+- 帶 `--agent-profile` 時，它用 profile 裡 `[agent_profiles]` 對應的設定目錄啟動 Claude Code，並為這張 issue 記住它。profile 列出至少兩個 agent profile、issue 也沒有記住任何一個時，這個選項是必要的。profile 沒有 `[agent_profiles]` 表格、而且 s10x plugin 裝在至少兩個 Claude Code 設定目錄時，`s10x next` 不啟動 session，它列出這些目錄並請你執行 `s10x init`。`s10x handoff`、`s10x run` 和 `s10x triage` 也同樣拒絕。目錄是 `~/.claude` 的 agent profile 在沒有 `CLAUDE_CONFIG_DIR` 的情況下啟動 Claude Code，因為這個變數設成 `~/.claude` 時，Claude Code 會顯示首次設定畫面。
 - 帶 `--model` 或 `--effort` 時，它在這台機器上記住這張 issue 的值。之後它為這張 issue 啟動的每個 session，包括 `s10x handoff`，都把記住的值傳給 Claude Code 的 `--model` 與 `--effort`，並印出來。只給其中一個時，另一個沿用記住的值。`--effort` 接受 `low`、`medium`、`high`、`xhigh` 或 `max`。這些選項要放在回覆前面：放在回覆後面時，它們算回覆的一部分。s10x 不改 Claude Code 的設定檔。清理已關閉的 issue 時，記住的值也一併清除。
 - issue 關閉後，它結束 session。worktree 與本機 branch 可以安全刪除時，它刪除它們。不然它啟動 `/s10x:next`，跟你一起處理剩下的項目。
 - 每次執行時，它把 repo 主目錄的預設 branch fast-forward 到最新，不切換 branch。
@@ -69,12 +69,13 @@ skill 呼叫 `s10x` CLI 來改階段 label、貼卡片，並把每則回覆記�
 - 它建立缺少的 label：`stage:building`、`stage:shipping`、`stage:shipped` 與 `needs:human`。
 - 它新增或更新 `AGENTS.md` 的 `## s10x` 段落，不動檔案的其他部分，包括你自己的 `## s10x: <階段>` 小節。repo 沒有 `CLAUDE.md` 時，它建立一個只含 `@AGENTS.md` 的檔案。
 - 它把 `.worktrees/`、`.s10x/evidence/` 與 `.s10x/rules/` 加進這個 clone 的本機排除清單。
+- profile 沒有 `[agent_profiles]` 表格、而且 s10x plugin 裝在至少兩個 Claude Code 設定目錄時，它加入這個表格，每個目錄一個 agent profile。`~/.claude` 的 agent profile 名稱是 `default`，`~/.claude-<後綴>` 的名稱是 `<後綴>`。它從不改動已有的表格。
 
 要不經詢問就寫入時，執行 `s10x init --noconfirm`。它仍然印出變更。沒有終端機時，例如 AI 替你執行，不帶 `--noconfirm` 的 `s10x init` 只印出變更，然後以失敗結束。它從不 commit。它改為印出一行指令：用 gitleaks 掃描它的檔案、在新 branch 上 commit、push、開 pull request，再切回預設 branch。這個 pull request 包含它列出的每個檔案的全部內容，包括你對這些檔案還沒 commit 的修改。執行這行指令前，先用 `git diff HEAD` 檢查。檢查檔案、執行這行指令、merge 這個 pull request，然後執行 `git pull --ff-only`。這個 pull request 還開著時，`s10x init` 不寫入 repo 的檔案。
 
 你隨時可以再執行 `s10x init`。它只改缺少或過期的部分。它把「執行過」記在這個 clone 的 git 目錄，所以每個新的 clone，不論在哪台機器，都要各執行一次。它最後執行 `s10x doctor`。
 
-`s10x doctor` 以唯讀方式檢查 repo 與這台機器的設定：repo 設定與 profile、這個 clone 執行過 `s10x init`、`gh` 的登入、它的預設 repo 與你是核准者、label、預設 branch 上的 s10x 檔案、merge 前必須通過的 CI、release 與部署 workflow 的排隊、誰能在 repo 留言、推播 webhook、s10x plugin 與 gitleaks。每項檢查顯示 ✓、✗ 或 `not supported`（不支援）。每個 ✗ 都附上修正的指令或步驟，doctor 從不自己執行。每個 ✗ 也讓 doctor 以失敗結束。除非 `.s10x.toml` 在 `approvers = ["<帳號>"]` 列出帳號，否則核准者是 repo owner。
+`s10x doctor` 以唯讀方式檢查 repo 與這台機器的設定：repo 設定與 profile、這個 clone 執行過 `s10x init`、`gh` 的登入、它的預設 repo 與你是核准者、label、預設 branch 上的 s10x 檔案、merge 前必須通過的 CI、release 與部署 workflow 的排隊、誰能在 repo 留言、推播 webhook、agent profile、s10x plugin 與 gitleaks。每項檢查顯示 ✓、✗ 或 `not supported`（不支援）。每個 ✗ 都附上修正的指令或步驟，doctor 從不自己執行。每個 ✗ 也讓 doctor 以失敗結束。除非 `.s10x.toml` 在 `approvers = ["<帳號>"]` 列出帳號，否則核准者是 repo owner。
 
 除非你在 `~/.config/s10x/profile.toml` 設定 launcher 範本，否則 session 在目前的終端機啟動。s10x 填入 `{session}`（含 repo 名稱與 issue 編號的新名稱）、`{worktree}`、`{issue}` 與 `{command}`（啟動 Claude Code 的指令）。`{worktree}` 與 `{command}` 已經為 shell 加好引號，所以不要再加引號。`{command}` 後面的選項傳給 Claude Code，放在 prompt 之後。沒有 launcher 時，s10x 執行 `claude`，除了這張 issue 記住的 `--model` 與 `--effort`，不加你的任何選項。Claude Code 接著載入安裝指令裝好的 plugin。你用 `--plugin-dir` 開發 s10x 時，設定 `launcher = "{command} --plugin-dir <你的 s10x clone 的路徑>"`，這樣 session 也在目前的終端機啟動。沒有終端機時，例如 AI 替你執行 `s10x next`，原本要在目前終端機啟動的 session 不會啟動，指令以失敗結束。launcher 回傳成功、但新 session 10 秒內沒有刪除這張 issue 的 prompt 檔時，s10x 刪除它，讓晚到的 session 不會啟動，指令以失敗結束。issue 的文字與你的回覆從不放進範本。下面這個 launcher 在不接上（detached）的 [zmx](https://zmx.sh) session 裡啟動每個 session，並開啟 Remote Control，所以它也出現在 claude.ai 的 session 清單上：
 

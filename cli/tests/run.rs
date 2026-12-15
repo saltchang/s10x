@@ -466,6 +466,44 @@ fn the_run_uses_the_chosen_agent_profiles() {
 }
 
 #[test]
+fn a_run_needs_an_agent_profile_table_with_two_config_dirs() {
+    let mut h = H::new();
+    h.t.claude_home(".claude", true);
+    h.t.claude_home(".claude-work", true);
+    h.add(issue(12, "Twelve", "o", &[]));
+    let mut args = vec!["run"];
+    args.extend(FLAGS);
+    args.push("Ship it");
+    let (ok, out) = h.s10x(&args);
+    assert!(
+        !ok && out.contains("~/.claude, ~/.claude-work") && out.contains("s10x init"),
+        "{out}"
+    );
+    assert!(h.posted("created").is_empty());
+    assert!(h.launched().is_empty());
+}
+
+#[test]
+fn the_orchestrator_starts_in_the_default_config_dir() {
+    let mut h = H::new();
+    let home = h.t.claude_home(".claude", true);
+    let work = h.t.claude_home(".claude-work", true);
+    h.t.profile(&format!(
+        "{LAUNCHER}[agent_profiles]\npersonal = \"~/.claude\"\nwork = \"{}\"\n",
+        work.display()
+    ));
+    h.add(issue(12, "Twelve", "o", &[]));
+    h.start(&["--agent-profile", "personal"], &[12]);
+    // `s10x _claude` leaves CLAUDE_CONFIG_DIR out for this directory; the next tests check that.
+    assert!(
+        h.commands()
+            .contains(&format!("--config-dir {}", home.display())),
+        "{}",
+        h.commands()
+    );
+}
+
+#[test]
 fn the_orchestrator_records_the_list_and_the_board_prints_it() {
     let mut h = H::new();
     h.add(issue(12, "Twelve", "o", &[]));

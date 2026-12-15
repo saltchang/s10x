@@ -706,3 +706,19 @@ fn starts_every_issue_in_a_terminal_without_attaching() {
     assert_eq!(h.launched(), ["/s10x:next 30", "/s10x:next 33"]);
     assert_eq!(h.read("attached"), "");
 }
+
+#[test]
+fn fails_without_an_agent_profile_table_and_two_config_dirs() {
+    let mut h = H::new();
+    new_issue(&mut h, 30);
+    h.t.claude_home(".claude", true);
+    h.t.claude_home(".claude-work", true);
+    let (ok, out) = h.triage(&[]);
+    assert!(!ok, "{out}");
+    assert!(
+        out.contains("~/.claude, ~/.claude-work") && out.contains("s10x init"),
+        "{out}"
+    );
+    assert!(h.judged().is_empty());
+    assert!(h.launched().is_empty());
+}
