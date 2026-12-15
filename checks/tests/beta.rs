@@ -1,9 +1,9 @@
 mod common;
-use common::{calls, repo_root, TempDir};
+use common::{calls, fake_tools, repo_root, TempDir};
 use std::{fs, os::unix::fs::PermissionsExt, process::Command};
 
-/// Runs beta.sh on a repo with a feat commit and an open release PR. The fake `gh` sees no check on the PR itself, as on
-/// GitHub for a run started by hand, and gives the next of `states` each time the script reads the checks of the commit.
+/// Runs beta.sh on a repo with a feat commit and an open release PR. The fake `gh` gives the next of
+/// `states` each time the script reads the checks, and refuses the merge until the commit has a status, as the ruleset does.
 fn beta(states: &str, args: &[&str]) -> (i32, String, Vec<String>) {
     let dir = TempDir::new("beta");
     let (bin, log, left) = (dir.0.join("bin"), dir.0.join("log"), dir.0.join("states"));
@@ -15,19 +15,19 @@ fn beta(states: &str, args: &[&str]) -> (i32, String, Vec<String>) {
 echo "gh $*" >> "{log}"
 case "$1 $2" in
 "pr list") echo "7 release-branch abc123 chore: release 0.2.0" ;;
-"pr checks") echo "no required checks reported on the 'release-branch' branch" >&2; exit 1 ;;
-"pr view") echo "https://example.com/pull/7" ;;
+"repo view") echo "https://example.com/r" ;;
+"pr merge") [ -e "{status}" ] ;;
+"api repos/{{owner}}/{{repo}}/statuses/abc123") touch "{status}" ;;
 "api "*) head -n 1 "{left}"; [ "$(wc -l < "{left}")" -eq 0 ] || sed -i.bak 1d "{left}" ;;
 esac
 "#,
             log = log.display(),
-            left = left.display()
+            left = left.display(),
+            status = dir.0.join("status").display()
         ),
     );
-    dir.write("bin/sleep", "#!/bin/sh\n");
-    for tool in ["gh", "sleep"] {
-        fs::set_permissions(bin.join(tool), fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    fs::set_permissions(bin.join("gh"), fs::Permissions::from_mode(0o755)).unwrap();
+    fake_tools(&bin, &log, &["sleep"], &[]);
     let out = Command::new("/bin/sh")
         .arg("-c")
         .arg(
@@ -78,6 +78,7 @@ fn uses_the_checks_the_commit_already_has_and_merges_nothing_in_a_dry_run() {
     assert_eq!(status, 0, "{out}");
     assert!(out.contains("beta: would merge release PR #7"), "{out}");
     assert!(!ran(&calls, "gh workflow run"), "{calls:?}");
+    assert!(!calls.iter().any(|c| c.contains("/statuses/")), "{calls:?}");
     assert!(!ran(&calls, "gh pr merge"), "{calls:?}");
 }
 
@@ -90,7 +91,8 @@ fn skips_when_the_checks_fail_or_do_not_finish() {
             out.contains("beta: skipped: the checks of release PR #7 did not pass"),
             "{out}"
         );
-        assert!(out.contains(state), "{out}");
+        assert!(out.contains(&format!("({state})")), "{out}");
+        assert!(!calls.iter().any(|c| c.contains("/statuses/")), "{calls:?}");
         assert!(!ran(&calls, "gh pr merge"), "{calls:?}");
     }
 }

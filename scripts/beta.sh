@@ -46,13 +46,18 @@ while [ "$state" = none ] || [ "$state" = pending ]; do
   state=$(checks)
 done
 [ "$state" = passed ] ||
-  skip "the checks of release PR #$number did not pass ($state): $(gh pr view "$number" --json url --jq .url)/checks"
+  skip "the checks of release PR #$number did not pass ($state): $(gh repo view --json url --jq .url)/commit/$head/checks"
 
 if [ "$dry" = --dry-run ]; then
   echo "beta: would merge release PR #$number ($title)"
   exit 0
 fi
-gh pr merge "$number" --squash --match-head-commit "$head"
+# The main ruleset requires the check "checks", and GitHub does not count a run started by hand, so a commit status reports its result.
+gh api "repos/{owner}/{repo}/statuses/$head" --silent -f state=success -f context=checks \
+  -f description="Passed in the checks that scripts/beta.sh read"
+merge() { gh pr merge "$number" --squash --match-head-commit "$head"; }
+# GitHub can take a few seconds to count the status.
+merge || { sleep 15 && merge; }
 gh workflow run release.yml --ref main
 gh workflow run canary.yml --ref main -f tag=canary
 echo "beta: merged release PR #$number ($title)"

@@ -16,6 +16,8 @@ permissions:
   checks: read
   contents: write
   pull-requests: write
+  # For the commit status that the main ruleset requires; see scripts/beta.sh.
+  statuses: write
 
 concurrency:
   group: beta
