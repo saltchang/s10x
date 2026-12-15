@@ -28,6 +28,10 @@ struct Run {
 // Runs install.sh in a temporary HOME. The fakes in `bin` come first on PATH, then the install directory and the
 // system's tools, unless `system` is false.
 fn run(dir: TempDir, system: bool) -> Run {
+    run_with(dir, system, &[])
+}
+
+fn run_with(dir: TempDir, system: bool, envs: &[(&str, &str)]) -> Run {
     let (bin, log) = (dir.0.join("bin"), dir.0.join("log"));
     let path = if system {
         format!(
@@ -43,6 +47,7 @@ fn run(dir: TempDir, system: bool) -> Run {
         .env_clear()
         .env("PATH", path)
         .env("HOME", dir.0.join("home"))
+        .envs(envs.iter().copied())
         .output()
         .unwrap();
     Run {
@@ -60,6 +65,16 @@ fn setup(sums: &str) -> TempDir {
     fake_tools(&bin, &log, &["git", "claude"], &[]);
     fake_curl(&bin, &log, sums);
     dir
+}
+
+// The install record of ~/.local/bin/s10x in `home`.
+fn record(home: &Path) -> String {
+    let exe = fs::canonicalize(home.join(".local/bin/s10x")).unwrap();
+    let name = exe.to_string_lossy().replace('/', "%");
+    fs::read_to_string(home.join(format!(".config/s10x/installs/{name}.json")))
+        .unwrap()
+        .trim_end()
+        .into()
 }
 
 fn repo() -> String {
@@ -98,10 +113,16 @@ fn installs_the_cli_and_the_plugin_at_user_scope() {
         fs::read_to_string(home.join(".local/bin/s10x")).unwrap(),
         "binary\n"
     );
-    let record = fs::read_to_string(home.join(".config/s10x/install.json")).unwrap();
-    assert!(
-        record.starts_with(r#"{"channel":"stable","source":false,"path":""#),
-        "{record}"
+    assert_eq!(record(&home), r#"{"channel":"stable","source":false}"#);
+}
+
+#[test]
+fn records_any_channel_name_as_valid_json() {
+    let r = run_with(setup("good"), true, &[("S10X_CHANNEL", r#"a"b\c"#)]);
+    assert_eq!(r.status, 0, "{}", r.stderr);
+    assert_eq!(
+        record(&r.dir.0.join("home")),
+        r#"{"channel":"a\"b\\c","source":false}"#
     );
 }
 

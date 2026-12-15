@@ -71,9 +71,11 @@ main() {
   fi
   chmod 755 "$stage/s10x-$target"
   mv "$stage/s10x-$target" "$dir/s10x"
-  # s10x update and s10x --version read the channel from this record.
-  mkdir -p "$HOME/.config/s10x"
-  printf '{"channel":"%s","source":false,"path":"%s"}\n' "$channel" "$(cd "$dir" && pwd -P)/s10x" > "$HOME/.config/s10x/install.json"
+  # s10x update and s10x --version read the channel from this record of the binary; record_path() in
+  # cli/src/update.rs names the same file.
+  mkdir -p "$HOME/.config/s10x/installs"
+  record=$(printf '%s' "$(cd "$dir" && pwd -P)/s10x" | tr / %)
+  printf '{"channel":"%s","source":false}\n' "$(printf '%s' "$channel" | sed 's/[\\"]/\\&/g')" > "$HOME/.config/s10x/installs/$record.json"
 
   # The plugin installs from the branch of the same name as the channel.
   if ! claude plugin marketplace add "$repo#$channel"; then

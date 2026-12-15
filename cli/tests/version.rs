@@ -172,15 +172,18 @@ fn short_flag_prints_the_same() {
 #[test]
 fn a_downloaded_binary_names_the_channel_it_recorded() {
     let t = T::new("version");
+    let dir = t.root.join("home/.config/s10x/installs");
+    fs::create_dir_all(&dir).unwrap();
     let record = |path: &str| {
-        fs::create_dir_all(t.root.join("home/.config/s10x")).unwrap();
+        let name = path.replace('/', "%");
         fs::write(
-            t.root.join("home/.config/s10x/install.json"),
-            format!("{{\"channel\":\"canary\",\"source\":false,\"path\":\"{path}\"}}\n"),
+            dir.join(format!("{name}.json")),
+            "{\"channel\":\"canary\",\"source\":false}\n",
         )
         .unwrap();
     };
-    record(env!("CARGO_BIN_EXE_s10x"));
+    let exe = fs::canonicalize(env!("CARGO_BIN_EXE_s10x")).unwrap();
+    record(exe.to_str().unwrap());
     let (ok, out) = version(&t, &t.root.join("cargo"), "--version");
     assert!(ok, "{out}");
     assert_eq!(
@@ -188,6 +191,8 @@ fn a_downloaded_binary_names_the_channel_it_recorded() {
         format!("s10x CLI {VERSION} (canary channel, {COMMIT})")
     );
     // A record of another binary says nothing about this one.
+    fs::remove_dir_all(&dir).unwrap();
+    fs::create_dir_all(&dir).unwrap();
     record("/elsewhere/s10x");
     let (_, out) = version(&t, &t.root.join("cargo"), "--version");
     assert!(out.contains("not installed from a channel"), "{out}");

@@ -18,27 +18,31 @@ use std::{
 
 const PLUGIN: &str = "s10x@s10x";
 
-/// What the last `s10x update` or install recorded in `~/.config/s10x/install.json`.
+/// What the last `s10x update` or install recorded for one binary.
 pub struct Install {
     pub channel: String,
     /// Built from source with `--channel` rather than downloaded.
     pub source: bool,
-    /// The binary it installed.
-    pub path: PathBuf,
 }
 
-fn record_path() -> Option<PathBuf> {
-    Some(Path::new(&env::var_os("HOME")?).join(".config/s10x/install.json"))
+/// The record of the binary at `exe`, a canonical path: `~/.config/s10x/installs/<exe with each / as %>.json`.
+/// install.sh writes the same file.
+fn record_path(exe: &Path) -> Option<PathBuf> {
+    let name = format!("{}.json", exe.to_string_lossy().replace('/', "%"));
+    Some(
+        Path::new(&env::var_os("HOME")?)
+            .join(".config/s10x/installs")
+            .join(name),
+    )
 }
 
-/// The install record, or None when there is none or it cannot be read.
-pub fn installed() -> Option<Install> {
-    let text = fs::read_to_string(record_path()?).ok()?;
+/// The install record of the binary at `exe`, or None when there is none or it cannot be read.
+pub fn installed(exe: &Path) -> Option<Install> {
+    let text = fs::read_to_string(record_path(exe)?).ok()?;
     let v: Value = serde_json::from_str(&text).ok()?;
     Some(Install {
         channel: v["channel"].as_str().filter(|c| !c.is_empty())?.into(),
         source: v["source"].as_bool().unwrap_or(false),
-        path: v["path"].as_str()?.into(),
     })
 }
 
@@ -51,7 +55,7 @@ pub fn update(release: Option<&str>, branch: Option<String>) -> R<()> {
     let (channel, source) = match (release, branch) {
         (Some(c), _) => (c.to_string(), false),
         (None, Some(b)) => (b, true),
-        (None, None) => match installed() {
+        (None, None) => match installed(&exe) {
             Some(i) => (i.channel, i.source),
             // A CLI that cargo installed before binaries existed: stable and beta move to binaries.
             None => match crate::version::cargo_channel() {
@@ -86,8 +90,8 @@ pub fn update(release: Option<&str>, branch: Option<String>) -> R<()> {
 }
 
 fn record(channel: &str, source: bool, exe: &Path) {
-    let Some(path) = record_path() else { return };
-    let text = json!({ "channel": channel, "source": source, "path": exe });
+    let Some(path) = record_path(exe) else { return };
+    let text = json!({ "channel": channel, "source": source });
     if let Err(e) = fs::create_dir_all(path.parent().unwrap_or(Path::new("/")))
         .and_then(|_| fs::write(&path, format!("{text}\n")))
     {
@@ -103,6 +107,15 @@ fn build(url: &str, branch: &str, stage: &Path) -> R<PathBuf> {
             "install", "--locked", "--git", url, "--branch", branch, "s10x", "--root",
         ])
         .arg(&root)
+        // With the staging directory on PATH, cargo does not tell the user to add it.
+        .env(
+            "PATH",
+            env::join_paths(
+                std::iter::once(root.join("bin"))
+                    .chain(env::split_paths(&env::var_os("PATH").unwrap_or_default())),
+            )
+            .map_err(|e| e.to_string())?,
+        )
         // Fetch with the system git, which follows the user's git config such as an https-to-ssh rewrite.
         .env("CARGO_NET_GIT_FETCH_WITH_CLI", "true")
         .status()

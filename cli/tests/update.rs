@@ -57,7 +57,7 @@ case $1 in -s) cat \"$FAKE/os\" 2>/dev/null || echo Linux ;; -m) echo x86_64 ;; 
     // The fake cargo "builds" the s10x under test into the --root it gets.
     t.tool(
         "cargo",
-        "#!/bin/sh\necho \"cargo $* fetch-with-cli=$CARGO_NET_GIT_FETCH_WITH_CLI\" >> \"$FAKE/log\"\n[ -f \"$FAKE/cargo_fail\" ] && { echo 'error: could not compile' >&2; exit 101; }\nwhile [ \"$1\" != --root ]; do shift; done\nmkdir -p \"$2/bin\" && cp \"$S10X_UNDER_TEST\" \"$2/bin/s10x\"\n",
+        "#!/bin/sh\necho \"cargo $* fetch-with-cli=$CARGO_NET_GIT_FETCH_WITH_CLI path=${PATH%%:*}\" >> \"$FAKE/log\"\n[ -f \"$FAKE/cargo_fail\" ] && { echo 'error: could not compile' >&2; exit 101; }\nwhile [ \"$1\" != --root ]; do shift; done\nmkdir -p \"$2/bin\" && cp \"$S10X_UNDER_TEST\" \"$2/bin/s10x\"\n",
     );
     fs::create_dir_all(t.root.join("inst")).unwrap();
     fs::copy(env!("CARGO_BIN_EXE_s10x"), cli(&t)).unwrap();
@@ -116,9 +116,21 @@ fn update(t: &T) -> (bool, String) {
     run(t, &["update"])
 }
 
-/// The channel and source flag in the install record.
+/// The channel and source flag in the install record of the installed CLI.
 fn recorded(t: &T) -> String {
-    fs::read_to_string(t.root.join("home/.config/s10x/install.json")).unwrap_or_default()
+    recorded_for(t, &cli(t))
+}
+
+fn recorded_for(t: &T, exe: &Path) -> String {
+    let name = fs::canonicalize(exe)
+        .unwrap()
+        .to_string_lossy()
+        .replace('/', "%");
+    fs::read_to_string(
+        t.root
+            .join(format!("home/.config/s10x/installs/{name}.json")),
+    )
+    .unwrap_or_default()
 }
 
 const ASSET: &str = "s10x-x86_64-unknown-linux-musl";
@@ -255,6 +267,19 @@ fn builds_any_branch_from_source_with_channel_and_keeps_it() {
         "{log}"
     );
     assert!(log.contains("fetch-with-cli=true"), "{log}");
+    // cargo finds its --root's bin on PATH, so it does not tell the user to add that staging directory.
+    let line = log
+        .lines()
+        .find(|l| l.starts_with("cargo install"))
+        .unwrap();
+    let root = line
+        .split(" --root ")
+        .nth(1)
+        .unwrap()
+        .split(' ')
+        .next()
+        .unwrap();
+    assert!(line.ends_with(&format!("path={root}/bin")), "{line}");
     assert!(!log.contains("curl"), "{log}");
     assert!(
         log.contains("claude plugin marketplace add o/r#s10x/9-try"),
@@ -376,10 +401,7 @@ fn a_cli_from_cargo_keeps_its_channel_as_a_binary() {
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     assert!(t.log().contains("releases/download/v0.5.0/"), "{}", t.log());
     assert!(!t.log().contains("cargo install"), "{}", t.log());
-    assert!(recorded(&t).contains(&format!(
-        "\"path\":\"{}\"",
-        cargo.join("bin/s10x").display()
-    )));
+    assert!(recorded_for(&t, &cargo.join("bin/s10x")).contains("\"channel\":\"beta\""));
 }
 
 #[test]

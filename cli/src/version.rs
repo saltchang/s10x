@@ -41,9 +41,9 @@ fn current_dir() -> String {
 /// The channel this binary was installed from; None when it is not the binary that was installed.
 fn cli_channel() -> Option<String> {
     let exe = fs::canonicalize(env::current_exe().ok()?).ok()?;
-    match crate::update::installed() {
-        Some(i) if fs::canonicalize(&i.path).is_ok_and(|p| p == exe) => Some(i.channel),
-        _ => cargo_channel(),
+    match crate::update::installed(&exe) {
+        Some(i) => Some(i.channel),
+        None => cargo_channel(),
     }
 }
 
