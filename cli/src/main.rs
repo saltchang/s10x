@@ -5,7 +5,7 @@
 //! `s10x init` and `s10x doctor`: set up and check s10x for this repo and machine.
 //! `s10x inbox [--push]`: list what waits for you in every repo `s10x init` ran in.
 //! `s10x metrics [--json]`: compute the flow metrics of this repo's issues.
-//! `s10x update [--beta | --channel <branch>]`: update the CLI and the s10x plugin from the stable or beta channel or another branch, and list repos to run `s10x init` in again.
+//! `s10x update [--stable | --beta | --canary | --channel <branch>]`: update the CLI and the s10x plugin from the current channel, switch to another, or build a branch from source, and list repos to run `s10x init` in again.
 //! `s10x triage [--dry-run <n>...]`: judge the repo's new issues and start those that can start.
 //! `s10x run [<n>...]` and `s10x board`: run a list of issues with an orchestrator session, and print the run's board.
 //! `s10x --version`: print the version, channel and commit of the CLI and of the s10x plugin.
@@ -71,13 +71,20 @@ enum Cmd {
     },
     /// Check the s10x setup
     Doctor,
-    /// Update the CLI and the s10x plugin to the newest version of a channel, stable by default
+    /// Update the CLI and the s10x plugin to the newest version of the current channel, or switch channels
+    #[command(group = clap::ArgGroup::new("pick").multiple(false))]
     Update {
-        /// Install the newest beta version instead
-        #[arg(long)]
+        /// Switch to the stable channel
+        #[arg(long, group = "pick")]
+        stable: bool,
+        /// Switch to the beta channel, the newest release
+        #[arg(long, group = "pick")]
         beta: bool,
-        /// Install from this branch of the s10x repo instead, such as a PR branch to test
-        #[arg(long, value_name = "BRANCH", conflicts_with = "beta")]
+        /// Switch to the canary channel, built from each commit on the default branch
+        #[arg(long, group = "pick")]
+        canary: bool,
+        /// Build the CLI from source from this branch of the s10x repo instead, such as a PR branch to test
+        #[arg(long, value_name = "BRANCH", group = "pick")]
         channel: Option<String>,
     },
     /// Start or continue an issue in a Claude Code session
@@ -386,8 +393,16 @@ fn main() {
         Cmd::Metrics { json } => metrics::metrics(json),
         Cmd::Init { noconfirm } => init::init(noconfirm),
         Cmd::Doctor => doctor::doctor(),
-        Cmd::Update { beta, channel } => {
-            update::update(&channel.unwrap_or_else(|| if beta { "beta" } else { "stable" }.into()))
+        Cmd::Update {
+            stable,
+            beta,
+            canary,
+            channel,
+        } => {
+            let release = [(stable, "stable"), (beta, "beta"), (canary, "canary")]
+                .into_iter()
+                .find_map(|(on, c)| on.then_some(c));
+            update::update(release, channel)
         }
         Cmd::Inbox { push } => inbox::inbox(push),
         Cmd::Triage {

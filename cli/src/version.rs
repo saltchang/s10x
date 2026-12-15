@@ -38,8 +38,18 @@ fn current_dir() -> String {
     }
 }
 
-/// The branch `s10x update` installed this binary from; None when the binary is not the one cargo installed.
+/// The channel this binary was installed from; None when it is not the binary that was installed.
 fn cli_channel() -> Option<String> {
+    let exe = fs::canonicalize(env::current_exe().ok()?).ok()?;
+    match crate::update::installed() {
+        Some(i) if fs::canonicalize(&i.path).is_ok_and(|p| p == exe) => Some(i.channel),
+        _ => cargo_channel(),
+    }
+}
+
+/// The branch cargo installed this binary from, as `s10x update` did before binaries; None when the binary is not the
+/// one cargo installed.
+pub fn cargo_channel() -> Option<String> {
     // shortcut: ignores install.root in cargo's config; read it when someone installs there.
     let root = ["CARGO_INSTALL_ROOT", "CARGO_HOME"]
         .into_iter()

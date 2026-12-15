@@ -23,17 +23,17 @@ if ! git log --format=%s "${last:+$last..}origin/main" | grep -Eq '^(feat|fix)(\
   skip "main has no feat or fix commit since ${last:-the first commit}"
 fi
 
-# GitHub runs no workflow for a PR that the workflow token opened or updated, so the checks run by hand on its head.
-gh workflow run checks.yml --ref "$branch"
-run=
-for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
-  sleep 10
-  run=$(gh run list --workflow checks.yml --event workflow_dispatch --commit "$head" --limit 1 --json databaseId --jq '.[0].databaseId // empty')
-  [ -n "$run" ] && break
-done
-[ -n "$run" ] || skip "the checks of release PR #$number did not start within 2 minutes"
-gh run watch "$run" --exit-status >/dev/null 2>&1 || true
-gh pr checks "$number" --required >/dev/null 2>&1 || skip "the checks of release PR #$number did not pass: $(gh run view "$run" --json url --jq .url)"
+# GitHub runs no workflow for a PR that the workflow token opened or updated, so the checks run by hand on its head when it has none.
+none() { gh pr checks "$number" --required 2>&1 | grep -q 'no .*checks reported'; }
+if none; then
+  gh workflow run checks.yml --ref "$branch"
+  for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
+    sleep 10
+    none || break
+  done
+fi
+gh pr checks "$number" --required --watch >/dev/null 2>&1 ||
+  skip "the checks of release PR #$number did not pass: $(gh pr view "$number" --json url --jq .url)/checks"
 
 if [ "$dry" = --dry-run ]; then
   echo "beta: would merge release PR #$number ($title)"

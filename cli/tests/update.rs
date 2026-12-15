@@ -1,7 +1,7 @@
 // Integration tests for `s10x update`.
 mod common;
 use common::{item, T};
-use std::fs;
+use std::{fs, os::unix::fs::MetadataExt, path::Path, process::Stdio};
 
 // Records every call with its config directory; the marketplace clone lives at $FAKE/../market.
 // A config directory may hold its own plugins.json, and no_market or plugin_fail to break it.
@@ -15,28 +15,55 @@ case "$*" in
 "plugin marketplace list --json") [ ! -f "$c/no_market" ] && cat "$FAKE/markets.json" 2>/dev/null || echo "[]" ;;
 "plugin marketplace update s10x") git -C "$FAKE/../market" pull -q ;;
 "plugin marketplace remove s10x") mv "$FAKE/markets.json" "$FAKE/markets.removed" 2>/dev/null; true ;;
-"plugin marketplace add "*) [ -f "$FAKE/add_fail" ] && [ "${4##*#}" = beta ] || mv "$FAKE/markets.removed" "$FAKE/markets.json" 2>/dev/null; true ;;
+"plugin marketplace add "*)
+  [ -f "$FAKE/add_fail" ] && [ "${4##*#}" = beta ] && exit 0
+  [ -f "$FAKE/markets.removed" ] && sed "s|\"ref\": \"[^\"]*\"|\"ref\": \"${4##*#}\"|" "$FAKE/markets.removed" > "$FAKE/markets.json" && rm "$FAKE/markets.removed"
+  true ;;
 "plugin install s10x@s10x --scope user") true ;;
 "plugin update s10x@s10x --scope user") [ -f "$FAKE/plugin_fail" ] || [ -f "$c/plugin_fail" ] && { echo "plugin update failed" >&2; exit 1; }; true ;;
 *) echo "unexpected: claude $*" >&2; exit 1 ;;
 esac
 "#;
 
+// Serves every s10x-* asset as the s10x under test and SHA256SUMS with its checksum under each name; logs each URL.
+// bad_sum makes the checksum wrong; curl_fail makes every download fail as a 404 does.
+const CURL: &str = r#"#!/bin/sh
+for a; do case "$a" in https://*) url=$a ;; esac; done
+while [ $# -gt 0 ]; do [ "$1" = -o ] && out=$2; shift; done
+echo "curl $url" >> "$FAKE/log"
+[ -f "$FAKE/curl_fail" ] && { echo "curl: (22) The requested URL returned error: 404" >&2; exit 22; }
+case "$url" in
+*/SHA256SUMS)
+  sum=$(sha256sum "$S10X_UNDER_TEST" | cut -d' ' -f1)
+  [ -f "$FAKE/bad_sum" ] && sum=0000000000000000000000000000000000000000000000000000000000000000
+  for t in x86_64-unknown-linux-musl aarch64-unknown-linux-musl x86_64-apple-darwin aarch64-apple-darwin; do
+    echo "$sum  s10x-$t"
+  done > "$out" ;;
+*) cp "$S10X_UNDER_TEST" "$out" ;;
+esac
+"#;
+
 /// A repo whose installed plugin is origin's first commit, with two newer commits on origin: one changes a skill.
+/// The installed CLI is a copy of the s10x under test, which `s10x update` replaces.
 fn setup() -> T {
     let t = T::new("update");
     t.tool("claude", CLAUDE);
-    // The fake cargo "installs" the s10x under test as the s10x on PATH.
+    t.tool("curl", CURL);
+    t.tool(
+        "uname",
+        "#!/bin/sh
+case $1 in -s) cat \"$FAKE/os\" 2>/dev/null || echo Linux ;; -m) echo x86_64 ;; esac\n",
+    );
+    // The fake cargo "builds" the s10x under test into the --root it gets.
     t.tool(
         "cargo",
-        &format!(
-            "#!/bin/sh\necho \"cargo $* fetch-with-cli=$CARGO_NET_GIT_FETCH_WITH_CLI\" >> \"$FAKE/log\"\n[ -f \"$FAKE/cargo_fail\" ] && {{ echo 'error: could not compile' >&2; exit 101; }}\nln -sf '{}' \"$(dirname \"$0\")/s10x\"\n",
-            env!("CARGO_BIN_EXE_s10x")
-        ),
+        "#!/bin/sh\necho \"cargo $* fetch-with-cli=$CARGO_NET_GIT_FETCH_WITH_CLI\" >> \"$FAKE/log\"\n[ -f \"$FAKE/cargo_fail\" ] && { echo 'error: could not compile' >&2; exit 101; }\nwhile [ \"$1\" != --root ]; do shift; done\nmkdir -p \"$2/bin\" && cp \"$S10X_UNDER_TEST\" \"$2/bin/s10x\"\n",
     );
+    fs::create_dir_all(t.root.join("inst")).unwrap();
+    fs::copy(env!("CARGO_BIN_EXE_s10x"), cli(&t)).unwrap();
     t.sh(&t.root, "git clone -q https://github.com/o/r.git market");
     let old = t.sh(&t.root, "git -C market rev-parse --short=12 HEAD");
-    t.sh(&t.root, "git clone -q https://github.com/o/r.git up && cd up && mkdir -p skills/a && echo x > skills/a/SKILL.md && git add . && git commit -qm 'feat: change a skill' && echo y >> README.md && git commit -qam 'docs: readme only' && git push -q origin main main:stable main:beta");
+    t.sh(&t.root, "git clone -q https://github.com/o/r.git up && cd up && mkdir -p skills/a && echo x > skills/a/SKILL.md && git add . && git commit -qm 'feat: change a skill' && echo y >> README.md && git commit -qam 'docs: readme only' && git tag v0.5.0 && git push -q origin main main:stable main:beta main:canary v0.5.0");
     t.sh(&t.repo, "git pull -q --ff-only");
     fs::write(
         t.fake.join("markets.json"),
@@ -59,9 +86,42 @@ fn installed(t: &T, version: &str) {
     .unwrap();
 }
 
-fn update(t: &T) -> (bool, String) {
-    t.s10x_tty(&t.root, &["update"], "")
+/// The installed CLI.
+fn cli(t: &T) -> std::path::PathBuf {
+    t.root.join("inst/s10x")
 }
+
+/// Runs the installed CLI with `args` in `dir`.
+fn run_in(t: &T, dir: &Path, args: &[&str]) -> (bool, String) {
+    let o = t
+        .cmd(cli(t).to_str().unwrap(), dir)
+        .args(args)
+        .env("S10X_UNDER_TEST", env!("CARGO_BIN_EXE_s10x"))
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    let out = format!(
+        "{}{}",
+        String::from_utf8_lossy(&o.stdout),
+        String::from_utf8_lossy(&o.stderr)
+    );
+    (o.status.success(), out)
+}
+
+fn run(t: &T, args: &[&str]) -> (bool, String) {
+    run_in(t, &t.root, args)
+}
+
+fn update(t: &T) -> (bool, String) {
+    run(t, &["update"])
+}
+
+/// The channel and source flag in the install record.
+fn recorded(t: &T) -> String {
+    fs::read_to_string(t.root.join("home/.config/s10x/install.json")).unwrap_or_default()
+}
+
+const ASSET: &str = "s10x-x86_64-unknown-linux-musl";
 
 fn plugin_updated(t: &T) -> bool {
     t.log().contains("claude plugin update")
@@ -88,104 +148,260 @@ fn needs_the_marketplace() {
 
 // 更新 CLI
 
+/// Asserts that `line` comes before `next` in the log.
+fn before(log: &str, line: &str, next: &str) {
+    let at = |l: &str| log.find(l).unwrap_or_else(|| panic!("no {l}:\n{log}"));
+    assert!(at(line) < at(next), "{line} before {next}:\n{log}");
+}
+
 #[test]
-fn updates_the_cli_then_the_plugin_without_asking() {
+fn downloads_the_stable_binary_then_updates_the_plugin() {
     let t = setup();
+    let ino = fs::metadata(cli(&t)).unwrap().ino();
     let (ok, out) = update(&t);
     assert!(ok, "{out}");
+    let log = t.log();
     assert!(
-        t.log().contains(
-            "cargo install --locked --git https://github.com/o/r.git --branch stable s10x fetch-with-cli=true"
-        ),
+        log.contains(&format!(
+            "curl https://github.com/o/r/releases/latest/download/{ASSET}\ncurl https://github.com/o/r/releases/latest/download/SHA256SUMS\n"
+        )),
+        "{log}"
+    );
+    assert!(!log.contains("cargo"), "{log}");
+    // The rename put a new file in place of the running binary.
+    assert_ne!(fs::metadata(cli(&t)).unwrap().ino(), ino);
+    assert!(
+        recorded(&t).contains("\"channel\":\"stable\""),
         "{}",
-        t.log()
+        recorded(&t)
+    );
+    assert!(
+        recorded(&t).contains("\"source\":false"),
+        "{}",
+        recorded(&t)
     );
     assert!(out.contains("feat: change a skill"), "{out}");
     assert!(!out.contains("docs: readme only"), "{out}");
-    assert!(!out.contains("[Y/n]"), "{out}");
     assert!(plugin_updated(&t));
     assert!(!out.contains("config directory"), "{out}");
     assert!(out.contains("restart Claude Code"), "{out}");
 }
 
 #[test]
-fn installs_the_newest_beta_version_with_beta() {
+fn installs_the_newest_beta_release_with_beta() {
     let t = setup();
-    let (ok, out) = t.s10x_tty(&t.root, &["update", "--beta"], "");
+    let (ok, out) = run(&t, &["update", "--beta"]);
     assert!(ok, "{out}");
     let log = t.log();
-    let at = |line: &str| {
-        log.find(line)
-            .unwrap_or_else(|| panic!("no {line}:\n{log}"))
-    };
-    at("cargo install --locked --git https://github.com/o/r.git --branch beta s10x");
     assert!(
-        at("claude plugin marketplace remove s10x") < at("claude plugin marketplace add o/r#beta")
-            && at("claude plugin marketplace add o/r#beta")
-                < at("claude plugin install s10x@s10x --scope user"),
+        log.contains(&format!(
+            "curl https://github.com/o/r/releases/download/v0.5.0/{ASSET}"
+        )),
         "{log}"
+    );
+    before(
+        &log,
+        "claude plugin marketplace remove s10x",
+        "claude plugin marketplace add o/r#beta",
+    );
+    before(
+        &log,
+        "claude plugin marketplace add o/r#beta",
+        "claude plugin install s10x@s10x --scope user",
     );
     assert!(out.contains("from the beta channel"), "{out}");
 }
 
 #[test]
-fn installs_any_branch_with_channel() {
+fn canary_stays_until_another_channel_is_picked() {
+    let t = setup();
+    let (ok, out) = run(&t, &["update", "--canary"]);
+    assert!(ok, "{out}");
+    assert!(out.contains("from the canary channel"), "{out}");
+    assert!(
+        recorded(&t).contains("\"channel\":\"canary\""),
+        "{}",
+        recorded(&t)
+    );
+    let (ok, out) = update(&t);
+    assert!(ok, "{out}");
+    let log = t.log();
+    assert_eq!(
+        log.matches(&format!(
+            "curl https://github.com/o/r/releases/download/canary/{ASSET}"
+        ))
+        .count(),
+        2,
+        "{log}"
+    );
+    assert!(!log.contains("releases/latest"), "{log}");
+    assert!(!log.contains("o/r#stable"), "{log}");
+    let (ok, out) = run(&t, &["update", "--stable"]);
+    assert!(ok, "{out}");
+    assert!(t.log().contains("releases/latest/download"), "{}", t.log());
+    assert!(out.contains("from the stable channel"), "{out}");
+    assert!(recorded(&t).contains("\"channel\":\"stable\""));
+}
+
+#[test]
+fn builds_any_branch_from_source_with_channel_and_keeps_it() {
     let t = setup();
     t.sh(&t.root, "git -C up push -q origin main:s10x/9-try");
-    let (ok, out) = t.s10x_tty(&t.root, &["update", "--channel", "s10x/9-try"], "");
+    let (ok, out) = run(&t, &["update", "--channel", "s10x/9-try"]);
     assert!(ok, "{out}");
     let log = t.log();
     assert!(
-        log.contains(
-            "cargo install --locked --git https://github.com/o/r.git --branch s10x/9-try s10x"
-        ),
+        log.contains("cargo install --locked --git https://github.com/o/r.git --branch s10x/9-try s10x --root "),
         "{log}"
     );
+    assert!(log.contains("fetch-with-cli=true"), "{log}");
+    assert!(!log.contains("curl"), "{log}");
     assert!(
         log.contains("claude plugin marketplace add o/r#s10x/9-try"),
         "{log}"
     );
     assert!(out.contains("from the s10x/9-try channel"), "{out}");
-}
-
-#[test]
-fn channel_and_beta_cannot_be_used_together() {
-    let t = setup();
-    let (ok, out) = t.s10x_tty(&t.root, &["update", "--channel", "x", "--beta"], "");
-    assert!(!ok, "{out}");
-    assert!(out.contains("cannot be used with"), "{out}");
-    assert!(!t.log().contains("cargo"), "{}", t.log());
-}
-
-#[test]
-fn help_lists_channel() {
-    let t = setup();
-    let (ok, out) = t.s10x(&t.root, &["update", "--help"]);
+    assert!(recorded(&t).contains("\"source\":true"), "{}", recorded(&t));
+    let (ok, out) = update(&t);
     assert!(ok, "{out}");
-    assert!(out.contains("--channel <BRANCH>"), "{out}");
+    assert_eq!(
+        t.log().matches("--branch s10x/9-try").count(),
+        2,
+        "{}",
+        t.log()
+    );
+    assert!(!t.log().contains("curl"), "{}", t.log());
+}
+
+#[test]
+fn channel_flags_cannot_be_used_together() {
+    let t = setup();
+    for flags in [["--stable", "--canary"], ["--channel=x", "--beta"]] {
+        let (ok, out) = run(&t, &["update", flags[0], flags[1]]);
+        assert!(!ok, "{out}");
+        assert!(out.contains("cannot be used with"), "{out}");
+    }
+    assert!(
+        !t.log().contains("cargo") && !t.log().contains("curl"),
+        "{}",
+        t.log()
+    );
+}
+
+#[test]
+fn help_lists_the_channels() {
+    let t = setup();
+    let (ok, out) = run(&t, &["update", "--help"]);
+    assert!(ok, "{out}");
+    for flag in ["--stable", "--beta", "--canary", "--channel <BRANCH>"] {
+        assert!(out.contains(flag), "{out}");
+    }
+}
+
+#[test]
+fn a_wrong_checksum_keeps_the_binary() {
+    let t = setup();
+    fs::write(t.fake.join("bad_sum"), "").unwrap();
+    let before = fs::read(cli(&t)).unwrap();
+    let ino = fs::metadata(cli(&t)).unwrap().ino();
+    let (ok, out) = update(&t);
+    assert!(!ok, "{out}");
+    assert!(
+        out.contains(&format!("the checksum of {ASSET} does not match")),
+        "{out}"
+    );
+    assert!(out.contains("the CLI was not updated"), "{out}");
+    assert_eq!(fs::metadata(cli(&t)).unwrap().ino(), ino);
+    assert_eq!(fs::read(cli(&t)).unwrap(), before);
+    assert!(recorded(&t).is_empty());
+    assert!(!plugin_updated(&t));
+    // The staging directory is gone.
+    assert_eq!(fs::read_dir(t.root.join("inst")).unwrap().count(), 1);
+}
+
+#[test]
+fn an_unsupported_platform_prints_the_source_build_command() {
+    let t = setup();
+    fs::write(t.fake.join("os"), "FreeBSD\n").unwrap();
+    let (ok, out) = update(&t);
+    assert!(!ok, "{out}");
+    assert!(
+        out.contains("there is no prebuilt s10x binary for FreeBSD x86_64; build it from source with: cargo install --locked --git https://github.com/o/r.git --branch stable s10x"),
+        "{out}"
+    );
+    assert!(!t.log().contains("curl"), "{}", t.log());
+    assert!(!plugin_updated(&t));
+}
+
+#[test]
+fn a_failed_download_stops() {
+    let t = setup();
+    fs::write(t.fake.join("curl_fail"), "").unwrap();
+    repo_list(&t, "/nowhere\n");
+    let (ok, out) = update(&t);
+    assert!(!ok, "{out}");
+    assert!(
+        out.contains("cannot download https://github.com/o/r/releases/latest/download/"),
+        "{out}"
+    );
+    assert!(
+        !t.log().contains("claude plugin marketplace update"),
+        "{}",
+        t.log()
+    );
+    assert!(
+        !out.contains("s10x init") && !out.contains("doctor"),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_cli_from_cargo_keeps_its_channel_as_a_binary() {
+    let t = setup();
+    let cargo = t.root.join("cargo");
+    fs::create_dir_all(cargo.join("bin")).unwrap();
+    fs::rename(cli(&t), cargo.join("bin/s10x")).unwrap();
+    fs::write(
+        cargo.join(".crates2.json"),
+        "{\"installs\":{\"s10x 0.4.0 (git+https://github.com/o/r.git?branch=beta#0123456789abcdef)\":{\"bins\":[\"s10x\"]}}}",
+    )
+    .unwrap();
+    let o = t
+        .cmd(cargo.join("bin/s10x").to_str().unwrap(), &t.root)
+        .args(["update"])
+        .env("CARGO_HOME", &cargo)
+        .env("S10X_UNDER_TEST", env!("CARGO_BIN_EXE_s10x"))
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(t.log().contains("releases/download/v0.5.0/"), "{}", t.log());
+    assert!(!t.log().contains("cargo install"), "{}", t.log());
+    assert!(recorded(&t).contains(&format!(
+        "\"path\":\"{}\"",
+        cargo.join("bin/s10x").display()
+    )));
 }
 
 #[test]
 fn a_failed_channel_switch_restores_the_marketplace_and_the_plugin() {
     let t = setup();
     fs::write(t.fake.join("add_fail"), "").unwrap();
-    let (ok, out) = t.s10x_tty(&t.root, &["update", "--beta"], "");
+    let (ok, out) = run(&t, &["update", "--beta"]);
     assert!(!ok, "{out}");
     assert!(
         out.contains("cannot add the beta channel's marketplace"),
         "{out}"
     );
     let log = t.log();
-    let at = |line: &str| {
-        log.find(line)
-            .unwrap_or_else(|| panic!("no {line}:\n{log}"))
-    };
-    assert!(
-        at("claude plugin marketplace add o/r#beta")
-            < at("claude plugin marketplace add o/r#stable")
-            && at("claude plugin marketplace add o/r#stable")
-                < at("claude plugin install s10x@s10x --scope user"),
-        "{log}"
+    before(
+        &log,
+        "claude plugin marketplace add o/r#beta",
+        "claude plugin marketplace add o/r#stable",
+    );
+    before(
+        &log,
+        "claude plugin marketplace add o/r#stable",
+        "claude plugin install s10x@s10x --scope user",
     );
     assert!(t.fake.join("markets.json").exists());
 }
@@ -234,31 +450,27 @@ fn keeps_the_marketplace_while_the_channel_has_no_branch() {
 }
 
 #[test]
-fn a_failed_cli_update_stops() {
+fn a_failed_source_build_stops() {
     let t = setup();
     fs::write(t.fake.join("cargo_fail"), "").unwrap();
-    repo_list(&t, "/nowhere\n");
-    let (ok, out) = update(&t);
+    let (ok, out) = run(&t, &["update", "--channel", "main"]);
     assert!(!ok);
     assert!(out.contains("could not compile"), "{out}");
+    assert!(out.contains("the CLI was not updated"), "{out}");
     assert!(
         !t.log().contains("claude plugin marketplace update"),
         "{}",
         t.log()
     );
-    assert!(
-        !out.contains("s10x init") && !out.contains("doctor"),
-        "{out}"
-    );
 }
 
 #[test]
-fn a_missing_cargo_stops() {
+fn a_missing_cargo_stops_a_source_build() {
     let t = setup();
     t.missing("cargo");
-    let (ok, out) = update(&t);
+    let (ok, out) = run(&t, &["update", "--channel", "main"]);
     assert!(!ok);
-    assert!(out.contains("the CLI update failed"), "{out}");
+    assert!(out.contains("the CLI build failed"), "{out}");
     assert!(
         !t.log().contains("claude plugin marketplace update"),
         "{}",
@@ -278,15 +490,6 @@ fn an_up_to_date_plugin_is_left_alone() {
     assert!(out.contains("up to date"), "{out}");
     assert!(!out.contains("[Y/n]"), "{out}");
     assert!(!plugin_updated(&t));
-}
-
-#[test]
-fn without_a_terminal_updates_the_plugin() {
-    let t = setup();
-    let (ok, out) = t.s10x(&t.root, &["update"]);
-    assert!(ok, "{out}");
-    assert!(out.contains("feat: change a skill"), "{out}");
-    assert!(plugin_updated(&t));
 }
 
 #[test]
@@ -500,7 +703,7 @@ fn runs_doctor_in_an_initialised_repo() {
     let t = setup();
     t.configure();
     t.gh("logged_out", "x");
-    let (ok, out) = t.s10x_tty(&t.repo, &["update"], "");
+    let (ok, out) = run_in(&t, &t.repo, &["update"]);
     assert!(!ok);
     assert!(item(&out, "gh login").starts_with("✗"), "{out}");
 }
@@ -508,7 +711,7 @@ fn runs_doctor_in_an_initialised_repo() {
 #[test]
 fn skips_doctor_outside_an_initialised_repo() {
     let t = setup();
-    let (ok, out) = t.s10x_tty(&t.repo, &["update"], "");
+    let (ok, out) = run_in(&t, &t.repo, &["update"]);
     assert!(ok, "{out}");
     assert!(out.contains("skipped s10x doctor"), "{out}");
 }
