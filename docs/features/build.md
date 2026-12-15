@@ -15,8 +15,8 @@ Build is the stage where s10x does an issue's work. `/s10x:next <n>` runs it for
 - `build-features`: when the change affects what a user sees, updates the files in `docs/features/`.
 - `build-sync`: before the Gate card, merges the new commits of the default branch into the branch. When the repo has CI, it waits until every check on the pull request head passes, and fixes a failed check itself. It posts an exception card only when it cannot fix the check.
 - `build-gate`: marks the pull request ready and posts the Gate card.
-- `build-not-tested`: when the verification report marks items as not tested, posts no exception card for them. The Gate card lists them after its first line, each with its reason, and approving accepts them. A test that needs a step ship does not take, such as a manual promotion, is not tested, with that step named, and never a test after the release.
-- `build-after-release`: asks the requester nothing about a test that can run only after the merge or the release. The Gate card lists each such test as a read-only command.
+- `build-not-tested`: when the verification report marks items as not tested, posts no exception card for them. The Gate card lists them after its first line, each with its reason, and approving accepts them.
+- `build-after-release`: asks the requester nothing about a test after the release. The Gate card lists each such test as a read-only command.
 - `build-feedback`: applies feedback on the Gate card on the same branch, checks again, and posts a new Gate card that lists only what changed.
 
 ## How to get to it (user POV)

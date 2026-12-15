@@ -8,7 +8,7 @@ A user installs the stable channel of the `s10x` CLI and the s10x Claude Code pl
 - `install-run`: installs the CLI from the stable channel on GitHub and installs the plugin in user scope. Running it again updates both.
 - `update-cli`: installs the latest CLI of the stable channel from the source of the s10x marketplace in Claude Code.
 - `update-beta`: `s10x update --beta` installs the latest CLI and plugin of the beta channel. When the marketplace follows a channel other than the one to install, it adds the marketplace again with the channel to install, then installs the plugin.
-- `update-channel`: `s10x update --channel <branch>` installs the latest CLI and plugin of that branch, in the same way as `update-beta`. A branch name may contain `/`. With `--beta` too, it exits with a non-zero code and says that the two flags cannot be used together. `s10x update --help` lists `--channel`.
+- `update-channel`: `s10x update --channel <branch>` installs the latest CLI and plugin of that branch, in the same way as `update-beta`. A branch name may contain `/`.
 - `update-plugin`: updates the plugin in user scope and lists the titles of the new commits. When the plugin is already the latest version, it says so.
 - `update-stale`: among the repos where `s10x init` has run, lists those whose `## s10x` section differs from the one this CLI version writes.
 - `update-migrate`: when out-of-date repos exist, prints a prompt for a coding agent. The prompt lists those repos. The prompt also points to [`docs/migrating.md`](../migrating.md) in the marketplace clone. With no out-of-date repo, it prints no prompt.

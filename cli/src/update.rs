@@ -1,7 +1,7 @@
 //! `s10x update [--beta | --channel <branch>]`: update the CLI and the s10x plugin to the newest version of the stable
 //! channel, of the beta channel with `--beta`, or of any branch with `--channel`, from the s10x marketplace's source. A
-//! channel is a branch of that repo. Then list repos whose
-//! `## s10x` section is stale with a prompt that has a coding agent update them, then run `s10x doctor`.
+//! channel is a branch of that repo. Then list repos whose `## s10x` section is stale with a prompt that has a coding
+//! agent update them, then run `s10x doctor`.
 //! Changes no file in any repo.
 use crate::{
     agent_profile_dirs, doctor, each_config_dir, field, git, init, init_record, json_objects,

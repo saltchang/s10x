@@ -71,7 +71,7 @@ enum Cmd {
     },
     /// Check the s10x setup
     Doctor,
-    /// Update the CLI and the s10x plugin to the newest stable version
+    /// Update the CLI and the s10x plugin to the newest version of a channel, stable by default
     Update {
         /// Install the newest beta version instead
         #[arg(long)]
