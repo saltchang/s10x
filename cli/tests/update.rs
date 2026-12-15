@@ -129,6 +129,38 @@ fn installs_the_newest_beta_version_with_beta() {
 }
 
 #[test]
+fn installs_any_branch_with_channel() {
+    let t = setup();
+    t.sh(&t.root, "git -C up push -q origin main:s10x/9-try");
+    let (ok, out) = t.s10x_tty(&t.root, &["update", "--channel", "s10x/9-try"], "");
+    assert!(ok, "{out}");
+    let log = t.log();
+    assert!(
+        log.contains("cargo install --locked --git https://github.com/o/r.git --branch s10x/9-try s10x"),
+        "{log}"
+    );
+    assert!(log.contains("claude plugin marketplace add o/r#s10x/9-try"), "{log}");
+    assert!(out.contains("from the s10x/9-try channel"), "{out}");
+}
+
+#[test]
+fn channel_and_beta_cannot_be_used_together() {
+    let t = setup();
+    let (ok, out) = t.s10x_tty(&t.root, &["update", "--channel", "x", "--beta"], "");
+    assert!(!ok, "{out}");
+    assert!(out.contains("cannot be used with"), "{out}");
+    assert!(!t.log().contains("cargo"), "{}", t.log());
+}
+
+#[test]
+fn help_lists_channel() {
+    let t = setup();
+    let (ok, out) = t.s10x(&t.root, &["update", "--help"]);
+    assert!(ok, "{out}");
+    assert!(out.contains("--channel <BRANCH>"), "{out}");
+}
+
+#[test]
 fn a_failed_channel_switch_restores_the_marketplace_and_the_plugin() {
     let t = setup();
     fs::write(t.fake.join("add_fail"), "").unwrap();

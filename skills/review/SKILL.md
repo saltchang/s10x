@@ -42,7 +42,7 @@ Before you start the Check subagent, start the verification subagent with the br
 
    Before saving any evidence, check that it shows no host name, internal address, local account name, secret or real personal data. When it does, edit, retake or crop it. When you cannot, leave it out and say why.
 4. Clean up as the verification skill says, keeping the evidence.
-5. Report each completion condition and each scenario as passed, failed, after the release or not tested, with the reason and where its evidence is. After the release means that a test can run only after the merge or the release. For each such item, give a read-only command that ship runs as the test after the release. Ship fetches from origin first. When no read-only command can check it, mark it as not tested, with that reason. Save the report, with the commit you verified, as `.s10x/evidence/<n>/verification-report.md`.
+5. Report each completion condition and each scenario as passed, failed, after the release or not tested, with the reason and where its evidence is. After the release means that a test can run only after ship's own steps: the merge, and the `release` and `deploy` that `[ship]` in `.s10x.toml` sets. When the test also needs a step that ship does not take, such as a manual promotion, mark it as not tested and name that step. For each item after the release, give a read-only command that ship runs as the test after the release. Ship fetches from origin first. When no read-only command can check it, mark it as not tested, with that reason. Save the report, with the commit you verified, as `.s10x/evidence/<n>/verification-report.md`.
 
 ## Check
 

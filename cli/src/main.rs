@@ -5,7 +5,7 @@
 //! `s10x init` and `s10x doctor`: set up and check s10x for this repo and machine.
 //! `s10x inbox [--push]`: list what waits for you in every repo `s10x init` ran in.
 //! `s10x metrics [--json]`: compute the flow metrics of this repo's issues.
-//! `s10x update [--beta]`: update the CLI and the s10x plugin from the stable or beta channel, and list repos to run `s10x init` in again.
+//! `s10x update [--beta | --channel <branch>]`: update the CLI and the s10x plugin from the stable or beta channel or another branch, and list repos to run `s10x init` in again.
 //! `s10x triage [--dry-run <n>...]`: judge the repo's new issues and start those that can start.
 //! `s10x run [<n>...]` and `s10x board`: run a list of issues with an orchestrator session, and print the run's board.
 //! `s10x --version`: print the version, channel and commit of the CLI and of the s10x plugin.
@@ -76,6 +76,9 @@ enum Cmd {
         /// Install the newest beta version instead
         #[arg(long)]
         beta: bool,
+        /// Install from this branch of the s10x repo instead, such as a PR branch to test
+        #[arg(long, value_name = "BRANCH", conflicts_with = "beta")]
+        channel: Option<String>,
     },
     /// Start or continue an issue in a Claude Code session
     Next {
@@ -178,7 +181,7 @@ enum Cmd {
     #[command(name = "_update", hide = true)]
     AfterUpdate {
         // An older CLI runs `_update` without a channel.
-        #[arg(default_value = "stable", value_parser = ["stable", "beta"])]
+        #[arg(default_value = "stable")]
         channel: String,
     },
     #[command(name = "_stage", hide = true)]
@@ -383,7 +386,9 @@ fn main() {
         Cmd::Metrics { json } => metrics::metrics(json),
         Cmd::Init { noconfirm } => init::init(noconfirm),
         Cmd::Doctor => doctor::doctor(),
-        Cmd::Update { beta } => update::update(beta),
+        Cmd::Update { beta, channel } => update::update(
+            &channel.unwrap_or_else(|| if beta { "beta" } else { "stable" }.into()),
+        ),
         Cmd::Inbox { push } => inbox::inbox(push),
         Cmd::Triage {
             dry_run,

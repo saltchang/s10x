@@ -169,7 +169,7 @@ s10x 核心不綁 Remote Control。只要你看得到 launcher 啟動的 session
 - 違反 issue 寫的需求。
 - 破壞既有功能。
 - 完成條件或驗收情境在應用程式上驗證失敗。
-- 完成條件或驗收情境既沒有驗證，也沒有標成上線後測試或沒測到並寫明原因。上線後測試指只能在 merge 或 release 之後執行的測試。
+- 完成條件或驗收情境既沒有驗證，也沒有標成上線後測試或沒測到並寫明原因。上線後測試指只能在 ship 自己的步驟之後執行的測試。ship 自己的步驟是 merge，以及 `.s10x.toml` 的 `[ship]` 設定的 `release` 與 `deploy`。測試還需要 ship 不做的步驟（例如手動 promote）時，標成沒測到，並寫明那個步驟。
 - 有資料、安全或上線風險。
 
 **什麼時候貼例外卡**：
@@ -653,7 +653,7 @@ plugin 自帶三個 hook：
 
 **`s10x update`**（不會直接改 repo 裡的檔案）：
 
-1. 以 Claude Code 記錄的 s10x marketplace 來源為更新來源。不詢問就從預設 branch 編譯安裝 CLI。失敗時，update 停止。
+1. 以 Claude Code 記錄的 s10x marketplace 來源為更新來源。不詢問就從預設 branch 編譯安裝 CLI。加上 `--channel <branch>` 時，update 改從那個 branch 安裝 CLI 和 plugin。失敗時，update 停止。
 2. 更新 s10x marketplace。顯示 s10x plugin 目前與最新的 commit，以及兩者之間改到 plugin 檔案的 commit 標題。接著直接在使用者層更新 plugin。
 3. 讀 repo 清單，列出 `AGENTS.md` 的 `## s10x` 段落與新版不同或不存在的 repo。update 提示你到這些 repo 執行 `s10x init`。有這種 repo 時，update 也印出一段給 coding agent 的提示。提示列出這些 repo。提示也指向這次更新的 marketplace clone 裡的[遷移說明](./migrating.zh-TW.md)。遷移說明寫著 agent 的步驟。
 4. 在執行過 init 的 repo 裡執行時，最後執行 `s10x doctor`。

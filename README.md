@@ -20,7 +20,7 @@ curl -fsSL https://raw.githubusercontent.com/saltchang/s10x/main/install.sh | sh
 
 It installs the newest stable version of the `s10x` CLI and the s10x plugin for Claude Code at user scope. Restart Claude Code to load the plugin.
 
-To update, run `s10x update`. To install the newest beta version instead, run `s10x update --beta`. To see the installed version, channel and commit of the CLI and the plugin, run `s10x --version`. A maintainer makes a beta version stable after trying it. A CLI installed before `s10x update` existed needs the install command above once more.
+To update, run `s10x update`. To install the newest beta version instead, run `s10x update --beta`. To install from another branch of this repo, such as a pull request's branch to test it, run `s10x update --channel <branch>`. To see the installed version, channel and commit of the CLI and the plugin, run `s10x --version`. A maintainer makes a beta version stable after trying it. A CLI installed before `s10x update` existed needs the install command above once more.
 
 `s10x update` lists the repos whose `## s10x` section in `AGENTS.md` is out of date. It also prints a prompt for those repos to paste into a coding agent. The prompt points the agent to [docs/migrating.md](docs/migrating.md). That file holds the steps.
 
