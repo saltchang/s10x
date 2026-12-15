@@ -12,15 +12,21 @@ s10x 是給 Claude Code 與 GitHub 用的輕量 AI 開發流程。你開一張 i
 
 ## 安裝
 
-先安裝[需求](#需求)列出的工具與 [Rust toolchain](https://www.rust-lang.org/tools/install)，再執行：
+先安裝[需求](#需求)列出的工具與 `curl`，再執行：
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/saltchang/s10x/main/install.sh | sh
 ```
 
-它安裝最新 stable 版本的 `s10x` CLI，並在使用者層為 Claude Code 安裝 s10x plugin。重新啟動 Claude Code 來載入 plugin。
+它下載最新 stable 版本預先編譯的 `s10x` CLI 到 `~/.local/bin`，用 release 的 checksum 驗證它，並在使用者層為 Claude Code 安裝 s10x plugin。重新啟動 Claude Code 來載入 plugin。要把 CLI 放到其他目錄時，把 `S10X_INSTALL_DIR` 設成那個目錄。預先編譯的 binary 支援 Linux 與 macOS，各有 x64 與 arm64。在其他平台上，安裝會停下來，並印出用 [Rust toolchain](https://www.rust-lang.org/tools/install) 從原始碼編譯 CLI 的 `cargo install` 指令。
 
-要更新時，執行 `s10x update`。要改裝最新的 beta 版本時，執行 `s10x update --beta`。要從這個 repo 的其他 branch 安裝（例如為了測試某個 pull request 的 branch）時，執行 `s10x update --channel <branch>`。要查看已安裝的 CLI 與 plugin 的版本、channel 和 commit 時，執行 `s10x --version`。維護者試用過 beta 版本後，才把它設為 stable。`s10x update` 出現之前安裝的 CLI，要再執行一次上面的安裝指令。
+s10x 有三個 channel。每個 channel 是一個附有預先編譯 binary 的 GitHub release，加上這個 repo 裡供 plugin 安裝的一個 branch：
+
+- `stable`：標成 Latest 的 release。維護者試用過 beta 版本後，才把它設為 stable。
+- `beta`：最新的 release。一個 workflow 在每週一、三、五發布 beta；預設 branch 自上次發布以來沒有 `feat` 或 `fix` commit 時，它跳過那一次。
+- `canary`：`canary` pre-release，從預設 branch 的每個 commit 建置。
+
+要更新時，執行 `s10x update`。它沿用目前的 channel。要切換 channel 時，執行 `s10x update --stable`、`s10x update --beta` 或 `s10x update --canary`。要用安裝指令裝其他 channel 的 CLI 時，把 `S10X_CHANNEL` 設成 `beta` 或 `canary`。要從這個 repo 的其他 branch 用原始碼編譯 CLI（例如為了測試某個 pull request 的 branch）時，執行 `s10x update --channel <branch>`。`s10x update` 會取代正在執行的 `s10x` binary。要查看已安裝的 CLI 與 plugin 的版本、channel 和 commit 時，執行 `s10x --version`。`s10x update` 出現之前安裝的 CLI，要再執行一次上面的安裝指令。
 
 `s10x update` 列出 `AGENTS.md` 的 `## s10x` 段落過期的 repo。它也印出一段提示，讓你貼給 coding agent 處理這些 repo。提示把 agent 指向 [docs/migrating.md](docs/migrating.md)，步驟寫在那份檔案裡。
 

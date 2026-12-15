@@ -631,7 +631,7 @@ The plugin has three hooks:
 
 **Installation**:
 
-- The one-line install command downloads `install.sh` from the repo root and runs it. `install.sh` builds and installs the CLI from GitHub's default branch with `cargo install --git`. Then it adds the marketplace with `claude plugin`. Finally it installs the s10x plugin at user scope. Later, `s10x update` updates them. The CLI is written in Rust, so Rust must be installed first. Prebuilt binaries come later.
+- The one-line install command downloads `install.sh` from the repo root and runs it. `install.sh` downloads the prebuilt CLI for the platform from the stable channel's GitHub release, checks it against the release's `SHA256SUMS`, and installs it to `~/.local/bin`. Then it adds the marketplace with `claude plugin`. Finally it installs the s10x plugin at user scope. Later, `s10x update` updates them. Prebuilt binaries exist for Linux and macOS, on x64 and arm64. On another platform, the install stops and prints the `cargo install` command that builds the CLI from source.
 - The s10x git repo is itself a plugin marketplace. `s10x init` installs neither the s10x plugin nor any tool. When a tool is missing, init only lists it.
 
 **What `s10x init` does** (it can run again. init changes only s10x's own sections. Before writing, init shows all changes at once and asks once. With `--noconfirm`, init does not ask):
@@ -653,7 +653,7 @@ The plugin has three hooks:
 
 **`s10x update`** (it never changes files in a repo directly):
 
-1. Uses the s10x marketplace source that Claude Code recorded as the update source. Builds and installs the CLI from the default branch without asking. With `--channel <branch>`, update installs the CLI and the plugin from that branch instead. When that fails, update stops.
+1. Uses the s10x marketplace source that Claude Code recorded as the update source. Without asking, downloads the prebuilt CLI of the current channel, checks its checksum and replaces the running binary. `--stable`, `--beta` and `--canary` switch the channel. With `--channel <branch>`, update builds the CLI from source from that branch and installs the plugin from it instead. When that fails, update stops and the binary stays the same.
 2. Updates the s10x marketplace. Shows the s10x plugin's current and newest commits, and the titles of the commits between them that change plugin files. Then updates the plugin at user scope directly.
 3. Reads the repo list and lists the repos whose `## s10x` section in `AGENTS.md` differs from the new version or does not exist. update tells you to run `s10x init` in these repos. When there are such repos, update also prints a prompt for a coding agent. The prompt lists these repos, and points to the [migration notes](./migrating.md) in the marketplace clone of this update. The migration notes hold the agent's steps.
 4. When it runs in a repo that ran init, it finally runs `s10x doctor`.
