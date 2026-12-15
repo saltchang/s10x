@@ -75,7 +75,9 @@ main() {
   # cli/src/update.rs names the same file.
   mkdir -p "$HOME/.config/s10x/installs"
   record=$(printf '%s' "$(cd "$dir" && pwd -P)/s10x" | tr / %)
-  printf '{"channel":"%s","source":false}\n' "$(printf '%s' "$channel" | sed 's/[\\"]/\\&/g')" > "$HOME/.config/s10x/installs/$record.json"
+  if ! printf '{"channel":"%s","source":false}\n' "$(printf '%s' "$channel" | sed 's/[\\"]/\\&/g')" 2>/dev/null > "$HOME/.config/s10x/installs/$record.json"; then
+    echo "s10x install: cannot record the channel of $dir/s10x; s10x update will use stable." >&2
+  fi
 
   # The plugin installs from the branch of the same name as the channel.
   if ! claude plugin marketplace add "$repo#$channel"; then

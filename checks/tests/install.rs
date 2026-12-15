@@ -127,6 +127,25 @@ fn records_any_channel_name_as_valid_json() {
 }
 
 #[test]
+fn goes_on_when_the_record_cannot_be_written() {
+    let dir = setup("good");
+    // A record name over 255 bytes, which no file system accepts.
+    let long = dir.0.join("home").join("d".repeat(250));
+    let r = run_with(dir, true, &[("S10X_INSTALL_DIR", long.to_str().unwrap())]);
+    assert_eq!(r.status, 0, "{}", r.stderr);
+    assert!(
+        r.stderr.contains("cannot record the channel"),
+        "{}",
+        r.stderr
+    );
+    assert!(long.join("s10x").exists());
+    assert!(r
+        .calls
+        .iter()
+        .any(|c| c.starts_with("claude plugin install")));
+}
+
+#[test]
 fn stops_when_the_checksum_does_not_match() {
     let r = run(setup("bad"), true);
     assert_eq!(r.status, 1);
