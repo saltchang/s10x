@@ -127,6 +127,39 @@ fn shows_claude_config_dir_under_home_with_a_tilde() {
 }
 
 #[test]
+fn cargo_install_root_takes_precedence_over_cargo_home() {
+    let t = T::new("version");
+    let root = installed(&t, "beta");
+    let mut c = t.cmd(env!("CARGO_BIN_EXE_s10x"), &t.repo);
+    c.arg("--version")
+        .env("CARGO_HOME", t.root.join("elsewhere"))
+        .env("CARGO_INSTALL_ROOT", &root);
+    let out = String::from_utf8_lossy(&c.output().unwrap().stdout).into_owned();
+    assert!(
+        out.starts_with(&format!("s10x CLI {VERSION} (beta channel, {COMMIT})\n")),
+        "{out}"
+    );
+}
+
+#[test]
+fn shows_the_user_scope_copy_of_the_plugin() {
+    let t = T::new("version");
+    let dir = t.root.join("home/.claude");
+    plugin(&dir, "2222222222", "beta");
+    fs::write(
+        dir.join("plugins/installed_plugins.json"),
+        "{\"plugins\":{\"s10x@s10x\":[{\"scope\":\"project\",\"gitCommitSha\":\"1111111111\"},{\"scope\":\"user\",\"gitCommitSha\":\"2222222222\"}]}}",
+    )
+    .unwrap();
+    let (ok, out) = version(&t, &t.root.join("cargo"), "--version");
+    assert!(ok);
+    assert!(
+        out.ends_with("- Profile ~/.claude: beta channel, 2222222\n"),
+        "{out}"
+    );
+}
+
+#[test]
 fn short_flag_prints_the_same() {
     let t = T::new("version");
     let cargo = installed(&t, "stable");

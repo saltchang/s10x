@@ -40,15 +40,18 @@ fn current_dir() -> String {
 
 /// The branch `s10x update` installed this binary from; None when the binary is not the one cargo installed.
 fn cli_channel() -> Option<String> {
-    let home = env::var_os("CARGO_HOME")
+    // shortcut: ignores install.root in cargo's config; read it when someone installs there.
+    let root = ["CARGO_INSTALL_ROOT", "CARGO_HOME"]
+        .into_iter()
+        .find_map(env::var_os)
         .map(PathBuf::from)
         .or_else(|| env::var_os("HOME").map(|h| Path::new(&h).join(".cargo")))?;
-    let installed = fs::canonicalize(home.join("bin/s10x")).ok()?;
+    let installed = fs::canonicalize(root.join("bin/s10x")).ok()?;
     if fs::canonicalize(env::current_exe().ok()?).ok()? != installed {
         return None;
     }
     // A key reads like `s10x 0.4.0 (git+https://github.com/o/r.git?branch=beta#<sha>)`.
-    let records = json(&home.join(".crates2.json"));
+    let records = json(&root.join(".crates2.json"));
     let key = records["installs"]
         .as_object()?
         .keys()
@@ -59,7 +62,16 @@ fn cli_channel() -> Option<String> {
 /// The s10x plugin's channel and commit in config directory `dir`.
 fn plugin(dir: &Path) -> String {
     let plugins = json(&dir.join("plugins/installed_plugins.json"));
-    let Some(sha) = plugins["plugins"]["s10x@s10x"][0]["gitCommitSha"].as_str() else {
+    // `s10x update` installs the user-scope copy; another scope may also have one.
+    let copies = plugins["plugins"]["s10x@s10x"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    let copy = copies
+        .iter()
+        .find(|c| c["scope"] == "user")
+        .or(copies.first());
+    let Some(sha) = copy.and_then(|c| c["gitCommitSha"].as_str()) else {
         return "not installed".into();
     };
     let markets = json(&dir.join("plugins/known_marketplaces.json"));

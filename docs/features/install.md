@@ -11,8 +11,8 @@ A user installs the stable channel of the `s10x` CLI and the s10x Claude Code pl
 - `update-plugin`: updates the plugin in user scope and lists the titles of the new commits. When the plugin is already the latest version, it says so.
 - `update-stale`: among the repos where `s10x init` has run, lists those whose `## s10x` section differs from the one this CLI version writes.
 - `update-migrate`: when out-of-date repos exist, prints a prompt for a coding agent. The prompt lists those repos. The prompt also points to [`docs/migrating.md`](../migrating.md) in the marketplace clone. With no out-of-date repo, it prints no prompt.
-- `version`: `s10x --version` and `s10x -V` print the CLI's version, channel and commit on the first line. A local build prints `not installed from a channel` instead of a channel. Under `Claude Code Plugin`, one line for each config directory gives the plugin's channel and commit, or `not installed`. The exit code is always `0`.
 - `update-doctor`: runs `s10x doctor` in a repo where `s10x init` has run. In any other directory, it says that it skipped doctor.
+- `version`: `s10x --version` and `s10x -V` print the CLI's version, channel and commit on the first line. A local build prints `not installed from a channel` instead of a channel. Under `Claude Code Plugin`, one line for each config directory gives the plugin's channel and commit, or `not installed`. The exit code is always `0`.
 
 ## How to get to it (user POV)
 
@@ -59,6 +59,5 @@ Scenarios:
   - updating the plugin.
 - When the profile has an `[agent_profiles]` table, `s10x update` updates the plugin in each directory and prints `config directory <dir>:` before each one.
 - `s10x --version` lists the config directories of `[agent_profiles]` in the profile. Without that table, it lists only the current config directory, `$CLAUDE_CONFIG_DIR` or `~/.claude`.
-- The version-after-an-update scenario fails when the installed CLI is older than `s10x --version`: such a CLI reports `unexpected argument '--version' found`.
 - `$run` is inside the checkout's git repo, so the outside-a-repo scenario cannot run in `$run`.
 - After the out-of-date section scenario, restore `$run/clone/AGENTS.md`.

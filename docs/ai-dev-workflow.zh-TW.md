@@ -463,7 +463,7 @@ personal = "~/.claude"
 work = "~/.claude-work"
 ```
 
-`s10x update` 更新表格裡每個設定目錄的 s10x plugin，`s10x doctor` 的「s10x plugin」檢查也逐一檢查它們。沒有這個表格時，兩者只處理當下的設定目錄。`s10x next`、`s10x handoff`、`s10x triage` 和 `s10x run` 接受 `--agent-profile <名稱>`，它們啟動的每個 session 都用那個設定目錄執行 Claude Code。issue 記住它的 agent profile，就像記住模型與 effort，所以之後的 session 不必再給選項。表格只列一個 agent profile 時，這些指令不帶選項也用它。表格列出至少兩個、issue 沒有記住任何一個、指令也沒有 `--agent-profile` 時，指令失敗並列出名稱。這種機器上排程的 `s10x triage` 要用 `--agent-profile` 指定一個。
+`s10x update` 更新表格裡每個設定目錄的 s10x plugin，`s10x doctor` 的「s10x plugin」檢查也逐一檢查它們。`s10x --version` 逐一列出它們的 plugin。沒有這個表格時，三者只處理當下的設定目錄。`s10x next`、`s10x handoff`、`s10x triage` 和 `s10x run` 接受 `--agent-profile <名稱>`，它們啟動的每個 session 都用那個設定目錄執行 Claude Code。issue 記住它的 agent profile，就像記住模型與 effort，所以之後的 session 不必再給選項。表格只列一個 agent profile 時，這些指令不帶選項也用它。表格列出至少兩個、issue 沒有記住任何一個、指令也沒有 `--agent-profile` 時，指令失敗並列出名稱。這種機器上排程的 `s10x triage` 要用 `--agent-profile` 指定一個。
 
 **常設規則**：每條常設規則寫成 repo 主目錄 `.s10x/rules/` 裡的一個檔案。檔名由你決定。`s10x next` 啟動的 session 與交接後接手的 session 都從 `/s10x:next` 開始。session 每次執行 `/s10x:next` 時，讀這裡每個 git 沒有追蹤的檔案，並在整個執行過程遵守，所以不必再傳一次規則。review 的 subagent 讀同一批檔案。你刪掉檔案之後才啟動的 session 不遵守那條規則。
 
@@ -589,6 +589,7 @@ v1 只做 GitHub（`gh`）。GitLab（`glab`）在 v1 之後。PR、MR 和 commi
 | `s10x board` | 印出未結束的 run：目標、清單、授權、每張 issue 的狀態、合併順序、共同阻礙和 orchestrator 的紀錄。這個指令只讀取 |
 | `s10x metrics [--json]` | 從 GitHub 既有的紀錄列出每張 issue 的流程指標與彙總：各階段停留時間、等待時間、Gate 退回輪數、例外卡、上線後缺陷與完成率。這個指令只讀取。`--json` 輸出相同的資料 |
 | `s10x update` | 更新 CLI 和 plugin |
+| `s10x --version` | 顯示 CLI 和 plugin 的版本、channel 與 commit |
 
 AI 和 launcher 還會呼叫一些 s10x 指令，你不會直接用到：交接用的 `s10x handoff <issue> [回覆]`，以及改階段 label、貼卡、寫入回覆、算測試變動、啟動和結束 session 的指令。
 

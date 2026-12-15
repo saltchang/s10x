@@ -11,7 +11,6 @@ fn git(args: &[&str]) -> Option<String> {
 fn main() {
     let commit = git(&["rev-parse", "--short=7", "HEAD"]).unwrap_or_else(|| "unknown".into());
     println!("cargo:rustc-env=S10X_COMMIT={commit}");
-    println!("cargo:rerun-if-changed=build.rs");
     // HEAD names the branch, and the branch's ref file holds the commit: a new commit or checkout changes one of them.
     for name in [
         Some("HEAD".to_string()),
