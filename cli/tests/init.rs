@@ -928,3 +928,51 @@ fn leaves_an_existing_authorization_alone_even_when_it_is_empty() {
     assert!(!out.contains("authorization.toml"), "{out}");
     assert_eq!(fs::read_to_string(&path).unwrap(), "");
 }
+
+// 列出 agent profile
+
+#[test]
+fn lists_each_config_dir_as_an_agent_profile_in_the_one_confirmation() {
+    let t = T::new("init");
+    t.profile(PROFILE);
+    t.claude_home(".claude", true);
+    t.claude_home(".claude-work", true);
+    // A directory without the s10x plugin, such as one that holds only a shell entry, does not count.
+    t.claude_home(".claude-shell", false);
+    let (_, out) = init(&t, "y\n");
+    assert!(
+        out.contains("+[agent_profiles]\n+default = \"~/.claude\"\n+work = \"~/.claude-work\"\n"),
+        "{out}"
+    );
+    assert!(!out.contains("claude-shell"), "{out}");
+    assert_eq!(out.matches("[Y/n]").count(), 1, "{out}");
+    let p = profile(&t);
+    let table = p["agent_profiles"].as_table().unwrap();
+    assert_eq!(table["default"].as_str(), Some("~/.claude"));
+    assert_eq!(table["work"].as_str(), Some("~/.claude-work"));
+    assert_eq!(p["launcher"].as_str(), Some("{command}"));
+    assert!(item(&out, "agent profiles").starts_with("✓"), "{out}");
+}
+
+#[test]
+fn lists_no_agent_profile_with_one_config_dir() {
+    let t = T::new("init");
+    t.profile(PROFILE);
+    t.claude_home(".claude", true);
+    t.claude_home(".claude-shell", false);
+    let (_, out) = init(&t, "y\n");
+    assert!(!out.contains("agent_profiles"), "{out}");
+    assert!(!profile(&t).contains_key("agent_profiles"));
+}
+
+#[test]
+fn keeps_an_existing_agent_profile_table() {
+    let t = T::new("init");
+    let old = format!("{PROFILE}\n[agent_profiles]\nmine = \"~/.claude-work\"\n");
+    t.profile(&old);
+    t.claude_home(".claude", true);
+    t.claude_home(".claude-work", true);
+    let (_, out) = init(&t, "y\n");
+    assert!(!out.contains("profile.toml"), "{out}");
+    assert_eq!(fs::read_to_string(profile_path(&t)).unwrap(), old);
+}

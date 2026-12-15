@@ -924,3 +924,50 @@ fn a_busy_service_does_not_condemn_the_webhook() {
     let push = item(&out, "push webhook");
     assert!(push.contains("503") && !push.contains("invalid"), "{out}");
 }
+
+// 缺少 agent profile 表
+
+#[test]
+fn a_missing_agent_profile_table_with_two_config_dirs_fails() {
+    let t = configured();
+    t.claude_home(".claude", true);
+    t.claude_home(".claude-work", true);
+    t.claude_home(".claude-shell", false);
+    let (ok, out) = doctor(&t);
+    assert!(!ok, "{out}");
+    let line = item(&out, "agent profiles");
+    assert!(
+        line.starts_with("✗")
+            && line.contains("~/.claude, ~/.claude-work")
+            && line.contains("fix: s10x init"),
+        "{out}"
+    );
+    assert!(!out.contains("claude-shell"), "{out}");
+}
+
+#[test]
+fn one_config_dir_needs_no_agent_profile_table() {
+    let t = configured();
+    t.claude_home(".claude", true);
+    t.claude_home(".claude-shell", false);
+    let (_, out) = doctor(&t);
+    assert!(item(&out, "agent profiles").starts_with("✓"), "{out}");
+}
+
+#[test]
+fn checks_the_plugin_for_the_agent_profiles_init_writes() {
+    let t = configured();
+    t.claude_home(".claude", true);
+    t.claude_home(".claude-work", true);
+    t.profile(&format!(
+        "{PROFILE}[agent_profiles]\ndefault = \"~/.claude\"\nwork = \"~/.claude-work\"\n"
+    ));
+    let (_, out) = doctor(&t);
+    assert!(item(&out, "agent profiles").starts_with("✓"), "{out}");
+    for d in ["~/.claude", "~/.claude-work"] {
+        assert!(
+            item(&out, &format!("s10x plugin ({d})")).starts_with("✓"),
+            "{out}"
+        );
+    }
+}

@@ -1400,6 +1400,70 @@ fn agent_profile_dirs() -> R<Vec<String>> {
     Ok(agent_profiles()?.into_iter().map(|(_, d)| d).collect())
 }
 
+/// The Claude Code config directories with the s10x plugin installed, each with the name `s10x init` gives its agent profile and its path as the profile writes it.
+/// They are `~/.claude`, each `~/.claude-*` and the directory in `CLAUDE_CONFIG_DIR`.
+fn config_dirs() -> Vec<(String, String)> {
+    let Some(home) = env::var_os("HOME").map(PathBuf::from) else {
+        return Vec::new();
+    };
+    let mut paths: Vec<PathBuf> = fs::read_dir(&home)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with(".claude-"))
+        .map(|e| e.path())
+        .collect();
+    paths.sort();
+    paths.insert(0, home.join(".claude"));
+    paths.extend(env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from));
+    let mut found: Vec<(String, String)> = Vec::new();
+    for path in paths {
+        // shortcut: reads Claude Code's record of installed plugins instead of running `claude plugin list` for each directory; switch if Claude Code moves that file.
+        let plugin = fs::read_to_string(path.join("plugins/installed_plugins.json"))
+            .is_ok_and(|t| t.contains("\"s10x@"));
+        let raw = match path.strip_prefix(&home) {
+            Ok(rest) => format!("~/{}", rest.display()),
+            Err(_) => path.display().to_string(),
+        };
+        if !plugin || found.iter().any(|(_, r)| *r == raw) {
+            continue;
+        }
+        let file = path.file_name().unwrap_or_default().to_string_lossy();
+        let name = match file.strip_prefix(".claude-") {
+            Some(suffix) => suffix,
+            None if file == ".claude" => "default",
+            None => file.trim_start_matches('.'),
+        };
+        found.push((name.to_string(), raw));
+    }
+    found
+}
+
+/// Fails when the profile has no `[agent_profiles]` table and at least two config directories have the s10x plugin, naming them.
+fn agent_profiles_setup() -> R<()> {
+    if profile()?.is_some_and(|p| p.contains_key("agent_profiles")) {
+        return Ok(());
+    }
+    let dirs: Vec<String> = config_dirs().into_iter().map(|(_, d)| d).collect();
+    if dirs.len() < 2 {
+        return Ok(());
+    }
+    Err(format!(
+        "the profile has no [agent_profiles] table, and the s10x plugin is installed in more than one Claude Code config directory: {}\n  fix: s10x init",
+        dirs.join(", ")
+    ))
+}
+
+/// Whether `dir` is `~/.claude`, the config directory Claude Code uses while `CLAUDE_CONFIG_DIR` is not set.
+fn default_config_dir(dir: &Path) -> bool {
+    let Some(home) = env::var_os("HOME") else {
+        return false;
+    };
+    let default = Path::new(&home).join(".claude");
+    dir == default
+        || (dir.canonicalize().ok().zip(default.canonicalize().ok())).is_some_and(|(a, b)| a == b)
+}
+
 /// A config directory as the profile writes it, with `~/` as the home directory.
 fn config_path(raw: &str) -> PathBuf {
     match (raw.strip_prefix("~/"), env::var_os("HOME")) {
@@ -1414,7 +1478,7 @@ fn agent_profile(wanted: Option<&str>, remembered: Option<&str>) -> R<Option<Str
     let all = agent_profiles()?;
     let names: Vec<&str> = all.iter().map(|(k, _)| k.as_str()).collect();
     let name = match (wanted.or(remembered), &names[..]) {
-        (None, []) => return Ok(None),
+        (None, []) => return agent_profiles_setup().map(|_| None),
         (None, [one]) => one,
         (None, _) => {
             return Err(format!(
@@ -1730,8 +1794,15 @@ fn start_claude(
             claude.arg(format!("--{key}")).arg(value);
         }
     }
-    if let Some(c) = config_dir {
-        claude.env("CLAUDE_CONFIG_DIR", c);
+    match config_dir {
+        // With the variable set to ~/.claude, Claude Code reads ~/.claude/.claude.json instead of ~/.claude.json and shows its first-run setup.
+        Some(c) if default_config_dir(c) => {
+            claude.env_remove("CLAUDE_CONFIG_DIR");
+        }
+        Some(c) => {
+            claude.env("CLAUDE_CONFIG_DIR", c);
+        }
+        None => {}
     }
     let e = claude
         // The prompt comes before the launcher's options: a last option that takes an optional value, like `--remote-control`, would take the prompt as its value.
