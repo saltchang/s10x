@@ -79,16 +79,16 @@ Without a terminal, `s10x init` prints its checks and planned changes, then stop
 
 ### The install and update flow
 
-`--plugin-dir` skips the install, so a change to `install.sh`, `s10x update` or channels needs a real install. Push the PR branch, then install it into a home of its own under `$run`, so the CLI and plugins the user installed stay untouched. Run it with `bash --noprofile --norc`, so `claude` is the binary and not a shell function, and from a directory outside any repo:
+`--plugin-dir` skips the install, so a change to `install.sh`, `s10x update` or channels needs a real install. The install and `s10x update` download binaries from a GitHub release, so first publish the PR branch's build to a test tag: run `gh workflow run canary.yml --ref <PR branch> -f tag=<PR branch>-canary` and wait for the run. Then install it into a home of its own under `$run`, so the CLI and plugins the user installed stay untouched. Build a `PATH` of symlinks to the tools the install needs, without `cargo`, so a download that falls back to a build fails. Run it with `bash --noprofile --norc`, so `claude` is the binary and not a shell function, and from a directory outside any repo:
 
 ```sh
-iso="HOME=$PWD/$run/home CARGO_HOME=$PWD/$run/cargo RUSTUP_HOME=$HOME/.rustup CLAUDE_CONFIG_DIR=$PWD/$run/home/.claude PATH=$PWD/$run/cargo/bin:$PATH"
-mkdir -p "$run/home/.claude" "$run/cargo/bin"
-(cd / && env $iso bash --noprofile --norc -c 'claude plugin marketplace add <owner>/<repo>#stable && claude plugin install s10x@s10x --scope user')
-(cd / && env $iso CARGO_BUILD_JOBS=2 bash --noprofile --norc -c '<checkout>/cli/target/debug/s10x update --channel <PR branch> && s10x --version')
+mkdir -p "$run/home/.claude" "$run/bin"
+for t in sh bash env git curl claude ssh uname mktemp mkdir chmod mv rm cp cat ls grep sed awk head tail cut tr sort sha256sum dirname basename readlink sleep; do ln -sf "$(type -P $t)" "$run/bin/$t"; done
+iso="HOME=$PWD/$run/home CLAUDE_CONFIG_DIR=$PWD/$run/home/.claude PATH=$PWD/$run/home/.local/bin:$PWD/$run/bin"
+(cd / && env -i $iso S10X_CHANNEL=<PR branch>-canary "$PWD/$run/bin/bash" --noprofile --norc -c 'sh <checkout>/install.sh && s10x --version')
 ```
 
-`<owner>/<repo>` is this repo. The update builds the CLI in release mode, so run it under the memory cap of the machine, if it has one. `s10x --version` then names the PR branch as the channel of the CLI and of the plugin.
+`s10x --version` then names the test tag as the channel of the CLI and of the plugin. Run `s10x update` only as the installed `$run/home/.local/bin/s10x`: it replaces the binary that runs it. `s10x update --channel <PR branch>` builds from source, so add `cargo`, `cc` and `ld` to `$run/bin`, set `CARGO_HOME=$PWD/$run/cargo` and `RUSTUP_HOME=$HOME/.rustup`, and run it under the memory cap of the machine, if it has one. Afterwards delete the test tag, its release and its branch: `gh release delete <PR branch>-canary --cleanup-tag --yes && git push origin :refs/heads/<PR branch>-canary`.
 
 ### The skills
 
