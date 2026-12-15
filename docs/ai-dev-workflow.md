@@ -463,7 +463,7 @@ personal = "~/.claude"
 work = "~/.claude-work"
 ```
 
-`s10x update` updates the s10x plugin in each config directory of the table, and the "s10x plugin" check of `s10x doctor` checks each of them. Without the table, both handle only the current config directory. `s10x next`, `s10x handoff`, `s10x triage` and `s10x run` take `--agent-profile <name>`, and each session they start runs Claude Code with that config directory. The issue remembers its agent profile, as it remembers its model and effort, so a later session needs no flag. When the table lists one agent profile, the commands use it without the flag. When it lists at least two, the issue remembers none and the command has no `--agent-profile`, the command fails and lists the names. A scheduled `s10x triage` on such a machine names one with `--agent-profile`.
+`s10x update` updates the s10x plugin in each config directory of the table, and the "s10x plugin" check of `s10x doctor` checks each of them. `s10x --version` lists the plugin of each of them. Without the table, all three handle only the current config directory. `s10x next`, `s10x handoff`, `s10x triage` and `s10x run` take `--agent-profile <name>`, and each session they start runs Claude Code with that config directory. The issue remembers its agent profile, as it remembers its model and effort, so a later session needs no flag. When the table lists one agent profile, the commands use it without the flag. When it lists at least two, the issue remembers none and the command has no `--agent-profile`, the command fails and lists the names. A scheduled `s10x triage` on such a machine names one with `--agent-profile`.
 
 **Standing rules**: write each standing rule as one file in `.s10x/rules/` of the repo's main working tree. The file name is yours to choose. A session started by `s10x next` and a session that takes over after a handoff both start with `/s10x:next`. Each time a session runs `/s10x:next`, it reads every file there that git does not track and follows it through the run, so nobody sends a rule again. The subagents of review read the same files. A session started after you delete a file does not follow that rule.
 
@@ -589,6 +589,7 @@ v1 supports only GitHub (`gh`). GitLab (`glab`) comes after v1. PRs, MRs and com
 | `s10x board` | Print the open run: the goal, the list, the authorization, the state of each issue, the merge order, the shared blockers and the orchestrator's records. Read-only |
 | `s10x metrics [--json]` | List each issue's flow metrics and a summary from GitHub's existing records: time in each stage, waiting time, Gate rounds sent back, exception cards, defects after release and the completion rate. Read-only. `--json` prints the same data |
 | `s10x update` | Update the CLI and the plugin |
+| `s10x --version` | Show the version, channel and commit of the CLI and the plugin |
 
 The AI and the launcher also call s10x commands you do not use directly: `s10x handoff <issue> [reply]` for handoffs, and the commands that change stage labels, post cards, write replies, count test changes, and start and end sessions.
 
