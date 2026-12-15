@@ -184,7 +184,7 @@ fn sha256(dir: &Path, file: &str) -> R<String> {
 }
 
 /// The newest beta release: the tag at the head of the beta branch, which the release workflow moves after it attaches
-/// the binaries.
+/// the binaries. install.sh does the same.
 fn beta_tag(url: &str) -> R<String> {
     let refs = git(
         Path::new("/"),

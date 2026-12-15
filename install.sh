@@ -38,6 +38,7 @@ main() {
     stable) url=https://github.com/$repo/releases/latest/download ;;
     beta)
       # The newest beta release is the tag at the head of the beta branch, which moves only once the release has its binaries.
+      # beta_tag() in cli/src/update.rs does the same.
       refs=$(git ls-remote "https://github.com/$repo.git" refs/heads/beta 'refs/tags/v*')
       head=$(echo "$refs" | awk '$2 == "refs/heads/beta" { print $1 }')
       tag=$(echo "$refs" | awk -v h="$head" '$1 == h && $2 ~ /^refs\/tags\// { sub(/^refs\/tags\//, "", $2); sub(/\^\{\}$/, "", $2); print $2; exit }')

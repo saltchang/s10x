@@ -48,7 +48,7 @@ jobs:
             git push --force origin "$GITHUB_SHA:refs/tags/$TAG"
             gh release edit "$TAG" --prerelease --notes "$notes"
           else
-            # A draft has no tag yet; publishing it creates the tag at the target.
+            # A draft has no tag yet; publishing it creates the tag at the target. The draft keeps a release without binaries out of view.
             gh release create "$TAG" --draft --prerelease --target "$GITHUB_SHA" --title "$TAG" --notes "$notes"
             scripts/upload-binaries.sh "$TAG" dist
             gh release edit "$TAG" --draft=false
