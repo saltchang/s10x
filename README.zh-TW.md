@@ -20,7 +20,7 @@ curl -fsSL https://raw.githubusercontent.com/saltchang/s10x/main/install.sh | sh
 
 它安裝最新 stable 版本的 `s10x` CLI，並在使用者層為 Claude Code 安裝 s10x plugin。重新啟動 Claude Code 來載入 plugin。
 
-要更新時，執行 `s10x update`。要改裝最新的 beta 版本時，執行 `s10x update --beta`。維護者試用過 beta 版本後，才把它設為 stable。`s10x update` 出現之前安裝的 CLI，要再執行一次上面的安裝指令。
+要更新時，執行 `s10x update`。要改裝最新的 beta 版本時，執行 `s10x update --beta`。要查看已安裝的 CLI 與 plugin 的版本、channel 和 commit 時，執行 `s10x --version`。維護者試用過 beta 版本後，才把它設為 stable。`s10x update` 出現之前安裝的 CLI，要再執行一次上面的安裝指令。
 
 `s10x update` 列出 `AGENTS.md` 的 `## s10x` 段落過期的 repo。它也印出一段提示，讓你貼給 coding agent 處理這些 repo。提示把 agent 指向 [docs/migrating.md](docs/migrating.md)，步驟寫在那份檔案裡。
 
