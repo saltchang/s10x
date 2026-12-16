@@ -195,8 +195,8 @@ impl H {
         (o.status.success(), text)
     }
 
-    /// Runs the plugin's Stop hook as Claude Code does when session `name` of issue `n` ends a turn, with `input` as the hook input, and returns what it prints.
-    fn stop(&self, n: u64, name: &str, input: Value) -> String {
+    /// Runs the plugin's Stop hook as Claude Code does when the Claude Code `pid`, started for issue `n`, ends a turn, with `input` as the hook input, and returns what it prints.
+    fn stop(&self, n: u64, pid: u32, input: Value) -> String {
         self.serve();
         let hooks: Value = serde_json::from_str(include_str!("../../hooks/hooks.json")).unwrap();
         let command = hooks["hooks"]["Stop"][0]["hooks"][0]["command"]
@@ -211,7 +211,7 @@ impl H {
             .cmd("sh", &self.t.repo)
             .args(["-c", command])
             .env("S10X_ISSUE", n.to_string())
-            .env("S10X_SESSION", name)
+            .env("CLAUDE_PID", pid.to_string())
             .stdin(fs::File::open(file).unwrap())
             .output()
             .unwrap();
@@ -259,9 +259,11 @@ impl H {
     }
 
     /// Records a running session of issue `n` on this machine.
-    fn running(&mut self, n: u64) {
+    fn running(&mut self, n: u64) -> u32 {
         let c = session(&self.t.repo, n, &format!("r-{n}-x"), true);
+        let pid = c.id();
         self.children.push(c);
+        pid
     }
 
     fn default_authorization(&self) -> PathBuf {
@@ -766,8 +768,8 @@ fn the_stop_hook_keeps_a_session_of_a_run_going_once_then_wakes_the_orchestrator
     card(i, 7, "o", true);
     comment(i, 8, "o", OLD, "pick \"1\"\n\n<!-- s10x-reply -->");
     h.start(&[], &[12]);
-    h.running(12);
-    let block: Value = serde_json::from_str(&h.stop(12, "r-12-x", ended(false))).unwrap();
+    let pid = h.running(12);
+    let block: Value = serde_json::from_str(&h.stop(12, pid, ended(false))).unwrap();
     assert_eq!(block["decision"], "block");
     let reason = block["reason"].as_str().unwrap();
     assert!(
@@ -780,7 +782,7 @@ fn the_stop_hook_keeps_a_session_of_a_run_going_once_then_wakes_the_orchestrator
         "one empty turn does not wake the orchestrator"
     );
 
-    assert_eq!(h.stop(12, "r-12-x", ended(true)), "");
+    assert_eq!(h.stop(12, pid, ended(true)), "");
     let idle =
         "#12: the session ended its turn twice without a card, a handoff or a finished stage\n";
     assert_eq!(h.wait(), idle);
@@ -801,7 +803,8 @@ fn the_stop_hook_names_no_reply_once_a_stage_goes_on() {
     h.add(issue(13, "Not at a stage yet", "o", &[]));
     h.start(&[], &[12, 13]);
     for n in [12, 13] {
-        let out = h.stop(n, "x", ended(false));
+        let pid = h.running(n);
+        let out = h.stop(n, pid, ended(false));
         assert!(out.contains("\"block\"") && out.contains(&format!("#{n}")));
         assert!(!out.contains("pick 1"), "{out}");
     }
@@ -821,17 +824,21 @@ fn the_stop_hook_lets_a_session_of_a_run_stop_when_its_work_waits_or_is_done() {
     h.add(issue(15, "Handed off", "o", &["stage:building"]));
     h.add(issue(16, "In the background", "o", &["stage:building"]));
     h.start(&[], &[12, 13, 14, 15, 16]);
-    h.running(15);
+    let pids: Vec<u32> = (12..=16).map(|n| h.running(n)).collect();
+    let pid = |n: u64| pids[n as usize - 12];
+    let newer = h.running(15);
     for again in [false, true] {
         for n in [12, 13, 14] {
-            assert_eq!(h.stop(n, "x", ended(again)), "", "#{n}");
+            assert_eq!(h.stop(n, pid(n), ended(again)), "", "#{n}");
         }
         // A newer session of the issue took over from this one.
-        assert_eq!(h.stop(15, "old", ended(again)), "");
+        assert_eq!(h.stop(15, pid(15), ended(again)), "");
+        // A Claude Code that the session started inherits its variables.
+        assert_eq!(h.stop(15, newer + 1, ended(again)), "");
         for key in ["background_tasks", "session_crons"] {
             let mut input = ended(again);
             input[key] = json!([{"id": "b1"}]);
-            assert_eq!(h.stop(16, "x", input), "", "{key}");
+            assert_eq!(h.stop(16, pid(16), input), "", "{key}");
         }
     }
     for n in 12..=16 {
@@ -845,11 +852,17 @@ fn the_stop_hook_prints_nothing_in_a_session_outside_a_run() {
     let mut h = H::new();
     h.add(issue(12, "Twelve", "o", &["stage:building"]));
     h.add(issue(77, "Not on the list", "o", &["stage:building"]));
-    assert_eq!(h.stop(12, "x", ended(false)), "", "no run is open");
+    let pid = h.running(12);
+    assert_eq!(h.stop(12, pid, ended(false)), "", "no run is open");
     h.start(&[], &[12]);
+    let (other, orchestrator) = (h.running(77), h.running(40));
     for again in [false, true] {
-        assert_eq!(h.stop(77, "x", ended(again)), "");
-        assert_eq!(h.stop(40, "x", ended(again)), "", "the orchestrator");
+        assert_eq!(h.stop(77, other, ended(again)), "");
+        assert_eq!(
+            h.stop(40, orchestrator, ended(again)),
+            "",
+            "the orchestrator"
+        );
     }
 }
 

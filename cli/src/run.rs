@@ -1381,7 +1381,7 @@ pub fn permission() -> R<()> {
 /// The extension of the state file that records when a session of an issue stopped although the Stop hook had asked it to go on.
 pub(crate) const IDLE: &str = "idle";
 
-/// The part of `s10x _stop`, the Stop hook, for a session of an issue on the list of an open run. It acts when the turn ended while the issue is open, no card waits and no newer session took over.
+/// The part of `s10x _stop`, the Stop hook, for a session of an issue on the list of an open run. It acts only in the latest session of the issue, when the turn ended while the issue is open and no card waits.
 /// It then asks Claude Code to go on; with `again`, after the hook already asked, it records the stop for `s10x _run wait` instead.
 /// Prints nothing in other sessions, or when the run cannot be read.
 pub fn turn_ended(again: bool) -> R<()> {
@@ -1395,11 +1395,11 @@ pub fn turn_ended(again: bool) -> R<()> {
         r.state(n),
         State::Shipped | State::Closed | State::Waiting(_) | State::Judge(_)
     );
-    let session = env::var("S10X_SESSION").unwrap_or_default();
-    let replaced = crate::sessions(&r.dir, &n.to_string())
+    // A Claude Code that the session started inherits its variables, so only the pid tells them apart.
+    let latest = crate::sessions(&r.dir, &n.to_string())
         .pop()
-        .is_some_and(|s| s.1 != session);
-    if rests || replaced {
+        .is_some_and(|s| env::var("CLAUDE_PID").is_ok_and(|pid| pid == s.0));
+    if rests || !latest {
         return Ok(());
     }
     if again {
@@ -1410,7 +1410,7 @@ pub fn turn_ended(again: bool) -> R<()> {
             " The recorded reply to its card, which no session has carried out yet, is `{reply}`."
         )
     });
-    let reason = format!("Issue #{n} is still open, with no card that waits for a reply and no handoff.{reply} Go on with the s10x:next skill for #{n} from where you stopped. When you cannot go on without the requester, post an exception card with the s10x:post skill.");
+    let reason = format!("Issue #{n} is still open. No card waits for a reply and no other session took over.{reply} Go on with the s10x:next skill for #{n} from where you stopped. When you cannot go on without the requester, post an exception card with the s10x:post skill.");
     println!(
         "{}",
         serde_json::json!({ "decision": "block", "reason": reason })
