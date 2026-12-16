@@ -286,7 +286,7 @@ s10x 核心不綁 Remote Control。只要你看得到 launcher 啟動的 session
 限制：
 
 - profile 沒有 `launcher` 時，`s10x triage` 不判斷就以失敗結束，因為排程沒有終端機可以啟動 session。
-- 由 `s10x triage` 或 run 啟動、同時正在工作的 session 不超過 profile 的 `max_sessions`（預設 2）。你用 `s10x next` 啟動的 session 不佔位，因為你已經自己決定要開始它。所以 `max_sessions` 不限制這台機器上 session 的總數。交接不改變這一點：舊的 session 佔位時，新的 session 也佔位。等你回覆卡片、或狀態留言寫著需要你的 session 不佔位。已關閉的 issue 的 session 也不佔位。超過上限的 issue 留到下一輪，依編號由小到大啟動，不重新判斷。
+- 由 `s10x triage` 或 run 啟動、同時正在工作的 session 不超過 profile 的 `max_sessions`（預設 2）。你用 `s10x next` 啟動的 session 不佔位，因為你已經自己決定要開始它。所以 `max_sessions` 不限制這台機器上 session 的總數。交接不改變這一點：舊的 session 佔位時，新的 session 也佔位。等你回覆卡片、或狀態留言寫著需要你的 session 不佔位，除非它沒有收到第一個 prompt。已關閉的 issue 的 session 也不佔位。超過上限的 issue 留到下一輪，依編號由小到大啟動，不重新判斷。
 - 一台機器同時只跑一輪 `s10x triage`，不論是哪個 repo。另一輪還在執行時，這一輪不做任何事，以成功結束。
 - 判斷結果改變後，CLI 不移除先前加上的 blocked by 關係。你在 GitHub 上自己移除。
 

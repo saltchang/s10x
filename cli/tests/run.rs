@@ -1169,6 +1169,21 @@ fn start_confirms_that_the_session_received_its_first_prompt() {
         !ok && out.contains("o/r#13 session r-13-x: received no first prompt for 0 minutes"),
         "{out}"
     );
+    // The reply to its card started the session, and only a session that got the reply ends the wait for the requester.
+    h.t.gh(
+        "inbox",
+        "I\t13\thttps://github.com/o/r/issues/13\tstage:building,needs:human\tThirteen",
+    );
+    let (ok, out) = h.s10x(&["_run", "start", "14"]);
+    assert!(
+        !ok && out.contains("o/r#13 session r-13-x: received no first prompt for 0 minutes"),
+        "{out}"
+    );
+    h.t.write(".worktrees/s10x/r-13-x.auto", "");
+    fs::remove_file(h.t.repo.join(".worktrees/s10x/r-13-x.wait")).unwrap();
+    h.t.profile(&format!("{LAUNCHER}max_sessions = 1\n"));
+    let (ok, out) = h.s10x(&["_run", "start", "14"]);
+    assert!(ok, "{out}");
 }
 
 #[test]

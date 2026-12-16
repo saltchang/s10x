@@ -579,8 +579,10 @@ pub(crate) fn running() -> R<Vec<Running>> {
         let slug = crate::origin(dir)?.1;
         let started = crate::inbox::started(dir)?;
         for (n, session) in sessions {
+            let unprompted = crate::unprompted_minutes(dir, &session);
             let doing = match started.iter().find(|i| i.0 == n) {
-                Some((_, _, true)) => Doing::NoSlot,
+                // A session that received no first prompt does not wait for the requester, even when the card of its issue does.
+                Some((_, _, true)) if unprompted.is_none() => Doing::NoSlot,
                 Some((_, stage, _)) => Doing::Works(stage.clone()),
                 // Closed, or open with no sign that it started.
                 None => {
@@ -597,11 +599,9 @@ pub(crate) fn running() -> R<Vec<Running>> {
             };
             let doing = match doing {
                 Doing::Works(_) if !crate::started_by_s10x(dir, &session) => Doing::NoSlot,
-                Doing::Works(stage) => {
-                    Doing::Works(crate::unprompted_minutes(dir, &session).map_or(stage, |m| {
-                        format!("received no first prompt for {m} minutes")
-                    }))
-                }
+                Doing::Works(stage) => Doing::Works(unprompted.map_or(stage, |m| {
+                    format!("received no first prompt for {m} minutes")
+                })),
                 doing => doing,
             };
             all.push(Running {

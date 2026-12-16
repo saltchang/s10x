@@ -1537,7 +1537,7 @@ pub fn turn_ended(again: bool, pauses: bool) -> R<()> {
     if orchestrator {
         // Other background work does not report what needs the orchestrator, so `pauses` does not count.
         if !again && wait_lock(&r.dir)?.try_lock().is_ok() {
-            block("The run is open and no s10x _run wait runs, so nothing wakes you. Run s10x _run wait in the background, unless another background command of yours still runs. When the run is over, end it as the s10x:run skill says.");
+            block("The run is open and no s10x _run wait runs, so nothing wakes you. Run s10x _run wait in the background. When the run is over, end it as the s10x:run skill says.");
         }
         return Ok(());
     }
