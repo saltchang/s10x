@@ -536,10 +536,8 @@ pub(crate) fn max_sessions() -> R<usize> {
 /// What an issue whose latest session runs on this machine does.
 pub(crate) enum Doing {
     Closed,
-    /// Waits for the requester.
-    Waits,
-    /// Works, but the requester started the session, so it takes no slot.
-    Manual,
+    /// Takes no slot: it waits for the requester, or the requester started the session.
+    NoSlot,
     /// Takes one of the `max_sessions` slots; holds its state for a reader.
     Works(String),
 }
@@ -582,7 +580,7 @@ pub(crate) fn running() -> R<Vec<Running>> {
         let started = crate::inbox::started(dir)?;
         for (n, session) in sessions {
             let doing = match started.iter().find(|i| i.0 == n) {
-                Some((_, _, true)) => Doing::Waits,
+                Some((_, _, true)) => Doing::NoSlot,
                 Some((_, stage, _)) => Doing::Works(stage.clone()),
                 // Closed, or open with no sign that it started.
                 None => {
@@ -598,7 +596,7 @@ pub(crate) fn running() -> R<Vec<Running>> {
                 }
             };
             let doing = match doing {
-                Doing::Works(_) if !crate::started_by_s10x(dir, &session) => Doing::Manual,
+                Doing::Works(_) if !crate::started_by_s10x(dir, &session) => Doing::NoSlot,
                 Doing::Works(stage) => {
                     Doing::Works(crate::unprompted_minutes(dir, &session).map_or(stage, |m| {
                         format!("received no first prompt for {m} minutes")

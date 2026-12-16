@@ -972,10 +972,8 @@ impl Run {
             fs::remove_file(rules.join(&name)).map_err(|e| e.to_string())?;
             println!("removed the rule .s10x/rules/{name}");
         }
-        for (_, session, _) in crate::sessions_of(&self.dir, &n, "run") {
-            fs::remove_file(crate::state_file(&self.dir, &session, "wait")).ok();
-        }
-        for ext in ["session", "model", "reported"] {
+        crate::forget_sessions(&self.dir, &n);
+        for ext in ["model", "reported"] {
             fs::remove_file(crate::state_file(&self.dir, &n, ext)).ok();
         }
         print!("{summary}");
@@ -1294,6 +1292,13 @@ fn slots(running: &R<Vec<Running>>) -> (bool, String) {
     })
 }
 
+/// The key of `Run::idle` for the same issue with the slots in the other state.
+fn opposite(key: &str) -> Option<String> {
+    let (issue, slots) = key.strip_prefix("idle ")?.split_once(' ')?;
+    let other = if slots == "full" { "free" } else { "full" };
+    Some(format!("idle {issue} {other}"))
+}
+
 /// The file `s10x _run wait` locks while it runs, which tells the Stop hook that something wakes the orchestrator.
 fn wait_lock(dir: &Path) -> R<fs::File> {
     let path = dir.join(".worktrees/s10x/run-wait.lock");
@@ -1340,11 +1345,16 @@ pub fn wait(minutes: Option<u64>) -> R<()> {
             new.extend(r.quiet(&running).filter(is_new));
         }
         if !new.is_empty() {
-            let keys: String = new
-                .iter()
-                .filter_map(|e| Some(format!("{}\n", e.0.as_ref()?)))
+            let keys: Vec<&str> = new.iter().filter_map(|e| e.0.as_deref()).collect();
+            // A key replaces its opposite, so each change between full and free slots is reported.
+            let old = done
+                .lines()
+                .filter(|l| !keys.iter().any(|k| opposite(k).as_deref() == Some(*l)));
+            let text: String = old
+                .chain(keys.iter().copied())
+                .map(|k| format!("{k}\n"))
                 .collect();
-            crate::write_file(&file, &format!("{done}{keys}"))?;
+            crate::write_file(&file, &text)?;
             for (_, line) in new {
                 println!("{line}");
             }
@@ -1404,6 +1414,13 @@ pub fn start_issue(n: &str) -> R<()> {
     }
     let (max, slots) = (triage::max_sessions()?, triage::slots(&triage::running()?));
     if slots.len() >= max {
+        // The orchestrator could not use the free slot, so `s10x _run wait` reports the next one.
+        let file = crate::state_file(&r.dir, &r.n.to_string(), "reported");
+        if let Ok(old) = fs::read_to_string(&file) {
+            let free = format!("idle {n} free");
+            let kept = old.lines().filter(|l| *l != free);
+            crate::write_file(&file, &kept.map(|l| format!("{l}\n")).collect::<String>())?;
+        }
         return Err(format!(
             "{} sessions already work and max_sessions is {max}, so #{n} does not start:\n{}",
             slots.len(),
@@ -1420,8 +1437,16 @@ fn start_session(r: &Run, n: &str, reply: &str) -> R<()> {
     };
     let secs = crate::wait_for_prompt(&s, PROMPT_LIMIT);
     if crate::state_file(&s.main, &s.session, "wait").exists() {
+        let runs = crate::sessions(&s.main, n)
+            .iter()
+            .any(|(_, name, alive)| *alive && *name == s.session);
+        let now = if runs {
+            "still runs and takes a slot of max_sessions"
+        } else {
+            "ended, so it takes no slot of max_sessions"
+        };
         let mut e = format!(
-            "the session {} of #{n} received no first prompt within {secs} seconds; it still runs and takes a slot of max_sessions",
+            "the session {} of #{n} received no first prompt within {secs} seconds; it {now}",
             s.session
         );
         if let Some(a) = crate::attach_line(&s.session)? {

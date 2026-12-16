@@ -1210,8 +1210,9 @@ fn stop() -> R<()> {
     let mut input = String::new();
     io::stdin().read_to_string(&mut input).ok();
     let compact: String = input.split_whitespace().collect();
+    let first_stop = compact.contains("\"stop_hook_active\":false");
     // A Claude Code that does not send its last reply never gets a reminder.
-    let card_missing = compact.contains("\"stop_hook_active\":false")
+    let card_missing = first_stop
         && input
             .split("\"last_assistant_message\"")
             .nth(1)
@@ -1252,7 +1253,7 @@ fn stop() -> R<()> {
             _ => break,
         }
     }
-    if compact.contains("\"stop_hook_active\":false") && run::unwatched()? {
+    if first_stop && run::unwatched()? {
         println!(
             r#"{{"decision":"block","reason":"The run is open and no s10x _run wait runs, so nothing wakes you. Run s10x _run wait in the background, unless another background command of yours still runs. When the run is over, end it as the s10x:run skill says."}}"#
         );
