@@ -17,7 +17,7 @@ A user runs `s10x init` once in each clone before s10x can start issues there. `
 - `init-authorization`: when `~/.config/s10x/authorization.toml` does not exist, shows it as new and writes the default authorization of `s10x run`: a generic `fix` text and the line `# reply = ["gate"]`. It neither shows nor changes an existing file, also an empty one.
 - `init-agent-profiles`: when the profile has no `[agent_profiles]` table and the s10x plugin is installed in at least two Claude Code config directories, adds the table with one agent profile for each directory. It never changes a table that exists.
 - `init-commit-line`: prints one command. The command commits the repo files written to a new branch and opens a PR.
-- `doctor-checks`: prints one line for each check, marked `✓`, `✗` or `－`. Each `✗` has its fix below it. When any check fails, the command fails. The "agent profiles" check fails when the profile has no `[agent_profiles]` table and the s10x plugin is installed in at least two config directories.
+- `doctor-checks`: prints one line for each check, marked `✓`, `✗` or `－`. Each `✗` has its fix below it. When any check fails, the command fails. The "agent profiles" check fails when the profile has no `[agent_profiles]` table and the s10x plugin is installed in at least two config directories. The "s10x on PATH" check fails when `PATH` has more than one `s10x`, and its fix gives the command that removes each one.
 - `setup-check`: lists the values in `.s10x.toml` that cannot work and runs `lint`. It proposes values for the keys not set, and writes only the values the requester agrees to.
 
 ## How to get to it (user POV)
