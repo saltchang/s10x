@@ -771,6 +771,15 @@ fn a_reply_never_ends_the_session_that_sends_it() {
 }
 
 #[test]
+fn a_reply_ends_no_session_before_the_new_one_runs() {
+    let (h, pids) = waiting_with_sessions();
+    h.t.profile("launcher = 'false'\n");
+    let (ok, out) = h.s10x(&["next", "12", "approve"]);
+    assert!(!ok && out.contains("the launcher failed"), "{out}");
+    assert_eq!(pids.map(runs), [true; 3], "{out}");
+}
+
+#[test]
 fn printing_a_card_without_a_reply_ends_no_session() {
     let (h, pids) = waiting_with_sessions();
     let (ok, out) = h.s10x(&["next", "12"]);

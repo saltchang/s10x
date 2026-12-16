@@ -1028,10 +1028,12 @@ fn start(n: &str, reply: &str, wait: bool, settings: Settings) -> R<Option<Start
         format!("/s10x:next {n} {reply}")
     };
     let display = display_name(&main, name, n, &issue, reply);
-    if !reply.is_empty() && waiting {
-        end_sessions(&main, n)?;
+    let replies = !reply.is_empty() && waiting;
+    // Without a launcher, the new session takes over this process, so nothing can run after it.
+    if replies && launcher()?.is_none() {
+        end_sessions(&main, n, None)?;
     }
-    launch(
+    let started = launch(
         &main,
         &wt,
         n,
@@ -1040,8 +1042,14 @@ fn start(n: &str, reply: &str, wait: bool, settings: Settings) -> R<Option<Start
         &prompt,
         wait,
         config_dir.as_deref(),
-    )
-    .map(Some)
+    )?;
+    // Until the new session runs, `s10x _run wait` would report an issue whose latest session ended.
+    if replies {
+        if let Err(e) = end_sessions(&main, n, Some(&started.session)) {
+            eprintln!("s10x: {e}");
+        }
+    }
+    Ok(Some(started))
 }
 
 /// Starts a new session running `/s10x:next`, waits until its Claude Code receives it, then records that the Stop hook ends this one.
@@ -1343,10 +1351,12 @@ fn sessions_of(main: &Path, n: &str, skill: &str) -> Vec<(String, String, bool)>
         .collect()
 }
 
-/// Ends issue <n>'s running sessions, other than the one that runs this command.
-fn end_sessions(main: &Path, n: &str) -> R<()> {
+/// Ends issue <n>'s running sessions, other than `new` and the one that runs this command.
+fn end_sessions(main: &Path, n: &str, new: Option<&str>) -> R<()> {
     let own = env::var("S10X_SESSION").unwrap_or_default();
-    let others = sessions(main, n).into_iter().filter(|s| s.2 && s.1 != own);
+    let others = sessions(main, n)
+        .into_iter()
+        .filter(|s| s.2 && s.1 != own && Some(s.1.as_str()) != new);
     for (pid, session, _) in others {
         run(main, "kill", &[&pid])?;
         let deadline = Instant::now() + Duration::from_secs(10);

@@ -105,7 +105,7 @@ s10x 是一個指令列工具。它讓 AI（Claude Code 或 Codex）照固定流
   你決定要不要繼續。
 - release 和部署在 CI 裡排隊執行。`concurrency` 名稱相同的 workflow 一次只執行一個，所以兩次上線不會同時執行。已經有一次在執行、一次在等候時再觸發，CI 會取消等候中的那一次（見「已知限制」）。
 
-**回覆卡片**：你可以執行 `s10x next 42` 或 `/s10x:next 42`，兩者並存。它會印出卡片，等你輸入「核准」、「選 N」或意見。你也可以把回覆直接接在指令後面。`s10x next` 準備 worktree。附了回覆、而且 issue 有 `needs:human` 時，`s10x next` 先用你的帳號把回覆寫進 issue。然後它結束這張 issue 在這台機器上其他執行中的 session，但不結束執行這個指令的 session。接著 `s10x next` 啟動執行 `/s10x:next` 的 session。`s10x next` 把回覆交給這個 session。在 session 裡輸入的回覆，skill 也用同一個 CLI 指令寫進 issue。issue 上的回覆紀錄只是紀錄。issue 留言一律不算回覆。
+**回覆卡片**：你可以執行 `s10x next 42` 或 `/s10x:next 42`，兩者並存。它會印出卡片，等你輸入「核准」、「選 N」或意見。你也可以把回覆直接接在指令後面。`s10x next` 準備 worktree。附了回覆、而且 issue 有 `needs:human` 時，`s10x next` 先用你的帳號把回覆寫進 issue。接著 `s10x next` 啟動執行 `/s10x:next` 的 session。`s10x next` 把回覆交給這個 session。新的 session 啟動後，`s10x next` 結束這張 issue 在這台機器上其他執行中的 session，但不結束執行這個指令的 session。在 session 裡輸入的回覆，skill 也用同一個 CLI 指令寫進 issue。issue 上的回覆紀錄只是紀錄。issue 留言一律不算回覆。
 
 **回覆之後的流程**：
 
