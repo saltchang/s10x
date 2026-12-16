@@ -11,6 +11,8 @@ Three commands show how issues are going without opening GitHub. `s10x list` lis
   - a card waits for a reply;
   - the status comment says that the requester is needed;
   - it is stuck.
+
+  The board of an open run also waits for you when its orchestrator session on this machine has ended.
 - `inbox-doing`: lists the other started issues under `In progress (<count>)`, with their status comments.
 - `inbox-push`: sends each new waiting item once to the webhook that `push_webhook_file` in the profile names.
 - `skill-print`: `/s10x:list` and `/s10x:info` print the CLI's output as is in a code block. With no CLI, they say so and stop.
