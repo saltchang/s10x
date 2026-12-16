@@ -777,17 +777,22 @@ fn an_issue_closed_just_now_does_not_count_toward_max_sessions() {
 /// Adds the repo o/q to the repo list, with a running session of its issue `n`.
 fn other_repo(h: &mut H, n: u64) {
     let dir = h.t.root.join("other");
-    h.t.sh(&h.t.root, "git init -q other && git -C other remote add origin https://github.com/o/q.git && echo \"$PWD/other\" >> home/.config/s10x/repos");
+    h.t.sh(&h.t.root, "[ -d other ] || { git init -q other && git -C other remote add origin https://github.com/o/q.git && echo \"$PWD/other\" >> home/.config/s10x/repos; }");
     h.children.push(session(&dir, n, &format!("q-{n}-x"), true));
     auto(&dir, &format!("q-{n}-x"));
 }
 
+/// The current time in Unix seconds.
+fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+}
+
 /// The GitHub time `minutes` ago.
 fn ago(h: &H, minutes: u64) -> String {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap();
-    let at = now.as_secs() - minutes * 60;
+    let at = now() - minutes * 60;
     let f = "+%Y-%m-%dT%H:%M:%SZ";
     h.t.sh(
         &h.t.root,
@@ -890,6 +895,15 @@ fn start_confirms_that_the_session_received_its_first_prompt() {
         "{out}"
     );
 
+    // The process of this session ends at once.
+    h.t.profile("launcher = 'rm .worktrees/s10x/{issue}.prompt; true & echo \"$! {session}\" >> .worktrees/s10x/{issue}.session; wait'\n");
+    let (ok, out) = h.s10x(&["_run", "start", "13"]);
+    assert!(
+        !ok && out.contains("it ended, so it takes no slot"),
+        "{out}"
+    );
+
+    h.t.profile(&format!("{STUCK}max_sessions = 1\n"));
     // The session still takes a slot.
     h.running(13);
     h.t.write(".worktrees/s10x/r-13-x.wait", "");
@@ -933,15 +947,43 @@ fn wait_reports_an_issue_that_can_start_and_does_not() {
 }
 
 #[test]
+fn wait_reports_a_slot_each_time_it_becomes_free() {
+    let mut h = H::new();
+    h.t.profile(&format!("{LAUNCHER}max_sessions = 1\n"));
+    h.add(issue(13, "Thirteen", "o", &[]));
+    h.start(&[], &[13]);
+    listed_ago(&mut h, 11);
+    let free = "#13: can start but did not start for 11 minutes; max_sessions is 1, and no session takes a slot\n";
+    assert_eq!(h.wait(), free);
+    // Another repo takes the slot before the orchestrator starts the issue.
+    other_repo(&mut h, 70);
+    h.t.gh("view_70", "OPEN o stage:building");
+    let (ok, out) = h.s10x(&["_run", "start", "13"]);
+    assert!(!ok && out.contains("o/q#70"), "{out}");
+    // The slot becomes free before `s10x _run wait` sees it taken.
+    h.children[0].kill().unwrap();
+    h.children[0].wait().unwrap();
+    assert_eq!(h.wait(), free);
+    assert_eq!(h.wait(), "", "reported once");
+
+    other_repo(&mut h, 71);
+    h.t.gh("view_71", "OPEN o stage:building");
+    assert!(h.wait().contains("these sessions take a slot: o/q#71"));
+    let (ok, _) = h.s10x(&["_run", "start", "13"]);
+    assert!(!ok);
+    assert_eq!(h.wait(), "", "a failed start reports full slots itself");
+    h.children[1].kill().unwrap();
+    h.children[1].wait().unwrap();
+    assert_eq!(h.wait(), free);
+}
+
+#[test]
 fn wait_reports_a_run_in_which_nothing_changes() {
     let mut h = H::new();
     h.add(issue(12, "Twelve", "o", &["stage:building"]));
     h.start(&[], &[12]);
     h.running(12);
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_secs();
+    let now = now();
     listed_ago(&mut h, 50);
     session_at(&h, 12, now - 29 * 60);
     assert_eq!(h.wait(), "");
