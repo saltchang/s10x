@@ -157,7 +157,7 @@ In a session, `/s10x:info <issue number>` runs `s10x info` for you, so it needs 
 
 `s10x inbox` reads every repo in `~/.config/s10x/repos`, the repos you ran `s10x init` in, and prints two lists. It is read-only: it changes no issue and starts no session.
 
-- `Waiting for you`, longest wait first: issues with `needs:human`, issues whose status comment says it needs you, and stuck issues. When an issue has had no commit on its branch and no status update for longer than `stale_hours` in the profile, 2 hours by default, it is stuck.
+- `Waiting for you`, longest wait first: issues with `needs:human`, issues whose status comment says it needs you, stuck issues, and the board of an open run whose orchestrator session on this machine has ended. When an issue has had no commit on its branch and no status update for longer than `stale_hours` in the profile, 2 hours by default, it is stuck.
 - `In progress`: the other started issues, each with its status comment.
 
 When the profile has both `launcher` and `attach`, each issue whose latest session is still running on this machine also gets a line with the command that attaches to it, the same one `s10x next` printed. `s10x inbox --push` puts that line in its message too, so keep out of `attach` anything the webhook's channel should not see.

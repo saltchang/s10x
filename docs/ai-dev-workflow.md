@@ -238,6 +238,7 @@ Reply: run s10x next 42 and type approve or your feedback
     - It has started and is not closed.
     - It has no card waiting for a reply.
     - It has had no commit and no status update for longer than `stale_hours` (set in the profile, 2 hours by default).
+  - The board of an open run whose orchestrator session on this machine has ended. Its stage prints as `run`. Run `s10x run` to start a new orchestrator session.
   - A triage result that says the issue cannot start: an issue that has not started and has no `s10x-hold`, whose triage comment concludes that triage failed, or that the issue is a duplicate, blocked or not ready. Its stage prints as "not started", and the reason is the triage comment's conclusion. For a duplicate, the conclusion links to the original issue.
 - **In progress**: the other issues that have started and are not closed, each with only its status comment. This list is for your information; you need not act.
 

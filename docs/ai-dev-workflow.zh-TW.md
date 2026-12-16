@@ -238,6 +238,7 @@ s10x 核心不綁 Remote Control。只要你看得到 launcher 啟動的 session
     - 已經開始，還沒關閉。
     - 沒有待回覆的卡片。
     - 超過 `stale_hours`（profile 裡設定，預設 2 小時）沒有任何 commit 或狀態更新。
+  - run 還開著、而這台機器上 orchestrator 的 session 已經結束時，run 的 board。這一項的階段印成 `run`。執行 `s10x run`，就會啟動新的 orchestrator session。
   - 判斷結果不能開始：還沒開始、沒有 `s10x-hold` 的 issue，判斷留言的結論是判斷失敗、重複、被擋住或還沒 ready。這一項的階段印成「未開始」，原因是判斷留言的結論。重複時，結論連到原本的 issue。
 - **進行中**：其他已經開始、還沒關閉的 issue，每張只列狀態留言。這張清單只是讓你知道，你不用動手。
 

@@ -204,6 +204,21 @@ fn read_repo(dir: &Path, now: u64, stale: u64, attach: Option<&str>) -> R<Vec<It
         let labels: Vec<&str> = labels.split(',').collect();
         let stage = labels.iter().find_map(|l| l.strip_prefix("stage:"));
         let comment = status.get(&n);
+        if labels.contains(&crate::run::LABEL) {
+            if let Some(since) = orchestrator_ended(dir, n) {
+                items.push(Item {
+                    slug: slug.clone(),
+                    n,
+                    title,
+                    url,
+                    stage: "run".into(),
+                    status: None,
+                    waiting: Some((ORCHESTRATOR_ENDED.into(), since)),
+                    attach: None,
+                });
+            }
+            continue;
+        }
         if stage.is_none() && comment.is_none() {
             // A judgement that the issue cannot start waits for you, unless the issue is on hold.
             let judged = triage.get(&n).filter(|_| !labels.contains(&"s10x-hold"));
@@ -265,6 +280,27 @@ fn read_repo(dir: &Path, now: u64, stale: u64, attach: Option<&str>) -> R<Vec<It
         });
     }
     Ok(items)
+}
+
+const ORCHESTRATOR_ENDED: &str = "the orchestrator session ended while the run is open";
+
+/// When the latest orchestrator session of run <n> on this machine has ended, the time its session file last changed.
+/// shortcut: that is when the session started, since the end leaves no trace; it keeps the push key the same for one session, so each ended session is pushed once.
+fn orchestrator_ended(dir: &Path, n: u64) -> Option<u64> {
+    let n = n.to_string();
+    let (_, _, alive) = crate::sessions_of(dir, &n, "run").pop()?;
+    if alive {
+        return None;
+    }
+    let changed = fs::metadata(crate::state_file(dir, &n, "session"))
+        .and_then(|m| m.modified())
+        .ok()?;
+    Some(
+        changed
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()?
+            .as_secs(),
+    )
 }
 
 /// The open, started issues of the repo in `dir`: number, stage, and whether it waits for your reply to a card or its status comment says it needs you.
