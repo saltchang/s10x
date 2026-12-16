@@ -702,7 +702,7 @@ impl Run {
         v
     }
 
-    /// That issue `n` can start and did not for `IDLE`: reported once while the slots are full, and once while one is free.
+    /// That issue `n` can start and did not for `IDLE`: reported once for each change between full and free slots.
     fn idle(&self, n: u64, running: &R<Vec<Running>>) -> Option<Event> {
         let since = self.listed_at.max(self.issue(n).ok()?.unblocked_at)?;
         let waited = self.now - since;
@@ -1292,13 +1292,6 @@ fn slots(running: &R<Vec<Running>>) -> (bool, String) {
     })
 }
 
-/// The key of `Run::idle` for the same issue with the slots in the other state.
-fn opposite(key: &str) -> Option<String> {
-    let (issue, slots) = key.strip_prefix("idle ")?.split_once(' ')?;
-    let other = if slots == "full" { "free" } else { "full" };
-    Some(format!("idle {issue} {other}"))
-}
-
 /// The file `s10x _run wait` locks while it runs, which tells the Stop hook that something wakes the orchestrator.
 fn wait_lock(dir: &Path) -> R<fs::File> {
     let path = dir.join(".worktrees/s10x/run-wait.lock");
@@ -1333,12 +1326,20 @@ pub fn wait(minutes: Option<u64>) -> R<()> {
     let end = minutes.map(|m| Instant::now() + Duration::from_secs(m * 60));
     let mut r = Run::open(&dir)?;
     let mut failed = 0;
+    let mut unread = 0;
     loop {
         r.end_closed();
         let file = crate::state_file(&dir, &r.n.to_string(), "reported");
         let done = fs::read_to_string(&file).unwrap_or_default();
-        let is_new = |(k, _): &Event| k.as_ref().is_none_or(|k| !done.lines().any(|l| l == k));
         let running = triage::running();
+        unread = if running.is_err() { unread + 1 } else { 0 };
+        // As below, one failed read does not wake the orchestrator. It does not show whether the slots changed.
+        let unsure = (1..READ_TRIES).contains(&unread);
+        let is_new = |(k, _): &Event| {
+            k.as_ref().is_none_or(|k| {
+                !(unsure && k.starts_with("idle ")) && !done.lines().any(|l| l == k)
+            })
+        };
         let mut new: Vec<Event> = r.events(&running).into_iter().filter(is_new).collect();
         // Another line already wakes the orchestrator and says more.
         if new.is_empty() {
@@ -1346,10 +1347,14 @@ pub fn wait(minutes: Option<u64>) -> R<()> {
         }
         if !new.is_empty() {
             let keys: Vec<&str> = new.iter().filter_map(|e| e.0.as_deref()).collect();
-            // A key replaces its opposite, so each change between full and free slots is reported.
-            let old = done
-                .lines()
-                .filter(|l| !keys.iter().any(|k| opposite(k).as_deref() == Some(*l)));
+            // An `idle` key replaces the last one of its issue, so each change between full and free slots is reported.
+            let idle = |k: &str| {
+                let k = k.strip_suffix(" full").or(k.strip_suffix(" free"));
+                k.map(String::from)
+            };
+            let old = done.lines().filter(|l| {
+                idle(l).is_none_or(|i| !keys.iter().any(|k| idle(k).as_ref() == Some(&i)))
+            });
             let text: String = old
                 .chain(keys.iter().copied())
                 .map(|k| format!("{k}\n"))
