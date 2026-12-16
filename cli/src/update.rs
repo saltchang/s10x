@@ -67,6 +67,14 @@ pub fn update(release: Option<&str>, branch: Option<String>) -> R<()> {
             },
         },
     };
+    let others: Vec<PathBuf> = on_path().into_iter().filter(|p| *p != exe).collect();
+    for p in &others {
+        println!(
+            "another s10x is on PATH: {}; s10x update replaces only {}",
+            p.display(),
+            exe.display()
+        );
+    }
     let dir = exe.parent().ok_or("the running s10x has no directory")?;
     // The new binary is staged in the same directory, so the rename that replaces the running one is atomic.
     let stage = dir.join(format!(".s10x-update-{}", std::process::id()));
@@ -84,9 +92,54 @@ pub fn update(release: Option<&str>, branch: Option<String>) -> R<()> {
     fs::remove_dir_all(&stage).ok();
     done.map_err(|e| format!("{e}; the CLI was not updated"))?;
     record(&channel, source, &exe);
+    if let Some(first) = on_path().into_iter().next().filter(|f| *f != exe) {
+        println!(
+            "PATH runs {}, not the updated {}; put {} before {} in PATH",
+            first.display(),
+            exe.display(),
+            dir.display(),
+            first.parent().unwrap_or(&first).display()
+        );
+    }
+    for p in others.iter().filter(|p| p.exists()) {
+        println!(
+            "{} is still there; s10x update does not remove it. To remove it, run: {}",
+            p.display(),
+            removal(p)
+        );
+    }
     // The new CLI does the rest, so the sections it compares are its own.
     let e = Command::new(&exe).args(["_update", &channel]).exec();
     Err(format!("cannot run the new s10x: {e}"))
+}
+
+/// Every `s10x` executable on PATH, canonical and without repeats, in PATH order.
+pub fn on_path() -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = Vec::new();
+    for dir in env::split_paths(&env::var_os("PATH").unwrap_or_default()) {
+        let Ok(p) = fs::canonicalize(dir.join("s10x")) else {
+            continue;
+        };
+        let runs =
+            fs::metadata(&p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0);
+        if runs && !found.contains(&p) {
+            found.push(p);
+        }
+    }
+    found
+}
+
+/// The command that removes the s10x at `p`: `cargo uninstall s10x` for the one cargo installed.
+pub fn removal(p: &Path) -> String {
+    let cargo = env::var_os("CARGO_HOME")
+        .map(PathBuf::from)
+        .or_else(|| Some(Path::new(&env::var_os("HOME")?).join(".cargo")))
+        .and_then(|c| fs::canonicalize(c.join("bin")).ok());
+    if cargo.is_some_and(|c| p.parent() == Some(c.as_path())) {
+        "cargo uninstall s10x".into()
+    } else {
+        format!("rm {}", p.display())
+    }
 }
 
 fn record(channel: &str, source: bool, exe: &Path) {
