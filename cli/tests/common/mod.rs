@@ -372,7 +372,7 @@ pub fn path_first(c: &mut Command, dirs: &[&Path]) {
     c.env("PATH", env::join_paths(dirs).unwrap());
 }
 
-fn output(mut c: Command) -> (bool, String) {
+pub fn output(mut c: Command) -> (bool, String) {
     let o = c.output().unwrap();
     (o.status.success(), text(&o.stdout, &o.stderr))
 }

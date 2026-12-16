@@ -53,7 +53,7 @@ skill 呼叫 `s10x` CLI 來改階段 label、貼卡片，並把每則回覆記�
   - 這張 issue 的 session 還在執行。
   - 這張 issue 沒有在等你。
   - 那個 session 本身沒有在執行交接指令。
-- 附了回覆、而且 issue 在等你時，它先用你的帳號把回覆記錄在 issue 上。這個帳號不是核准者時，它不記錄，也不啟動 session。
+- 附了回覆、而且 issue 在等你時，它先用你的帳號把回覆記錄在 issue 上。新的 session 啟動後，它結束這張 issue 在這台機器上其他執行中的 session。這個帳號不是核准者時，它不記錄，也不啟動 session。
 - 帶 `--agent-profile` 時，它用 profile 裡 `[agent_profiles]` 對應的設定目錄啟動 Claude Code，並為這張 issue 記住它。profile 列出至少兩個 agent profile、issue 也沒有記住任何一個時，這個選項是必要的。profile 沒有 `[agent_profiles]` 表格、而且 s10x plugin 裝在至少兩個 Claude Code 設定目錄時，`s10x next` 不啟動 session，它列出這些目錄並請你執行 `s10x init`。`s10x handoff`、`s10x run` 和 `s10x triage` 也同樣拒絕。目錄是 `~/.claude` 的 agent profile 在沒有 `CLAUDE_CONFIG_DIR` 的情況下啟動 Claude Code，因為這個變數設成 `~/.claude` 時，Claude Code 會顯示首次設定畫面。
 - 帶 `--model` 或 `--effort` 時，它在這台機器上記住這張 issue 的值。之後它為這張 issue 啟動的每個 session，包括 `s10x handoff`，都把記住的值傳給 Claude Code 的 `--model` 與 `--effort`，並印出來。只給其中一個時，另一個沿用記住的值。`--effort` 接受 `low`、`medium`、`high`、`xhigh` 或 `max`。這些選項要放在回覆前面：放在回覆後面時，它們算回覆的一部分。s10x 不改 Claude Code 的設定檔。清理已關閉的 issue 時，記住的值也一併清除。
 - issue 關閉後，它結束 session。worktree 與本機 branch 可以安全刪除時，它刪除它們。不然它啟動 `/s10x:next`，跟你一起處理剩下的項目。

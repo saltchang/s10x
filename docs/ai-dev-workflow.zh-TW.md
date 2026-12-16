@@ -105,7 +105,7 @@ s10x 是一個指令列工具。它讓 AI（Claude Code 或 Codex）照固定流
   你決定要不要繼續。
 - release 和部署在 CI 裡排隊執行。`concurrency` 名稱相同的 workflow 一次只執行一個，所以兩次上線不會同時執行。已經有一次在執行、一次在等候時再觸發，CI 會取消等候中的那一次（見「已知限制」）。
 
-**回覆卡片**：你可以執行 `s10x next 42` 或 `/s10x:next 42`，兩者並存。它會印出卡片，等你輸入「核准」、「選 N」或意見。你也可以把回覆直接接在指令後面。`s10x next` 準備 worktree。附了回覆、而且 issue 有 `needs:human` 時，`s10x next` 先用你的帳號把回覆寫進 issue。接著 `s10x next` 啟動執行 `/s10x:next` 的 session。`s10x next` 把回覆交給這個 session。在 session 裡輸入的回覆，skill 也用同一個 CLI 指令寫進 issue。issue 上的回覆紀錄只是紀錄。issue 留言一律不算回覆。
+**回覆卡片**：你可以執行 `s10x next 42` 或 `/s10x:next 42`，兩者並存。它會印出卡片，等你輸入「核准」、「選 N」或意見。你也可以把回覆直接接在指令後面。`s10x next` 準備 worktree。附了回覆、而且 issue 有 `needs:human` 時，`s10x next` 先用你的帳號把回覆寫進 issue。接著 `s10x next` 啟動執行 `/s10x:next` 的 session。`s10x next` 把回覆交給這個 session。新的 session 啟動後，`s10x next` 結束這張 issue 在這台機器上其他執行中的 session，但不結束執行這個指令的 session。在 session 裡輸入的回覆，skill 也用同一個 CLI 指令寫進 issue。issue 上的回覆紀錄只是紀錄。issue 留言一律不算回覆。
 
 **回覆之後的流程**：
 
@@ -305,8 +305,9 @@ s10x 核心不綁 Remote Control。只要你看得到 launcher 啟動的 session
   ```
 
 - **卡片**：在 `reply` 清單之內，orchestrator 自己回覆。只有下列情況，它才把卡片留給你：回覆會啟動無法復原的動作，例如刪除或遷移資料、寄訊息給 repo 以外的人、付款，或 force-push 到共用 branch；卡片要求的產品或偏好決策無法用實驗決定；或它給得出的任何回覆都無法推進這張 issue。Gate 卡上的證據沒有顯示某個完成條件已達成時，它回覆要求證據的 feedback。給出 feedback 後，這張 issue 的下一張 Gate 卡由它自己判斷。
-- **推進**：orchestrator 用 `s10x _run start <n>` 啟動 issue。下列情況這個指令失敗：issue 不在清單上、開 issue 的帳號不是 approver，或已經有 `max_sessions` 個 session 在工作。在 GitHub 上被另一張未關閉的 issue 擋住的 issue，等那張 issue 完成後才開始。清單上的 issue 一關閉就不再佔 `max_sessions`。關閉 10 分鐘後，CLI 結束它的 session。這 10 分鐘讓 ship 做完關閉 issue 之後的步驟。`s10x _run restart <n>` 結束 session 紀錄裡這張 issue 的 session，並啟動新的 session。
-- **喚醒 orchestrator**：orchestrator 在背景執行 `s10x _run wait`。這個指令沒有時間上限，沒有事需要 orchestrator 時什麼都不印。有事需要它後 2 分鐘內，這個指令為每件事印一行並結束。它回報 orchestrator 可以回覆的卡片、沒有送到 session 的已記錄回覆、issue 未關閉但已結束的 session、停在 rate limit 的 session，以及超過 profile 的 `stall_minutes`（預設 60 分鐘）沒有進展的 issue，直到 orchestrator 記下回覆、留給你的卡片或介入。已上線或已關閉的 issue、等你的卡片，以及 approver 在 board 上的留言，它只回報一次。issue 沒有階段變更、沒有 approver 的留言、分支上沒有 commit、沒有新 session、也沒有在 board 等待時，就是沒有進展。
+- **推進**：orchestrator 用 `s10x _run start <n>` 啟動 issue。下列情況這個指令失敗：issue 不在清單上、開 issue 的帳號不是 approver，或已經有 `max_sessions` 個 session 在工作。在 GitHub 上被另一張未關閉的 issue 擋住的 issue，等那張 issue 完成後才開始。清單上的 issue 一關閉就不再佔 `max_sessions`。關閉 10 分鐘後，CLI 結束它的 session。這 10 分鐘讓 ship 做完關閉 issue 之後的步驟。`s10x _run restart <n>` 結束 session 紀錄裡這張 issue 的 session，並啟動新的 session。issue 還有 `needs:human` 時，新 session 會收到卡片最新的已記錄回覆，不論回覆來自 orchestrator 或你。
+- **喚醒 orchestrator**：orchestrator 在背景執行 `s10x _run wait`。這個指令沒有時間上限，沒有事需要 orchestrator 時什麼都不印。有事需要它後 2 分鐘內，這個指令為每件事印一行並結束。它回報 orchestrator 可以回覆的卡片、沒有送到 session 的已記錄回覆、issue 未關閉但已結束的 session、停在 rate limit 的 session、工作未完成卻連續兩次結束回合的 session，以及超過 profile 的 `stall_minutes`（預設 60 分鐘）沒有進展的 issue，直到 orchestrator 記下回覆、留給你的卡片或介入。已上線或已關閉的 issue、等你的卡片，以及 approver 在 board 上的留言，它只回報一次。issue 沒有階段變更、沒有 approver 的留言、分支上沒有 commit、沒有新 session、也沒有在 board 等待時，就是沒有進展。
+- **太早結束的回合**：清單上 issue 的 session 結束回合時，plugin 的 Stop hook 檢查這張 issue。issue 仍開啟、沒有等待回覆的卡片、也沒有較新的 session 接手時，hook 擋下這次停止一次。原因寫出 issue 與已記錄的回覆，讓 session 繼續。session 在等背景工作或排程的提示時，hook 不擋。session 自己啟動的其他 Claude Code，hook 也不擋。擋過之後 session 再次結束回合時，hook 記下這次停止，`s10x _run wait` 不等 `stall_minutes` 就回報這張 issue。
 - **權限請求**：在 orchestrator session 和清單上 issue 的每個 session 裡，s10x 拒絕 Claude Code 的每個權限請求。session 不會停下，而是收到訊息，請它用別的方式完成這一步，或貼例外卡。訊息也說明怎麼刪檔才能讓 Claude Code 檢查指令：`rm` 自成一個 Bash 指令並寫完整的字面路徑，不放進 `bash -c`、`sh -c`、迴圈或腳本檔。其他 session 裡，Claude Code 照舊詢問。
 - **處理 issue 的 session** 不會收到 orchestrator 的訊息。`/s10x:next` 和 ship 執行 `s10x board --wait <issue>`。board 列出共同阻礙，或合併順序中較前面的 issue 還沒完成時，這個指令會等待。orchestrator 核准 Gate 卡時，CLI 比較這個 PR 改的檔案和清單上其他 issue 的 open PR 改的檔案。有共同的檔案時，CLI 設定合併順序：Gate 卡已核准的 issue 依核准順序排在前面，這張 issue 排最後。要給每個 session 的指示，orchestrator 寫成常設規則（附錄 A）。
 - **結束**：有 issue 在等你時，run 不結束，因為等待不用 token。清單上每張 issue 都已上線、已關閉或無法開始後，orchestrator 把摘要貼到 board、關閉 board，並移除這個 run 加的常設規則。摘要列出每張 issue 的狀態、無法開始的 issue 與原因、orchestrator 的紀錄，以及等你的卡片。`s10x run --stop` 停止 run：orchestrator 不再啟動 issue，也不再回覆卡片，摘要說明每張 issue 停在哪裡。沒有 orchestrator session 在執行時，這個指令自己結束 run。
@@ -344,7 +345,7 @@ s10x 核心不綁 Remote Control。只要你看得到 launcher 啟動的 session
 - Jira、Notion、local tracker（Backlog.md）
 - 多個 profile（例如個人和工作分開）
 - 跨機器確實阻止重複啟動 session（目前只提醒）
-- AI 想結束時先檢查有沒有留下狀態（Stop hook）
+- AI 想結束時先檢查有沒有留下狀態，用在不屬於 run 的 session（Stop hook）
 - 額度管理、本機健康檢查排程
 - 交叉 review：Claude 寫的給 Codex 審，反過來也一樣
 - Claude Code 雲端 session、不支援 plugin 的 AI 工具

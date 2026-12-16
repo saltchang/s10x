@@ -46,7 +46,7 @@ Write each grounds file, note file and rule file below in a `mktemp -d` director
    - `#<n>: waits for the requester: <reason>`: nothing more is needed. The run stays open.
    - `#<n>: judge the <kind> card <url>`: follow the section "Cards".
    - `#<n>: send again the recorded reply <reply> to the <kind> card <url>`: when the section "Cards" says to leave the card, leave it. Otherwise write the grounds of that reply again and send the same reply as in the section "Cards".
-   - `#<n>: the session ended while the issue is open`, `#<n>: the session stopped at a rate limit` or `#<n>: no progress for <minutes> minutes`: follow the section "Step in".
+   - `#<n>: the session ended while the issue is open`, `#<n>: the session stopped at a rate limit`, `#<n>: the session ended its turn twice without a card, a handoff or a finished stage` or `#<n>: no progress for <minutes> minutes`: follow the section "Step in".
    - `the run is over: end it with s10x _run end`: go to the section "End".
 4. Return to step 1. Also return when every issue on the list is done. Go to the section "End" only after `s10x _run wait` prints that the run is over.
 
@@ -73,7 +73,7 @@ To reply, write the grounds to a file: what you checked, with a link to each pie
 
 Find the cause first. `s10x info <n>` prints the status comment, the worktree, the PR and the session of the issue.
 
-- When the session ended, start the issue again with `s10x _run restart <n>`.
+- When the session ended, or ended its turn twice, start the issue again with `s10x _run restart <n>`.
 - When the session stopped at a rate limit, start the issue again with `s10x _run restart <n>`. When it stopped at a rate limit again since that restart, first run `sleep 1800` in the background and wait for it to end.
 - When the cause is within the fixes the authorization allows, fix it. When the fix needs every session to work differently, write the instruction as a standing rule with `s10x _run rule <name> <file>`.
 - When the cause blocks more than one issue, write it to the board with `s10x _run blockers <file>` before you fix it. Each session that starts or reaches shipping after that waits at the board. Once it is fixed, clear it with an empty file.

@@ -1028,7 +1028,12 @@ fn start(n: &str, reply: &str, wait: bool, settings: Settings) -> R<Option<Start
         format!("/s10x:next {n} {reply}")
     };
     let display = display_name(&main, name, n, &issue, reply);
-    launch(
+    let replies = !reply.is_empty() && waiting;
+    // Without a launcher, the new session takes over this process, so nothing can run after it.
+    if replies && launcher()?.is_none() {
+        end_sessions(&main, n, None)?;
+    }
+    let started = launch(
         &main,
         &wt,
         n,
@@ -1037,8 +1042,14 @@ fn start(n: &str, reply: &str, wait: bool, settings: Settings) -> R<Option<Start
         &prompt,
         wait,
         config_dir.as_deref(),
-    )
-    .map(Some)
+    )?;
+    // Until the new session runs, `s10x _run wait` would report an issue whose latest session ended.
+    if replies {
+        if let Err(e) = end_sessions(&main, n, Some(&started.session)) {
+            eprintln!("s10x: {e}");
+        }
+    }
+    Ok(Some(started))
 }
 
 /// Starts a new session running `/s10x:next`, waits until its Claude Code receives it, then records that the Stop hook ends this one.
@@ -1154,15 +1165,16 @@ fn ready() -> R<()> {
 
 /// `s10x _stop`, the Stop hook: when `handoff` recorded the Claude Code running this hook, starts `s10x _end` for it, detached, and returns.
 /// When the reply that ended the turn has no handoff note, it first asks Claude Code to continue once to print it.
+/// Without a handoff, `run::turn_ended` handles the sessions of a run.
 fn stop() -> R<()> {
     let mut input = String::new();
     io::stdin().read_to_string(&mut input).ok();
-    let compact: String = input.split_whitespace().collect();
+    let input: serde_json::Value = serde_json::from_str(&input).unwrap_or_default();
+    let again = input["stop_hook_active"].as_bool();
     // A Claude Code that does not send its last reply never gets a reminder.
-    let card_missing = compact.contains("\"stop_hook_active\":false")
-        && input
-            .split("\"last_assistant_message\"")
-            .nth(1)
+    let card_missing = again == Some(false)
+        && input["last_assistant_message"]
+            .as_str()
             .is_some_and(|reply| !reply.contains('🔁'));
     let dir = handoff_dir()?;
     let mut pid = std::os::unix::process::parent_id().to_string();
@@ -1200,7 +1212,14 @@ fn stop() -> R<()> {
             _ => break,
         }
     }
-    Ok(())
+    // Background work or a scheduled prompt wakes the session again, so the turn's end is only a pause.
+    let pauses = ["background_tasks", "session_crons"]
+        .iter()
+        .any(|k| input[*k].as_array().is_some_and(|a| !a.is_empty()));
+    match again {
+        Some(again) if !pauses => run::turn_ended(again),
+        _ => Ok(()),
+    }
 }
 
 /// `s10x _end <pid> [attach]`: ends the Claude Code `pid`, then sends `attach` and Enter to the shell it returns to.
@@ -1330,6 +1349,26 @@ fn sessions_of(main: &Path, n: &str, skill: &str) -> Vec<(String, String, bool)>
             (pid.to_string(), name.to_string(), alive)
         })
         .collect()
+}
+
+/// Ends issue <n>'s running sessions, other than `new` and the one that runs this command.
+fn end_sessions(main: &Path, n: &str, new: Option<&str>) -> R<()> {
+    let own = env::var("S10X_SESSION").unwrap_or_default();
+    let others = sessions(main, n)
+        .into_iter()
+        .filter(|s| s.2 && s.1 != own && Some(s.1.as_str()) != new);
+    for (pid, session, _) in others {
+        run(main, "kill", &[&pid])?;
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while sessions(main, n).iter().any(|s| s.0 == pid && s.2) {
+            if Instant::now() > deadline {
+                return Err(format!("the session {session} did not end"));
+            }
+            sleep(Duration::from_millis(100));
+        }
+        println!("ended session: {session}");
+    }
+    Ok(())
 }
 
 /// Adds the lines of `EXCLUDED` that the local exclude list lacks.
@@ -1882,6 +1921,7 @@ fn clean_up(
     fs::remove_file(state_file(main, n, "model")).ok();
     fs::remove_file(state_file(main, n, "start")).ok();
     fs::remove_file(state_file(main, n, "limited")).ok();
+    fs::remove_file(state_file(main, n, run::IDLE)).ok();
     if wt.exists() {
         found = true;
         let w = path_str(wt)?;
