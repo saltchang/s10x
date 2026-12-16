@@ -9,7 +9,9 @@
 //! The state of each issue is computed on every read, from GitHub and from the session records of `s10x next` on this machine, so the run keeps no state of its own.
 use crate::{
     issue_ops::{self, Repo},
-    run, triage, Settings, R,
+    run, triage,
+    triage::{Doing, Running},
+    Settings, R,
 };
 use serde_json::Value;
 use std::{
@@ -49,7 +51,7 @@ fn issues_query(list: &[u64]) -> String {
     let mut q = "query RunIssues($owner: String!, $name: String!) { repository(owner: $owner, name: $name) {".to_string();
     for n in list {
         q += &format!(
-            " i{n}: issue(number: {n}) {{ number title url state closedAt author {{ login }} labels(first: 50) {{ nodes {{ name }} }} blockedBy(first: 20) {{ nodes {{ number state }} }} {} timelineItems(itemTypes: LABELED_EVENT, last: 20) {{ nodes {{ ... on LabeledEvent {{ createdAt label {{ name }} }} }} }} }} b{n}: ref(qualifiedName: \"refs/heads/s10x/{n}\") {{ target {{ ... on Commit {{ committedDate }} }} }}",
+            " i{n}: issue(number: {n}) {{ number title url state closedAt author {{ login }} labels(first: 50) {{ nodes {{ name }} }} blockedBy(first: 20) {{ nodes {{ number state closedAt }} }} {} timelineItems(itemTypes: LABELED_EVENT, last: 20) {{ nodes {{ ... on LabeledEvent {{ createdAt label {{ name }} }} }} }} }} b{n}: ref(qualifiedName: \"refs/heads/s10x/{n}\") {{ target {{ ... on Commit {{ committedDate }} }} }}",
             comments()
         );
     }
@@ -141,6 +143,8 @@ struct Issue {
     labels: Vec<String>,
     /// Number and whether it is open, for each issue GitHub records as blocking this one.
     blockers: Vec<(u64, bool)>,
+    /// When the last of its blockers closed.
+    unblocked_at: Option<i64>,
     notes: Vec<Note>,
     /// The latest stage label, approver comment, commit on the issue branch, or session start or wait at the board on this machine.
     progress: Option<i64>,
@@ -185,6 +189,10 @@ fn issue(v: &Value, branch: &Value, repo: &Repo) -> Option<Issue> {
             .iter()
             .filter_map(|b| Some((b["number"].as_u64()?, b["state"] == "OPEN")))
             .collect(),
+        unblocked_at: nodes(&v["blockedBy"])
+            .iter()
+            .filter_map(|b| epoch(&s(&b["closedAt"])))
+            .max(),
         notes,
         progress,
         started: false,
@@ -274,6 +282,8 @@ struct Run {
     added: Vec<Note>,
     /// The list the orchestrator recorded, in order; None before it recorded one.
     list: Option<Vec<u64>>,
+    /// When the orchestrator recorded the list.
+    listed_at: Option<i64>,
     /// The kinds of card the authorization lets the orchestrator reply to.
     reply: Vec<String>,
     /// The fixes the authorization lets the orchestrator make.
@@ -434,6 +444,7 @@ impl Run {
             goal: issue_ops::clean(goal).trim().to_string(),
             added: Vec::new(),
             list: listed,
+            listed_at: None,
             reply: get("reply=")
                 .filter(|_| !edited)
                 .map(String::from)
@@ -467,7 +478,8 @@ impl Run {
                     r.order = w[6..].split(',').filter_map(|x| x.parse().ok()).collect()
                 }
                 Some(w) if w.starts_with("list=") => {
-                    r.list = Some(w[5..].split(',').filter_map(|x| x.parse().ok()).collect())
+                    r.list = Some(w[5..].split(',').filter_map(|x| x.parse().ok()).collect());
+                    r.listed_at = c.at;
                 }
                 Some(_) => {}
                 None => r.added.push(c),
@@ -626,7 +638,7 @@ impl Run {
         State::NotStarted(None)
     }
 
-    /// How many closed issues on the list have a latest session that still runs, as `triage::working` counts them.
+    /// How many closed issues on the list have a latest session that still runs.
     fn closing(&self) -> usize {
         self.issues
             .iter()
@@ -649,8 +661,8 @@ impl Run {
         self.list.is_some() && self.list().iter().all(|n| self.state(*n).done())
     }
 
-    /// What needs the orchestrator now, each with a key when it is reported once only.
-    fn events(&self) -> Vec<(Option<String>, String)> {
+    /// What needs the orchestrator now, each with a key when it is reported once only. `running` holds the sessions on this machine.
+    fn events(&self, running: &R<Vec<Running>>) -> Vec<Event> {
         let over = (
             None,
             "the run is over: end it with s10x _run end".to_string(),
@@ -658,7 +670,7 @@ impl Run {
         if self.stopped {
             return vec![over];
         }
-        let mut v: Vec<(Option<String>, String)> = self
+        let mut v: Vec<Event> = self
             .added
             .iter()
             .map(|c| {
@@ -690,7 +702,18 @@ impl Run {
                         v.push((None, format!("#{n}: {why}")));
                     }
                 }
+                State::NotStarted(None) => v.extend(self.unstarted(*n, running)),
                 _ => {}
+            }
+        }
+        for s in running.iter().flatten() {
+            let listed = s.dir == self.dir && self.list().contains(&s.n);
+            if matches!(s.doing, Doing::Closed) && !listed {
+                let line = format!(
+                    "{} is closed and not on the list, and its session {} still runs",
+                    s.issue, s.session
+                );
+                v.push((Some(format!("left {} {}", s.issue, s.session)), line));
             }
         }
         // After the lines of the issues, so the last shipped issue is still reported.
@@ -698,6 +721,41 @@ impl Run {
             v.push(over);
         }
         v
+    }
+
+    /// That issue `n` can start and did not for `UNSTARTED`: reported once for each change between full and free slots.
+    fn unstarted(&self, n: u64, running: &R<Vec<Running>>) -> Option<Event> {
+        let since = self.listed_at.max(self.issue(n).ok()?.unblocked_at)?;
+        let waited = self.now - since;
+        if waited <= UNSTARTED {
+            return None;
+        }
+        let (full, slots) = slots(running);
+        let key = format!("unstarted {n} {}", if full { "full" } else { "free" });
+        let minutes = waited / 60;
+        let line = format!("#{n}: can start but did not start for {minutes} minutes; {slots}");
+        Some((Some(key), line))
+    }
+
+    /// That no issue on the list changed for `QUIET`, unless each one is done or waits for the requester: reported once for each change.
+    fn quiet(&self, running: &R<Vec<Running>>) -> Option<Event> {
+        let waits = |n: &u64| {
+            let s = self.state(*n);
+            s.done() || matches!(s, State::Waiting(_))
+        };
+        if self.stopped || self.list().iter().all(waits) {
+            return None;
+        }
+        let times = self.issues.iter().flat_map(|i| [i.progress, i.closed_at]);
+        let last = times.flatten().chain(self.listed_at).max()?;
+        let minutes = (self.now - last) / 60;
+        (minutes >= QUIET / 60).then(|| {
+            let line = format!(
+                "no issue of the run changed for {minutes} minutes; {}",
+                slots(running).1
+            );
+            (Some(format!("quiet {last}")), line)
+        })
     }
 
     /// Why issue `i`, which is in progress, needs the orchestrator, until the orchestrator records a step-in.
@@ -736,7 +794,7 @@ impl Run {
         (minutes > self.stall).then(|| format!("no progress for {minutes} minutes"))
     }
 
-    /// Ends the sessions of each closed issue on the list, so it no longer counts toward `max_sessions`.
+    /// Ends the sessions of each closed issue on the list.
     fn end_closed(&self) {
         let ended = |i: &&Issue| !i.open && self.now - i.closed_at.unwrap_or(0) >= CLOSED_GRACE;
         for i in self.issues.iter().filter(ended) {
@@ -941,7 +999,8 @@ impl Run {
             fs::remove_file(rules.join(&name)).map_err(|e| e.to_string())?;
             println!("removed the rule .s10x/rules/{name}");
         }
-        for ext in ["session", "model", "reported"] {
+        crate::forget_sessions(&self.dir, &n);
+        for ext in ["model", "reported"] {
             fs::remove_file(crate::state_file(&self.dir, &n, ext)).ok();
         }
         print!("{summary}");
@@ -1015,16 +1074,7 @@ fn launch(dir: &Path, repo: &Repo, n: u64, orch: &Settings) -> R<()> {
         .transpose()?;
     let display = issue_ops::display(name, &n, "run");
     let prompt = format!("/s10x:run {n}");
-    let s = crate::launch(
-        dir,
-        dir,
-        &n,
-        name,
-        &display,
-        &prompt,
-        false,
-        config.as_deref(),
-    )?;
+    let s = crate::launch(dir, dir, &n, name, &display, &prompt, config.as_deref())?;
     println!("started the orchestrator session: {}", s.session);
     if let Some(attach) = crate::attach_line(&s.session)? {
         println!("{attach}");
@@ -1237,31 +1287,97 @@ pub fn board(wait: Option<&str>, minutes: u64) -> R<()> {
 /// How long, in seconds, the sessions of a closed issue may run on, so ship can finish the steps after it closes the issue.
 const CLOSED_GRACE: i64 = 10 * 60;
 
+/// How long, in seconds, an issue may be able to start before `s10x _run wait` reports that it did not.
+const UNSTARTED: i64 = 10 * 60;
+
+/// How long, in seconds, a run may go without a change of any issue before `s10x _run wait` reports it.
+const QUIET: i64 = 30 * 60;
+
+/// How long, in seconds, a new session of a run may take to receive its first prompt.
+const PROMPT_LIMIT: u64 = 3 * 60;
+
+/// A line `s10x _run wait` prints, with a key when it is reported once only.
+type Event = (Option<String>, String);
+
+/// Whether the slots are full, and the limit with the sessions that take a slot, on one line.
+fn slots(running: &R<Vec<Running>>) -> (bool, String) {
+    let read = || -> R<(bool, String)> {
+        let slots = triage::slots(running.as_ref().map_err(String::clone)?);
+        let max = triage::max_sessions()?;
+        let who = match slots.join("; ") {
+            none if none.is_empty() => "no session takes a slot".into(),
+            list => format!("these sessions take a slot: {list}"),
+        };
+        Ok((
+            slots.len() >= max,
+            format!("max_sessions is {max}, and {who}"),
+        ))
+    };
+    read().unwrap_or_else(|e| {
+        let why = format!("cannot read which sessions take a slot: {}", one_line(&e));
+        (true, why)
+    })
+}
+
+/// The file `s10x _run wait` locks while it runs, which tells the Stop hook that something wakes the orchestrator.
+fn wait_lock(dir: &Path) -> R<fs::File> {
+    let path = dir.join(".worktrees/s10x/run-wait.lock");
+    fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
+    fs::File::create(&path).map_err(|e| e.to_string())
+}
+
 /// How many reads of the run in a row may fail before `s10x _run wait` fails.
 const READ_TRIES: u32 = 5;
 
+/// The keys in `reported`, one per line, without those that start with one of `prefixes`.
+fn drop_keys(reported: &str, prefixes: &[&str]) -> String {
+    reported
+        .lines()
+        .filter(|l| !prefixes.iter().any(|p| l.starts_with(p)))
+        .map(|l| format!("{l}\n"))
+        .collect()
+}
+
 /// `s10x _run wait`: prints nothing until something needs the orchestrator, then prints one line for each such thing and returns.
-/// It reports a thing that `events` gives a key only once; it ends the sessions of closed issues on the list; it starts no issue.
+/// It reports an event with a key only once, until `drop_keys` drops the key; it ends the sessions of closed issues on the list; it starts no issue.
 pub fn wait(minutes: Option<u64>) -> R<()> {
     let dir = main_dir()?;
+    let lock = wait_lock(&dir)?;
+    // Shared, so a second wait does not fail.
+    lock.lock_shared().map_err(|e| e.to_string())?;
     let end = minutes.map(|m| Instant::now() + Duration::from_secs(m * 60));
     let mut r = Run::open(&dir)?;
     let mut failed = 0;
+    let mut unread = 0;
     loop {
         r.end_closed();
         let file = crate::state_file(&dir, &r.n.to_string(), "reported");
         let done = fs::read_to_string(&file).unwrap_or_default();
-        let new: Vec<(Option<String>, String)> = r
-            .events()
-            .into_iter()
-            .filter(|(k, _)| k.as_ref().is_none_or(|k| !done.lines().any(|l| l == k)))
-            .collect();
+        let running = triage::running();
+        unread = if running.is_err() { unread + 1 } else { 0 };
+        // As below, one failed read does not wake the orchestrator. It does not show whether the slots changed.
+        let unsure = (1..READ_TRIES).contains(&unread);
+        let is_new = |(k, _): &Event| {
+            k.as_ref().is_none_or(|k| {
+                !(unsure && k.starts_with("unstarted ")) && !done.lines().any(|l| l == k)
+            })
+        };
+        let mut new: Vec<Event> = r.events(&running).into_iter().filter(is_new).collect();
+        // Another line already wakes the orchestrator and says more.
+        if new.is_empty() {
+            new.extend(r.quiet(&running).filter(is_new));
+        }
         if !new.is_empty() {
-            let keys: String = new
+            let keys: Vec<&str> = new.iter().filter_map(|e| e.0.as_deref()).collect();
+            // An `unstarted` key replaces the last one of its issue, so each change between full and free slots is reported.
+            let replaced: Vec<&str> = keys
                 .iter()
-                .filter_map(|e| Some(format!("{}\n", e.0.as_ref()?)))
+                .filter(|k| k.starts_with("unstarted "))
+                .filter_map(|k| Some(&k[..=k.rfind(' ')?]))
                 .collect();
-            crate::write_file(&file, &format!("{done}{keys}"))?;
+            let mut text = drop_keys(&done, &replaced);
+            text.extend(keys.iter().map(|k| format!("{k}\n")));
+            crate::write_file(&file, &text)?;
             for (_, line) in new {
                 println!("{line}");
             }
@@ -1319,17 +1435,47 @@ pub fn start_issue(n: &str) -> R<()> {
             "#{n} was opened by an account that is not an approver, so it does not start"
         ));
     }
-    // A closed issue's session may run on while ship finishes, but it no longer counts.
-    let (max, busy) = (
-        triage::max_sessions()?,
-        triage::working()?.saturating_sub(r.closing()),
-    );
-    if busy >= max {
+    let (max, slots) = (triage::max_sessions()?, triage::slots(&triage::running()?));
+    if slots.len() >= max {
+        // The orchestrator could not use the free slot, so `s10x _run wait` reports the next one.
+        let file = crate::state_file(&r.dir, &r.n.to_string(), "reported");
+        if let Ok(old) = fs::read_to_string(&file) {
+            crate::write_file(&file, &drop_keys(&old, &[&format!("unstarted {n} free")]))?;
+        }
         return Err(format!(
-            "{busy} sessions already work and max_sessions is {max}, so #{n} does not start"
+            "{} sessions already work and max_sessions is {max}, so #{n} does not start:\n{}",
+            slots.len(),
+            indent(&slots.join("\n")).trim_end()
         ));
     }
-    crate::next(n, "", false, r.settings_for(n))
+    start_session(&r, n, "")
+}
+
+/// Starts a session of issue `n` with the run's settings, and fails when it does not receive its first prompt within `PROMPT_LIMIT`.
+fn start_session(r: &Run, n: &str, reply: &str) -> R<()> {
+    let Some(s) = crate::start_auto(n, reply, r.settings_for(n))? else {
+        return Ok(());
+    };
+    let secs = crate::wait_for_prompt(&s, PROMPT_LIMIT);
+    if crate::state_file(&s.main, &s.session, "wait").exists() {
+        let runs = crate::sessions(&s.main, n)
+            .iter()
+            .any(|(_, name, alive)| *alive && *name == s.session);
+        let now = if runs {
+            "still runs and takes a slot of max_sessions"
+        } else {
+            "ended, so it takes no slot of max_sessions"
+        };
+        let mut e = format!(
+            "the session {} of #{n} received no first prompt within {secs} seconds; it {now}",
+            s.session
+        );
+        if let Some(a) = crate::attach_line(&s.session)? {
+            e += &format!("\n  attach: {a}");
+        }
+        return Err(e);
+    }
+    crate::print_started(&s)
 }
 
 /// `s10x _run restart <n>`: ends the running sessions that issue `n`'s session records name, then starts a new one with the reply no session has carried out.
@@ -1337,7 +1483,7 @@ pub fn restart(n: &str) -> R<()> {
     let r = for_session(n)?;
     crate::end_sessions(&r.dir, n, None)?;
     let reply = r.pending_reply(r.issue(i_number(n))?).unwrap_or_default();
-    crate::next(n, &reply, false, r.settings_for(n))
+    start_session(&r, n, &reply)
 }
 
 /// What a session of a run gets instead of a permission prompt.
@@ -1371,13 +1517,30 @@ pub fn permission() -> R<()> {
 /// The extension of the state file that records when a session of an issue stopped although the Stop hook had asked it to go on.
 pub(crate) const IDLE: &str = "idle";
 
-/// The part of `s10x _stop`, the Stop hook, for a session of an issue on the list of an open run. It acts only in the latest session of the issue, when the turn ended while the issue is open and no card waits.
-/// It then asks Claude Code to go on; with `again`, after the hook already asked, it records the stop for `s10x _run wait` instead.
+/// The part of `s10x _stop`, the Stop hook, for the latest session of an open run's orchestrator or of an issue on its list.
+/// It asks the orchestrator once to go on when no `s10x _run wait` runs.
+/// It asks the session of an issue once to go on when the turn ended while the issue is open and no card waits, unless the session `pauses` for background work or a scheduled prompt. With `again`, after the hook already asked, it records the stop for `s10x _run wait` instead.
 /// Prints nothing in other sessions, or when the run cannot be read.
-pub fn turn_ended(again: bool) -> R<()> {
+pub fn turn_ended(again: bool, pauses: bool) -> R<()> {
     let Some((n, r)) = of_session()? else {
         return Ok(());
     };
+    let orchestrator = n == r.n;
+    let skill = if orchestrator { "run" } else { "next" };
+    // A Claude Code that the session started inherits its variables, so only the pid tells them apart.
+    let latest = crate::sessions_of(&r.dir, &n.to_string(), skill)
+        .pop()
+        .is_some_and(|s| env::var("CLAUDE_PID").is_ok_and(|pid| pid == s.0));
+    if !latest {
+        return Ok(());
+    }
+    if orchestrator {
+        // Other background work does not report what needs the orchestrator, so `pauses` does not count.
+        if !again && wait_lock(&r.dir)?.try_lock().is_ok() {
+            block("The run is open and no s10x _run wait runs, so nothing wakes you. Run s10x _run wait in the background. When the run is over, end it as the s10x:run skill says.");
+        }
+        return Ok(());
+    }
     let Ok(i) = r.issue(n) else {
         return Ok(());
     };
@@ -1385,11 +1548,7 @@ pub fn turn_ended(again: bool) -> R<()> {
         r.state(n),
         State::Shipped | State::Closed | State::Waiting(_) | State::Judge(_)
     );
-    // A Claude Code that the session started inherits its variables, so only the pid tells them apart.
-    let latest = crate::sessions(&r.dir, &n.to_string())
-        .pop()
-        .is_some_and(|s| env::var("CLAUDE_PID").is_ok_and(|pid| pid == s.0));
-    if rests || !latest {
+    if rests || pauses {
         return Ok(());
     }
     if again {
@@ -1400,12 +1559,16 @@ pub fn turn_ended(again: bool) -> R<()> {
             " The recorded reply to its card, which no session has carried out yet, is `{reply}`."
         )
     });
-    let reason = format!("Issue #{n} is still open. No card waits for a reply and no other session took over.{reply} Go on with the work on #{n} from where you stopped. When you cannot go on without the requester, post an exception card with the s10x:post skill.");
+    block(&format!("Issue #{n} is still open. No card waits for a reply and no other session took over.{reply} Go on with the work on #{n} from where you stopped. When you cannot go on without the requester, post an exception card with the s10x:post skill."));
+    Ok(())
+}
+
+/// Prints the answer of a Stop hook that makes Claude Code go on for `reason`.
+fn block(reason: &str) {
     println!(
         "{}",
         serde_json::json!({ "decision": "block", "reason": reason })
     );
-    Ok(())
 }
 
 /// `s10x _limited`, the StopFailure hook for `rate_limit`: records that the session of the issue stopped at a rate limit.
@@ -1474,7 +1637,7 @@ pub fn reply(n: &str, file: &str, reply: &str) -> R<()> {
             )?;
         }
     }
-    crate::next(n, reply, false, r.settings_for(n))
+    start_session(&r, n, reply)
 }
 
 /// The latest card of issue `n`, which must be on the list and wait for a reply.

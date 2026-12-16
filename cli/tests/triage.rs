@@ -1,6 +1,6 @@
 // Integration tests for `s10x triage`: a fake gh serves the repo's issues as GraphQL JSON, and a fake claude gives each judgement.
 mod common;
-use common::{session, T};
+use common::{auto, session, T};
 use serde_json::{json, Value};
 use std::{fs, fs::File, process::Child};
 
@@ -14,7 +14,7 @@ case "$1 $2" in
 "label list") cat "$f/labels" 2>/dev/null; true ;;
 "label create") echo "$3" >> "$f/labels" ;;
 "issue edit") ;;
-"issue view") echo "OPEN o " ;;
+"issue view") cat "$f/view_$3" 2>/dev/null || echo "OPEN o " ;;
 "api graphql")
   q=; num=; for a; do case "$a" in query=*) q=$a ;; number=*) num=${a#number=} ;; esac; done
   case "$q" in
@@ -186,8 +186,10 @@ impl H {
         comment(i, id, "o", &body);
     }
 
+    /// Records a running session of issue `n` that a run or a triage round started.
     fn alive(&mut self, n: u64) {
         let c = session(&self.t.repo, n, &format!("r-{n}-x"), true);
+        auto(&self.t.repo, &format!("r-{n}-x"));
         self.children.push(c);
     }
 }
@@ -649,6 +651,47 @@ fn sessions_waiting_for_a_gate_take_no_slot() {
     let (ok, out) = h.triage(&[]);
     assert!(ok, "{out}");
     assert_eq!(h.launched(), ["/s10x:next 30"]);
+}
+
+#[test]
+fn sessions_of_closed_issues_take_no_slot() {
+    let mut h = H::new();
+    new_issue(&mut h, 30);
+    h.alive(20);
+    h.alive(21);
+    for n in [20, 21] {
+        h.t.gh(&format!("view_{n}"), "CLOSED o stage:shipped");
+    }
+    let (ok, out) = h.triage(&[]);
+    assert!(ok, "{out}");
+    assert_eq!(h.launched(), ["/s10x:next 30"]);
+}
+
+#[test]
+fn only_a_session_that_s10x_started_takes_a_slot() {
+    let mut h = H::new();
+    h.t.profile(&format!("{PROFILE}max_sessions = 1\n"));
+    new_issue(&mut h, 30);
+    // The requester started this one.
+    let c = session(&h.t.repo, 20, "r-20-x", true);
+    h.children.push(c);
+    let (ok, out) = h.triage(&[]);
+    assert!(ok, "{out}");
+    assert_eq!(h.launched(), ["/s10x:next 30"]);
+    h.keep_posted(30, 500);
+
+    let name = out
+        .lines()
+        .find_map(|l| l.strip_prefix("started session: "))
+        .unwrap();
+    let c = session(&h.t.repo, 30, name, true);
+    h.children.push(c);
+    new_issue(&mut h, 31);
+    h.reset();
+    let (ok, out) = h.triage(&[]);
+    assert!(ok, "{out}");
+    assert!(h.launched().is_empty(), "{out}");
+    assert!(out.contains("#31 waits for the next run"), "{out}");
 }
 
 #[test]

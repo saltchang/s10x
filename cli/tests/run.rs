@@ -1,12 +1,13 @@
 // Integration tests for `s10x run`, `s10x board` and the `s10x _run` commands: a fake gh serves the board and the
 // run's issues as GraphQL JSON and saves what the CLI posts, and a launcher records each prompt instead of starting claude.
 mod common;
-use common::{output, session, T};
+use common::{auto, output, session, session_of, T};
 use serde_json::{json, Value};
 use std::{
     fs,
     path::PathBuf,
     process::{Child, Stdio},
+    time::{Duration, Instant},
 };
 
 const GH: &str = r#"#!/bin/sh
@@ -36,8 +37,11 @@ case "$1 $2" in
 esac
 "#;
 
-/// A launcher that records each prompt and each command instead of starting claude.
-const LAUNCHER: &str = "launcher = 'cat .worktrees/s10x/{issue}.prompt >> \"$FAKE/launched\"; echo >> \"$FAKE/launched\"; rm .worktrees/s10x/{issue}.prompt; echo {command} >> \"$FAKE/commands\"'\n";
+/// A launcher that records each prompt and each command instead of starting claude, and reports the first prompt as received.
+const LAUNCHER: &str = "launcher = 'cat .worktrees/s10x/{issue}.prompt >> \"$FAKE/launched\"; echo >> \"$FAKE/launched\"; rm .worktrees/s10x/{issue}.prompt .worktrees/s10x/{session}.wait; echo {command} >> \"$FAKE/commands\"'\n";
+
+/// A launcher whose session never receives its first prompt, such as one that stops at the folder trust prompt.
+const STUCK: &str = "launcher = 'rm .worktrees/s10x/{issue}.prompt'\n";
 
 /// The model and effort flags a run with a goal needs.
 const FLAGS: [&str; 8] = [
@@ -179,6 +183,15 @@ impl H {
         self.t.s10x(&self.t.repo, args)
     }
 
+    /// Hands issue `n` over from its session `name`.
+    fn handoff(&self, n: u64, name: &str) -> (bool, String) {
+        self.serve();
+        let mut c = self.t.cmd(env!("CARGO_BIN_EXE_s10x"), &self.t.repo);
+        c.args(["handoff", &n.to_string()])
+            .env("S10X_SESSION", name);
+        output(c)
+    }
+
     /// Runs s10x as a session of issue `n` runs a hook, with `S10X_ISSUE` set.
     fn hook(&self, n: u64, args: &[&str]) -> (bool, String) {
         self.serve();
@@ -231,7 +244,7 @@ impl H {
         self.run["body"] = json!(self.posted("created"));
         let refs: Vec<String> = list.iter().map(|n| n.to_string()).collect();
         let body = format!("The list.\n\n<!-- s10x-run list={} -->", refs.join(","));
-        comment(&mut self.run, 1000, "o", OLD, &body);
+        comment(&mut self.run, 1000, "o", NEW, &body);
         out
     }
 
@@ -258,9 +271,16 @@ impl H {
         p.to_str().unwrap().to_string()
     }
 
-    /// Records a running session of issue `n` on this machine.
+    /// Records a running session of issue `n` on this machine, which a run started, and returns its pid.
     fn running(&mut self, n: u64) -> u32 {
-        let c = session(&self.t.repo, n, &format!("r-{n}-x"), true);
+        let pid = self.record(n, &format!("r-{n}-x"));
+        auto(&self.t.repo, &format!("r-{n}-x"));
+        pid
+    }
+
+    /// Records the running session `name` of issue `n` and returns its pid; without a record of who started it, the requester did.
+    fn record(&mut self, n: u64, name: &str) -> u32 {
+        let c = session(&self.t.repo, n, name, true);
         let pid = c.id();
         self.children.push(c);
         pid
@@ -684,6 +704,9 @@ fn start_starts_only_an_issue_on_the_list_within_the_limit() {
         !ok && out.contains("2 sessions already work and max_sessions is 2"),
         "{out}"
     );
+    for want in ["o/r#12 session r-12-x: ", "o/r#13 session r-13-x: "] {
+        assert!(out.contains(want), "no {want:?} in:\n{out}");
+    }
 }
 
 #[test]
@@ -933,14 +956,9 @@ fn the_stop_hook_prints_nothing_in_a_session_outside_a_run() {
     let pid = h.running(12);
     assert_eq!(h.stop(12, pid, ended(false)), "", "no run is open");
     h.start(&[], &[12]);
-    let (other, orchestrator) = (h.running(77), h.running(40));
+    let other = h.running(77);
     for again in [false, true] {
         assert_eq!(h.stop(77, other, ended(again)), "");
-        assert_eq!(
-            h.stop(40, orchestrator, ended(again)),
-            "",
-            "the orchestrator"
-        );
     }
 }
 
@@ -1006,10 +1024,334 @@ fn an_issue_closed_just_now_does_not_count_toward_max_sessions() {
     h.add(issue(13, "Thirteen", "o", &[]));
     h.start(&[], &[12, 13]);
     h.running(12);
+    h.t.gh("view_12", "CLOSED o stage:shipping");
     h.forget_launches();
     let (ok, out) = h.s10x(&["_run", "start", "13"]);
     assert!(ok, "{out}");
     assert_eq!(h.launched().trim(), "/s10x:next 13");
+}
+
+/// Adds the repo o/q to the repo list, with a running session of its issue `n`.
+fn other_repo(h: &mut H, n: u64) {
+    let dir = h.t.root.join("other");
+    h.t.sh(&h.t.root, "[ -d other ] || { git init -q other && git -C other remote add origin https://github.com/o/q.git && echo \"$PWD/other\" >> home/.config/s10x/repos; }");
+    h.children.push(session(&dir, n, &format!("q-{n}-x"), true));
+    auto(&dir, &format!("q-{n}-x"));
+}
+
+/// The current time in Unix seconds.
+fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+}
+
+/// The GitHub time `minutes` ago.
+fn ago(h: &H, minutes: u64) -> String {
+    let at = now() - minutes * 60;
+    let f = "+%Y-%m-%dT%H:%M:%SZ";
+    h.t.sh(
+        &h.t.root,
+        &format!("date -u -d @{at} {f} 2>/dev/null || date -u -r {at} {f}"),
+    )
+}
+
+/// Makes the list of the run `minutes` old.
+fn listed_ago(h: &mut H, minutes: u64) {
+    let at = json!(ago(h, minutes));
+    h.run["comments"]["nodes"][0]["updatedAt"] = at;
+}
+
+#[test]
+fn the_session_of_a_closed_issue_of_another_repo_takes_no_slot() {
+    let mut h = H::new();
+    h.t.profile(&format!("{LAUNCHER}max_sessions = 1\n"));
+    h.add(issue(13, "Thirteen", "o", &[]));
+    h.start(&[], &[13]);
+    other_repo(&mut h, 70);
+    h.forget_launches();
+    h.t.gh("view_70", "OPEN o stage:shipping");
+    let (ok, out) = h.s10x(&["_run", "start", "13"]);
+    assert!(
+        !ok && out.contains("o/q#70 session q-70-x: shipping"),
+        "{out}"
+    );
+    h.t.gh("view_70", "CLOSED o stage:shipped");
+    let (ok, out) = h.s10x(&["_run", "start", "13"]);
+    assert!(ok, "{out}");
+    assert_eq!(h.launched().trim(), "/s10x:next 13");
+}
+
+/// The session name that the command printed.
+fn started(out: &str) -> String {
+    out.lines()
+        .find_map(|l| l.strip_prefix("started session: "))
+        .unwrap_or_else(|| panic!("{out}"))
+        .to_string()
+}
+
+#[test]
+fn only_a_session_that_s10x_started_takes_a_slot() {
+    let mut h = H::new();
+    h.t.profile(&format!("{LAUNCHER}max_sessions = 1\n"));
+    h.add(issue(12, "Twelve", "o", &["stage:building"]));
+    h.add(issue(13, "Thirteen", "o", &[]));
+    h.add(issue(14, "Fourteen", "o", &[]));
+    h.start(&[], &[12, 13, 14]);
+    // The requester started this one with `s10x next`.
+    let (ok, out) = h.s10x(&["next", "12"]);
+    assert!(ok, "{out}");
+    h.record(12, &started(&out));
+    let (ok, out) = h.s10x(&["_run", "start", "13"]);
+    assert!(ok, "{out}");
+
+    let first = started(&out);
+    h.record(13, &first);
+    let (ok, out) = h.s10x(&["_run", "start", "14"]);
+    assert!(
+        !ok && out.contains(&format!("o/r#13 session {first}: ")),
+        "{out}"
+    );
+    assert!(!out.contains("o/r#12"), "{out}");
+
+    // The session that takes over keeps the slot.
+    // A session name holds the start time in seconds, so two sessions need different seconds.
+    std::thread::sleep(Duration::from_millis(1100));
+    let (ok, out) = h.handoff(13, &first);
+    assert!(ok, "{out}");
+    let second = started(&out);
+    assert_ne!(first, second);
+    h.record(13, &second);
+    let (ok, out) = h.s10x(&["_run", "start", "14"]);
+    assert!(
+        !ok && out.contains(&format!("o/r#13 session {second}: ")),
+        "{out}"
+    );
+
+    // The requester takes the issue over.
+    h.record(13, "r-13-manual");
+    let (ok, out) = h.s10x(&["_run", "start", "14"]);
+    assert!(ok, "{out}");
+}
+
+#[test]
+fn start_confirms_that_the_session_received_its_first_prompt() {
+    let mut h = H::new();
+    h.add(issue(13, "Thirteen", "o", &[]));
+    h.add(issue(14, "Fourteen", "o", &[]));
+    h.start(&[], &[13, 14]);
+    let (ok, out) = h.s10x(&["_run", "start", "13"]);
+    assert!(ok && out.contains("started session: r-13-"), "{out}");
+
+    h.t.profile(&format!("{STUCK}max_sessions = 1\n"));
+    let (ok, out) = h.s10x(&["_run", "start", "13"]);
+    assert!(!ok && !out.contains("started session"), "{out}");
+    assert!(
+        out.contains("the session r-13-") && out.contains("no first prompt within 2 seconds"),
+        "{out}"
+    );
+
+    // The process of this session ends at once.
+    h.t.profile("launcher = 'rm .worktrees/s10x/{issue}.prompt; true & echo \"$! {session}\" >> .worktrees/s10x/{issue}.session; wait'\n");
+    let (ok, out) = h.s10x(&["_run", "start", "13"]);
+    assert!(
+        !ok && out.contains("it ended, so it takes no slot"),
+        "{out}"
+    );
+
+    h.t.profile(&format!("{STUCK}max_sessions = 1\n"));
+    // The session still takes a slot.
+    h.running(13);
+    h.t.write(".worktrees/s10x/r-13-x.wait", "");
+    let (ok, out) = h.s10x(&["_run", "start", "14"]);
+    assert!(
+        !ok && out.contains("o/r#13 session r-13-x: received no first prompt for 0 minutes"),
+        "{out}"
+    );
+    // The reply to its card started the session, and only a session that got the reply ends the wait for the requester.
+    h.t.gh(
+        "inbox",
+        "I\t13\thttps://github.com/o/r/issues/13\tstage:building,needs:human\tThirteen",
+    );
+    let (ok, out) = h.s10x(&["_run", "start", "14"]);
+    assert!(
+        !ok && out.contains("o/r#13 session r-13-x: received no first prompt for 0 minutes"),
+        "{out}"
+    );
+    h.t.write(".worktrees/s10x/r-13-x.auto", "");
+    fs::remove_file(h.t.repo.join(".worktrees/s10x/r-13-x.wait")).unwrap();
+    h.t.profile(&format!("{LAUNCHER}max_sessions = 1\n"));
+    let (ok, out) = h.s10x(&["_run", "start", "14"]);
+    assert!(ok, "{out}");
+}
+
+#[test]
+fn wait_reports_an_issue_that_can_start_and_does_not() {
+    let mut h = H::new();
+    h.t.profile(&format!("{LAUNCHER}max_sessions = 1\n"));
+    h.add(issue(13, "Thirteen", "o", &[]));
+    h.start(&[], &[13]);
+    other_repo(&mut h, 70);
+    h.t.gh("view_70", "OPEN o stage:building");
+    listed_ago(&mut h, 9);
+    assert_eq!(h.wait(), "");
+    listed_ago(&mut h, 11);
+    assert_eq!(
+        h.wait(),
+        "#13: can start but did not start for 11 minutes; max_sessions is 1, and these sessions take a slot: o/q#70 session q-70-x: building\n"
+    );
+    assert_eq!(h.wait(), "", "reported once");
+    // The time counts from the close of the issue that blocked it.
+    let at = ago(&h, 5);
+    blocked_by(h.get(13), 12, false);
+    h.get(13)["blockedBy"]["nodes"][0]["closedAt"] = json!(at);
+    fs::remove_file(h.t.repo.join(".worktrees/s10x/40.reported")).unwrap();
+    assert_eq!(h.wait(), "");
+}
+
+#[test]
+fn wait_reports_a_slot_each_time_it_becomes_free() {
+    let mut h = H::new();
+    h.t.profile(&format!("{LAUNCHER}max_sessions = 1\n"));
+    h.add(issue(13, "Thirteen", "o", &[]));
+    h.start(&[], &[13]);
+    listed_ago(&mut h, 11);
+    let free = "#13: can start but did not start for 11 minutes; max_sessions is 1, and no session takes a slot\n";
+    assert_eq!(h.wait(), free);
+    // Another repo takes the slot before the orchestrator starts the issue.
+    other_repo(&mut h, 70);
+    h.t.gh("view_70", "OPEN o stage:building");
+    let (ok, out) = h.s10x(&["_run", "start", "13"]);
+    assert!(!ok && out.contains("o/q#70"), "{out}");
+    // The slot becomes free before `s10x _run wait` sees it taken.
+    h.children[0].kill().unwrap();
+    h.children[0].wait().unwrap();
+    assert_eq!(h.wait(), free);
+    assert_eq!(h.wait(), "", "reported once");
+
+    other_repo(&mut h, 71);
+    h.t.gh("view_71", "OPEN o stage:building");
+    assert!(h.wait().contains("these sessions take a slot: o/q#71"));
+    let (ok, _) = h.s10x(&["_run", "start", "13"]);
+    assert!(!ok);
+    assert_eq!(h.wait(), "", "a failed start reports full slots itself");
+    h.children[1].kill().unwrap();
+    h.children[1].wait().unwrap();
+    assert_eq!(h.wait(), free);
+}
+
+#[test]
+fn wait_ignores_one_failed_read_of_the_sessions() {
+    let mut h = H::new();
+    h.t.profile(&format!("{LAUNCHER}max_sessions = 2\n"));
+    h.add(issue(13, "Thirteen", "o", &[]));
+    h.start(&[], &[13]);
+    other_repo(&mut h, 70);
+    h.t.gh("view_70", "OPEN o stage:building");
+    listed_ago(&mut h, 11);
+    assert!(h.wait().contains("these sessions take a slot: o/q#70"));
+    let config = h.t.root.join("other/.git/config");
+    let old = fs::read_to_string(&config).unwrap();
+    fs::write(&config, "[core]\n").unwrap();
+    assert_eq!(h.wait(), "");
+    fs::write(&config, old).unwrap();
+    assert_eq!(h.wait(), "", "the slots did not change");
+}
+
+#[test]
+fn wait_reports_a_run_in_which_nothing_changes() {
+    let mut h = H::new();
+    h.add(issue(12, "Twelve", "o", &["stage:building"]));
+    h.start(&[], &[12]);
+    h.running(12);
+    let now = now();
+    listed_ago(&mut h, 50);
+    session_at(&h, 12, now - 29 * 60);
+    assert_eq!(h.wait(), "");
+    session_at(&h, 12, now - 31 * 60);
+    assert_eq!(
+        h.wait(),
+        "no issue of the run changed for 31 minutes; max_sessions is 2, and these sessions take a slot: o/r#12 session r-12-x: no stage label\n"
+    );
+    assert_eq!(h.wait(), "", "reported once");
+    // A change starts a new period.
+    session_at(&h, 12, now - 35 * 60);
+    assert!(h.wait().starts_with("no issue of the run changed for 35 "));
+    // An issue that waits for the requester is no reason to report.
+    card(h.get(12), 7, "o", false);
+    add_label(h.get(12), "needs:human");
+    assert!(h.wait().starts_with("#12: waits for the requester"));
+    session_at(&h, 12, now - 40 * 60);
+    assert_eq!(h.wait(), "");
+}
+
+#[test]
+fn wait_reports_the_session_of_a_closed_issue_off_the_list_and_keeps_it() {
+    let mut h = H::new();
+    labeled(
+        h.add(issue(12, "Twelve", "o", &["stage:building"])),
+        "stage:building",
+        NEW,
+    );
+    h.start(&[], &[12]);
+    other_repo(&mut h, 70);
+    h.t.gh("view_70", "CLOSED o stage:shipped");
+    assert_eq!(
+        h.wait(),
+        "o/q#70 is closed and not on the list, and its session q-70-x still runs\n"
+    );
+    assert_eq!(h.wait(), "", "reported once");
+    assert!(
+        h.children[0].try_wait().unwrap().is_none(),
+        "the session ended"
+    );
+}
+
+#[test]
+fn the_orchestrator_stops_only_while_a_wait_runs() {
+    let mut h = H::new();
+    labeled(
+        h.add(issue(12, "Twelve", "o", &["stage:building"])),
+        "stage:building",
+        NEW,
+    );
+    h.start(&[], &[12]);
+    let c = session_of(&h.t.repo, 40, "run", "r-40-x", true);
+    let pid = c.id();
+    h.children.push(c);
+    let out = h.stop(40, pid, ended(false));
+    let v: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["decision"], "block");
+    assert!(
+        v["reason"].as_str().unwrap().contains("s10x _run wait"),
+        "{out}"
+    );
+    // Other background work does not stand for the wait.
+    let mut busy = ended(false);
+    busy["background_tasks"] = json!([{"id": "b1"}]);
+    assert!(h.stop(40, pid, busy).contains("block"));
+    // Only once, and not in a Claude Code that the orchestrator started.
+    assert_eq!(h.stop(40, pid, ended(true)), "");
+    assert_eq!(h.stop(40, pid + 1, ended(false)), "");
+
+    let wait =
+        h.t.cmd(env!("CARGO_BIN_EXE_s10x"), &h.t.repo)
+            .args(["_run", "wait"])
+            .spawn()
+            .unwrap();
+    h.children.push(wait);
+    let end = Instant::now() + Duration::from_secs(5);
+    while !h.stop(40, pid, ended(false)).is_empty() {
+        assert!(Instant::now() < end, "the wait is not seen");
+    }
+    let mut wait = h.children.pop().unwrap();
+    wait.kill().unwrap();
+    wait.wait().unwrap();
+    assert!(h.stop(40, pid, ended(false)).contains("block"));
+    // Without an open run, the session may stop.
+    h.t.gh("runs", "");
+    assert_eq!(h.stop(40, pid, ended(false)), "");
 }
 
 #[test]

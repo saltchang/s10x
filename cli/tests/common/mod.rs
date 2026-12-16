@@ -238,6 +238,7 @@ impl T {
             .env("FAKE", &self.fake)
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("GIT_CEILING_DIRECTORIES", &self.root)
+            .env("S10X_READY_SECS", "2")
             .env_remove("CLAUDE_CODE_REMOTE")
             .env_remove("CLAUDE_CONFIG_DIR")
             .env_remove("S10X_SESSION")
@@ -399,6 +400,11 @@ pub fn item<'a>(out: &'a str, name: &str) -> &'a str {
 
 /// A profile with a launcher and an attach template.
 pub const ATTACH: &str = "launcher = '{command}'\nattach = 'zmx attach {session}'\n";
+
+/// Records that a run or `s10x triage` started the session `name` in `repo`.
+pub fn auto(repo: &Path, name: &str) {
+    fs::write(repo.join(format!(".worktrees/s10x/{name}.auto")), "").unwrap();
+}
 
 /// Records `name` as the latest session of issue <n> in `repo`; when `alive`, a process that looks like claude runs it.
 pub fn session(repo: &Path, n: u64, name: &str, alive: bool) -> Child {

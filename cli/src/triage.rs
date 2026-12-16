@@ -533,9 +533,28 @@ pub(crate) fn max_sessions() -> R<usize> {
     Ok(max.unwrap_or(2).max(0) as usize)
 }
 
-/// The issues across the repo list whose latest session runs on this machine and that do not wait for you.
-pub(crate) fn working() -> R<usize> {
-    let mut count = 0;
+/// What an issue whose latest session runs on this machine does.
+pub(crate) enum Doing {
+    Closed,
+    /// Takes no slot: it waits for the requester, or the requester started the session.
+    NoSlot,
+    /// Takes one of the `max_sessions` slots; holds its state for a reader.
+    Works(String),
+}
+
+/// An issue whose latest session runs on this machine.
+pub(crate) struct Running {
+    pub dir: PathBuf,
+    pub n: u64,
+    /// `<owner>/<repo>#<n>`.
+    pub issue: String,
+    pub session: String,
+    pub doing: Doing,
+}
+
+/// The issues across the repo list whose latest session runs on this machine.
+pub(crate) fn running() -> R<Vec<Running>> {
+    let mut all = Vec::new();
     for dir in crate::repo_list_text()
         .lines()
         .map(str::trim)
@@ -545,28 +564,67 @@ pub(crate) fn working() -> R<usize> {
         let Ok(entries) = fs::read_dir(dir.join(".worktrees/s10x")) else {
             continue;
         };
-        let running: Vec<u64> = entries
+        let sessions: Vec<(u64, String)> = entries
             .flatten()
             .filter_map(|e| {
-                e.file_name()
-                    .to_str()?
-                    .strip_suffix(".session")?
-                    .parse()
-                    .ok()
-            })
-            .filter(|n: &u64| {
-                crate::sessions(dir, &n.to_string())
-                    .pop()
-                    .is_some_and(|s| s.2)
+                let name = e.file_name();
+                let n: u64 = name.to_str()?.strip_suffix(".session")?.parse().ok()?;
+                let (_, session, alive) = crate::sessions(dir, &n.to_string()).pop()?;
+                alive.then_some((n, session))
             })
             .collect();
-        if running.is_empty() {
+        if sessions.is_empty() {
             continue;
         }
-        let waiting = crate::inbox::needs_you(dir)?;
-        count += running.iter().filter(|n| !waiting.contains(n)).count();
+        let slug = crate::origin(dir)?.1;
+        let started = crate::inbox::started(dir)?;
+        for (n, session) in sessions {
+            let unprompted = crate::unprompted_minutes(dir, &session);
+            let doing = match started.iter().find(|i| i.0 == n) {
+                // A session that received no first prompt does not wait for the requester, even when the card of its issue does.
+                Some((_, _, true)) if unprompted.is_none() => Doing::NoSlot,
+                Some((_, stage, _)) => Doing::Works(stage.clone()),
+                // Closed, or open with no sign that it started.
+                None => {
+                    let line = crate::issue_line(dir, &n.to_string())?;
+                    let [state, _, labels] = crate::issue_fields(&line);
+                    let mut labels = labels.split(',');
+                    if state == "CLOSED" {
+                        Doing::Closed
+                    } else {
+                        let stage = labels.find_map(|l| l.strip_prefix("stage:"));
+                        Doing::Works(stage.unwrap_or("no stage label").into())
+                    }
+                }
+            };
+            let doing = match doing {
+                Doing::Works(_) if !crate::started_by_s10x(dir, &session) => Doing::NoSlot,
+                Doing::Works(stage) => Doing::Works(unprompted.map_or(stage, |m| {
+                    format!("received no first prompt for {m} minutes")
+                })),
+                doing => doing,
+            };
+            all.push(Running {
+                dir: dir.to_path_buf(),
+                n,
+                issue: format!("{slug}#{n}"),
+                session,
+                doing,
+            });
+        }
     }
-    Ok(count)
+    Ok(all)
+}
+
+/// One text for each session in `running` that takes a slot: its issue, name and state.
+pub(crate) fn slots(running: &[Running]) -> Vec<String> {
+    running
+        .iter()
+        .filter_map(|r| match &r.doing {
+            Doing::Works(state) => Some(format!("{} session {}: {state}", r.issue, r.session)),
+            _ => None,
+        })
+        .collect()
 }
 
 /// `s10x triage`: one round in the current repo.
@@ -634,7 +692,7 @@ pub fn triage(settings: crate::Settings) -> R<()> {
 /// Starts the issues in `ready`, lowest number first, up to the profile's `max_sessions`; returns how many failed.
 fn start(ctx: &Ctx, ready: &[Ready], settings: &crate::Settings) -> R<usize> {
     let max = max_sessions()?;
-    let mut busy = working()?;
+    let mut busy = slots(&running()?).len();
     let mut failed = 0;
     for r in ready {
         let n = r.0;
@@ -658,7 +716,8 @@ fn start(ctx: &Ctx, ready: &[Ready], settings: &crate::Settings) -> R<usize> {
                 continue;
             }
         }
-        match crate::next(&n.to_string(), "", false, settings.clone()) {
+        let started = crate::start_auto(&n.to_string(), "", settings.clone());
+        match started.and_then(|s| s.as_ref().map_or(Ok(()), crate::print_started)) {
             Ok(()) => busy += 1,
             Err(e) => {
                 failed += 1;

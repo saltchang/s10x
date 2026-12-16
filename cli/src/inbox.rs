@@ -303,17 +303,15 @@ fn orchestrator_ended(dir: &Path, n: u64) -> Option<u64> {
     )
 }
 
-/// The issues of the repo in `dir` that wait for your reply to a card or whose status comment says they need you.
-pub fn needs_you(dir: &Path) -> R<Vec<u64>> {
+/// The open, started issues of the repo in `dir`: number, stage, and whether it waits for your reply to a card or its status comment says it needs you.
+pub fn started(dir: &Path) -> R<Vec<(u64, String, bool)>> {
     let items = read_repo(dir, now()?.as_secs(), u64::MAX, None)?;
     Ok(items
         .into_iter()
-        .filter(|i| {
-            i.waiting
-                .as_ref()
-                .is_some_and(|w| w.0 == CARD || w.0 == STATUS)
+        .map(|i| {
+            let waits = i.waiting.is_some_and(|w| w.0 == CARD || w.0 == STATUS);
+            (i.n, i.stage, waits)
         })
-        .map(|i| i.n)
         .collect())
 }
 
