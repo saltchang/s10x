@@ -287,11 +287,20 @@ const ORCHESTRATOR_ENDED: &str = "the orchestrator session ended while the run i
 /// When the latest orchestrator session of run <n> on this machine has ended, the time its session file last changed.
 /// shortcut: that is when the session started, since the end leaves no trace; it keeps the push key the same for one session, so each ended session is pushed once.
 fn orchestrator_ended(dir: &Path, n: u64) -> Option<u64> {
-    let (_, _, alive) = crate::sessions_of(dir, &n.to_string(), "run").pop()?;
-    let file = crate::state_file(dir, &n.to_string(), "session");
-    let changed = fs::metadata(file).and_then(|m| m.modified()).ok()?;
-    let since = changed.duration_since(std::time::UNIX_EPOCH).ok()?;
-    (!alive).then_some(since.as_secs())
+    let n = n.to_string();
+    let (_, _, alive) = crate::sessions_of(dir, &n, "run").pop()?;
+    if alive {
+        return None;
+    }
+    let changed = fs::metadata(crate::state_file(dir, &n, "session"))
+        .and_then(|m| m.modified())
+        .ok()?;
+    Some(
+        changed
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()?
+            .as_secs(),
+    )
 }
 
 /// The issues of the repo in `dir` that wait for your reply to a card or whose status comment says they need you.
