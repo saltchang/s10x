@@ -1028,6 +1028,9 @@ fn start(n: &str, reply: &str, wait: bool, settings: Settings) -> R<Option<Start
         format!("/s10x:next {n} {reply}")
     };
     let display = display_name(&main, name, n, &issue, reply);
+    if !reply.is_empty() && waiting {
+        end_sessions(&main, n)?;
+    }
     launch(
         &main,
         &wt,
@@ -1338,6 +1341,24 @@ fn sessions_of(main: &Path, n: &str, skill: &str) -> Vec<(String, String, bool)>
             (pid.to_string(), name.to_string(), alive)
         })
         .collect()
+}
+
+/// Ends issue <n>'s running sessions, other than the one that runs this command.
+fn end_sessions(main: &Path, n: &str) -> R<()> {
+    let own = env::var("S10X_SESSION").unwrap_or_default();
+    let others = sessions(main, n).into_iter().filter(|s| s.2 && s.1 != own);
+    for (pid, session, _) in others {
+        run(main, "kill", &[&pid])?;
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while sessions(main, n).iter().any(|s| s.0 == pid && s.2) {
+            if Instant::now() > deadline {
+                return Err(format!("the session {session} did not end"));
+            }
+            sleep(Duration::from_millis(100));
+        }
+        println!("ended session: {session}");
+    }
+    Ok(())
 }
 
 /// Adds the lines of `EXCLUDED` that the local exclude list lacks.

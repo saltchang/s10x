@@ -1335,17 +1335,7 @@ pub fn start_issue(n: &str) -> R<()> {
 /// `s10x _run restart <n>`: ends the running sessions that issue `n`'s session records name, then starts a new one with the reply no session has carried out.
 pub fn restart(n: &str) -> R<()> {
     let r = for_session(n)?;
-    for (pid, session, _) in crate::sessions(&r.dir, n).into_iter().filter(|s| s.2) {
-        run(&r.dir, "kill", &[&pid])?;
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while crate::sessions(&r.dir, n).iter().any(|s| s.0 == pid && s.2) {
-            if Instant::now() > deadline {
-                return Err(format!("the session {session} did not end"));
-            }
-            sleep(Duration::from_millis(100));
-        }
-        println!("ended session: {session}");
-    }
+    crate::end_sessions(&r.dir, n)?;
     let reply = r.pending_reply(r.issue(i_number(n))?).unwrap_or_default();
     crate::next(n, &reply, false, r.settings_for(n))
 }
