@@ -875,7 +875,7 @@ fn display_name(main: &Path, repo: &str, n: &str, issue: &str, reply: &str) -> S
 /// With `follow`, a terminal stays attached to the session and each one it hands off to.
 /// Each of `settings` that is given replaces the one remembered for the issue.
 fn next(n: &str, reply: &str, follow: bool, settings: Settings) -> R<()> {
-    let Some(s) = start(n, reply, false, settings)? else {
+    let Some(s) = start(n, reply, settings)? else {
         return Ok(());
     };
     println!("started session: {}", s.session);
@@ -930,8 +930,7 @@ struct Started {
 }
 
 /// Prepares issue <n>'s worktree and starts its session through the launcher, or in this terminal without one; None when a closed issue needed no session.
-/// With `wait`, the session's `.wait` file exists until its Claude Code receives the prompt.
-fn start(n: &str, reply: &str, wait: bool, settings: Settings) -> R<Option<Started>> {
+fn start(n: &str, reply: &str, settings: Settings) -> R<Option<Started>> {
     let main = main_dir(&env::current_dir().map_err(|e| e.to_string())?)?;
     let issue = issue_line(&main, n)?;
     let [state, author, labels] = issue_fields(&issue);
@@ -974,7 +973,6 @@ fn start(n: &str, reply: &str, wait: bool, settings: Settings) -> R<Option<Start
             name,
             &display,
             &format!("/s10x:next {n}"),
-            wait,
             config_dir.as_deref(),
         )
         .map(Some);
@@ -1035,7 +1033,6 @@ fn start(n: &str, reply: &str, wait: bool, settings: Settings) -> R<Option<Start
         name,
         &display,
         &prompt,
-        wait,
         config_dir.as_deref(),
     )
     .map(Some)
@@ -1053,19 +1050,11 @@ fn handoff(n: &str, reply: &str, settings: Settings) -> R<()> {
         .split(['\n', '\r'])
         .filter(|s| !s.is_empty())
         .collect();
-    let Some(s) = start(n, &words.join(" "), true, settings)? else {
+    let Some(s) = start(n, &words.join(" "), settings)? else {
         return Ok(());
     };
-    // shortcut: S10X_READY_SECS only lets the tests wait less; drop it if a setting is ever wanted.
-    let secs = env::var("S10X_READY_SECS")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(60);
-    let wait = state_file(&s.main, &s.session, "wait");
-    while wait.exists() && s.end.elapsed() < Duration::from_secs(secs) {
-        sleep(Duration::from_millis(100));
-    }
-    if fs::remove_file(&wait).is_ok() {
+    let secs = wait_for_prompt(&s, 60);
+    if fs::remove_file(state_file(&s.main, &s.session, "wait")).is_ok() {
         for (pid, name, alive) in sessions(&s.main, n) {
             if alive && name == s.session {
                 run(&s.main, "kill", &[&pid]).ok();
@@ -1085,6 +1074,43 @@ fn handoff(n: &str, reply: &str, settings: Settings) -> R<()> {
         println!("cannot attach on its own: {why}; this session does not end");
     }
     Ok(())
+}
+
+/// Waits until the session's Claude Code receives its first prompt, for at most `secs` after the launcher ended; returns that limit.
+/// The session's `.wait` file still exists when it received none.
+fn wait_for_prompt(s: &Started, secs: u64) -> u64 {
+    // shortcut: S10X_READY_SECS only lets the tests wait less; drop it if a setting is ever wanted.
+    let secs = env::var("S10X_READY_SECS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(secs);
+    let wait = state_file(&s.main, &s.session, "wait");
+    while wait.exists() && s.end.elapsed() < Duration::from_secs(secs) {
+        sleep(Duration::from_millis(100));
+    }
+    secs
+}
+
+/// For how many minutes `session` has not received its first prompt; None once it received one.
+fn unprompted_minutes(main: &Path, session: &str) -> Option<u64> {
+    let since = fs::metadata(state_file(main, session, "wait")).ok()?;
+    Some(
+        since
+            .modified()
+            .ok()?
+            .elapsed()
+            .unwrap_or_default()
+            .as_secs()
+            / 60,
+    )
+}
+
+/// Deletes the session records of issue or run `n`.
+fn forget_sessions(main: &Path, n: &str) {
+    for (_, session, _) in sessions(main, n) {
+        fs::remove_file(state_file(main, &session, "wait")).ok();
+    }
+    fs::remove_file(state_file(main, n, "session")).ok();
 }
 
 /// The profile's `attach` for `session`, when it has one.
@@ -1143,7 +1169,7 @@ fn manual_attach(attach: Option<&str>) -> R<String> {
     Ok(attach.to_string())
 }
 
-/// `s10x _ready`, the UserPromptSubmit hook: tells `handoff` that this session's Claude Code received its first prompt.
+/// `s10x _ready`, the UserPromptSubmit hook: records that this session's Claude Code received its first prompt.
 fn ready() -> R<()> {
     let session = env::var("S10X_SESSION").map_err(|e| e.to_string())?;
     if !session.contains('/') {
@@ -1154,6 +1180,7 @@ fn ready() -> R<()> {
 
 /// `s10x _stop`, the Stop hook: when `handoff` recorded the Claude Code running this hook, starts `s10x _end` for it, detached, and returns.
 /// When the reply that ended the turn has no handoff note, it first asks Claude Code to continue once to print it.
+/// Without such a record, it asks the orchestrator of an open run to continue once when no `s10x _run wait` runs.
 fn stop() -> R<()> {
     let mut input = String::new();
     io::stdin().read_to_string(&mut input).ok();
@@ -1199,6 +1226,11 @@ fn stop() -> R<()> {
             Ok(p) if p.parse::<u32>().is_ok_and(|p| p > 1) => pid = p,
             _ => break,
         }
+    }
+    if compact.contains("\"stop_hook_active\":false") && run::unwatched()? {
+        println!(
+            r#"{{"decision":"block","reason":"The run is open and no s10x _run wait runs, so nothing wakes you. Run s10x _run wait in the background, unless another background command of yours still runs. When the run is over, end it as the s10x:run skill says."}}"#
+        );
     }
     Ok(())
 }
@@ -1707,8 +1739,7 @@ fn now() -> R<std::time::Duration> {
 
 /// Starts a session in `dir` sending `prompt`. The prompt goes through a file, so issue text and replies never reach a shell.
 /// `display` becomes the session's display name in Claude Code; the launcher's session name stays `<repo>-<n>-<stamp>`.
-/// With `wait`, creates the session's `.wait` file before the launcher runs. `config_dir` is the Claude Code config directory of the session's agent profile.
-#[allow(clippy::too_many_arguments)]
+/// The session's `.wait` file exists from before the launcher runs until its Claude Code receives the prompt. `config_dir` is the Claude Code config directory of the session's agent profile.
 fn launch(
     main: &Path,
     dir: &Path,
@@ -1716,7 +1747,6 @@ fn launch(
     repo: &str,
     display: &str,
     prompt: &str,
-    wait: bool,
     config_dir: Option<&Path>,
 ) -> R<Started> {
     let prompt_file = state_file(main, n, "prompt");
@@ -1735,9 +1765,7 @@ fn launch(
         unreachable!("start_claude becomes claude when it succeeds");
     };
     let wait_file = state_file(main, &session, "wait");
-    if wait {
-        write_file(&wait_file, "")?;
-    }
+    write_file(&wait_file, "")?;
     let exe = env::current_exe().map_err(|e| e.to_string())?;
     let config = match config_dir {
         Some(c) => format!(" --config-dir {}", quote(path_str(c)?)),
@@ -1876,7 +1904,7 @@ fn clean_up(
         run(main, "kill", &[&pid]).ok();
         println!("ended session: {session}");
     }
-    fs::remove_file(state_file(main, n, "session")).ok();
+    forget_sessions(main, n);
     fs::remove_file(state_file(main, n, "prompt")).ok();
     fs::remove_file(state_file(main, n, "handoff")).ok();
     fs::remove_file(state_file(main, n, "model")).ok();
