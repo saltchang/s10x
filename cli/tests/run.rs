@@ -978,6 +978,24 @@ fn wait_reports_a_slot_each_time_it_becomes_free() {
 }
 
 #[test]
+fn wait_ignores_one_failed_read_of_the_sessions() {
+    let mut h = H::new();
+    h.t.profile(&format!("{LAUNCHER}max_sessions = 2\n"));
+    h.add(issue(13, "Thirteen", "o", &[]));
+    h.start(&[], &[13]);
+    other_repo(&mut h, 70);
+    h.t.gh("view_70", "OPEN o stage:building");
+    listed_ago(&mut h, 11);
+    assert!(h.wait().contains("these sessions take a slot: o/q#70"));
+    let config = h.t.root.join("other/.git/config");
+    let old = fs::read_to_string(&config).unwrap();
+    fs::write(&config, "[core]\n").unwrap();
+    assert_eq!(h.wait(), "");
+    fs::write(&config, old).unwrap();
+    assert_eq!(h.wait(), "", "the slots did not change");
+}
+
+#[test]
 fn wait_reports_a_run_in_which_nothing_changes() {
     let mut h = H::new();
     h.add(issue(12, "Twelve", "o", &["stage:building"]));
