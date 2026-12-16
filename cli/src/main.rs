@@ -1022,7 +1022,12 @@ fn start(n: &str, reply: &str, settings: Settings) -> R<Option<Started>> {
         format!("/s10x:next {n} {reply}")
     };
     let display = display_name(&main, name, n, &issue, reply);
-    launch(
+    let replies = !reply.is_empty() && waiting;
+    // Without a launcher, the new session takes over this process, so nothing can run after it.
+    if replies && launcher()?.is_none() {
+        end_sessions(&main, n, None)?;
+    }
+    let started = launch(
         &main,
         &wt,
         n,
@@ -1030,8 +1035,14 @@ fn start(n: &str, reply: &str, settings: Settings) -> R<Option<Started>> {
         &display,
         &prompt,
         config_dir.as_deref(),
-    )
-    .map(Some)
+    )?;
+    // Until the new session runs, `s10x _run wait` would report an issue whose latest session ended.
+    if replies {
+        if let Err(e) = end_sessions(&main, n, Some(&started.session)) {
+            eprintln!("s10x: {e}");
+        }
+    }
+    Ok(Some(started))
 }
 
 /// As `start`, for a session that a run or `s10x triage` starts: its `.auto` file records that it takes a slot of `max_sessions`.
@@ -1205,17 +1216,16 @@ fn ready() -> R<()> {
 
 /// `s10x _stop`, the Stop hook: when `handoff` recorded the Claude Code running this hook, starts `s10x _end` for it, detached, and returns.
 /// When the reply that ended the turn has no handoff note, it first asks Claude Code to continue once to print it.
-/// Without such a record, it asks the orchestrator of an open run to continue once when no `s10x _run wait` runs.
+/// Without a handoff, `run::turn_ended` handles the sessions of a run.
 fn stop() -> R<()> {
     let mut input = String::new();
     io::stdin().read_to_string(&mut input).ok();
-    let compact: String = input.split_whitespace().collect();
-    let first_stop = compact.contains("\"stop_hook_active\":false");
+    let input: serde_json::Value = serde_json::from_str(&input).unwrap_or_default();
+    let again = input["stop_hook_active"].as_bool();
     // A Claude Code that does not send its last reply never gets a reminder.
-    let card_missing = first_stop
-        && input
-            .split("\"last_assistant_message\"")
-            .nth(1)
+    let card_missing = again == Some(false)
+        && input["last_assistant_message"]
+            .as_str()
             .is_some_and(|reply| !reply.contains('🔁'));
     let dir = handoff_dir()?;
     let mut pid = std::os::unix::process::parent_id().to_string();
@@ -1253,12 +1263,11 @@ fn stop() -> R<()> {
             _ => break,
         }
     }
-    if first_stop && run::unwatched()? {
-        println!(
-            r#"{{"decision":"block","reason":"The run is open and no s10x _run wait runs, so nothing wakes you. Run s10x _run wait in the background, unless another background command of yours still runs. When the run is over, end it as the s10x:run skill says."}}"#
-        );
-    }
-    Ok(())
+    // Background work or a scheduled prompt wakes the session again.
+    let pauses = ["background_tasks", "session_crons"]
+        .iter()
+        .any(|k| input[*k].as_array().is_some_and(|a| !a.is_empty()));
+    again.map_or(Ok(()), |again| run::turn_ended(again, pauses))
 }
 
 /// `s10x _end <pid> [attach]`: ends the Claude Code `pid`, then sends `attach` and Enter to the shell it returns to.
@@ -1388,6 +1397,26 @@ fn sessions_of(main: &Path, n: &str, skill: &str) -> Vec<(String, String, bool)>
             (pid.to_string(), name.to_string(), alive)
         })
         .collect()
+}
+
+/// Ends issue <n>'s running sessions, other than `new` and the one that runs this command.
+fn end_sessions(main: &Path, n: &str, new: Option<&str>) -> R<()> {
+    let own = env::var("S10X_SESSION").unwrap_or_default();
+    let others = sessions(main, n)
+        .into_iter()
+        .filter(|s| s.2 && s.1 != own && Some(s.1.as_str()) != new);
+    for (pid, session, _) in others {
+        run(main, "kill", &[&pid])?;
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while sessions(main, n).iter().any(|s| s.0 == pid && s.2) {
+            if Instant::now() > deadline {
+                return Err(format!("the session {session} did not end"));
+            }
+            sleep(Duration::from_millis(100));
+        }
+        println!("ended session: {session}");
+    }
+    Ok(())
 }
 
 /// Adds the lines of `EXCLUDED` that the local exclude list lacks.
@@ -1936,6 +1965,7 @@ fn clean_up(
     fs::remove_file(state_file(main, n, "model")).ok();
     fs::remove_file(state_file(main, n, "start")).ok();
     fs::remove_file(state_file(main, n, "limited")).ok();
+    fs::remove_file(state_file(main, n, run::IDLE)).ok();
     if wt.exists() {
         found = true;
         let w = path_str(wt)?;

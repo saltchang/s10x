@@ -37,7 +37,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ ! -d \"$HOME/.config/s10x/handoff\" ] && [ -z \"${S10X_ISSUE:-}\" ] || s10x _stop 2>/dev/null || true"
+            "command": "[ -z \"${S10X_ISSUE:-}\" ] && [ ! -d \"$HOME/.config/s10x/handoff\" ] || s10x _stop 2>/dev/null || true"
           }
         ]
       }

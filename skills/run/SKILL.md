@@ -38,7 +38,7 @@ Write each grounds file, note file and rule file below in a `mktemp -d` director
 
 ## Advance
 
-1. Start each issue that can start now with `s10x _run start <n>`, in the order of the list. An issue can start when the board prints it as `not started: can start`. It also waits until each issue that the goal or the phase issue says blocks it is shipped. Issues that the goal or the phase issue marks as parallel can work at the same time. When the command fails because `max_sessions` sessions already work, start no more issues now. A command that starts a session fails when the session received no first prompt. Then start no more issues now, and follow the section "Step in" for that issue.
+1. Start each issue that can start now with `s10x _run start <n>`, in the order of the list. An issue can start when the board prints it as `not started: can start`. It also waits until each issue that the goal or the phase issue says blocks it is shipped. Issues that the goal or the phase issue marks as parallel can work at the same time. When the command fails because `max_sessions` sessions already work, start no more issues now. A command that starts a session can also fail for another reason, such as no first prompt. Then start no more issues now, and follow the section "Step in" for that issue.
 2. Run `s10x _run wait` in the background, and wait until it ends. It has no time limit. It prints one line for each thing that needs you.
 3. Handle each line:
    - `the requester commented on the board: <url>`: read the comment in `s10x board`. When it changes which issues the goal covers, record the new list with `s10x _run list`.
@@ -46,7 +46,7 @@ Write each grounds file, note file and rule file below in a `mktemp -d` director
    - `#<n>: waits for the requester: <reason>`: nothing more is needed. The run stays open.
    - `#<n>: judge the <kind> card <url>`: follow the section "Cards".
    - `#<n>: send again the recorded reply <reply> to the <kind> card <url>`: when the section "Cards" says to leave the card, leave it. Otherwise write the grounds of that reply again and send the same reply as in the section "Cards".
-   - `#<n>: the session ended while the issue is open`, `#<n>: the session stopped at a rate limit` or `#<n>: no progress for <minutes> minutes`: follow the section "Step in".
+   - `#<n>: the session ended while the issue is open`, `#<n>: the session stopped at a rate limit`, `#<n>: the session ended its turn twice without a card, a handoff or a finished stage` or `#<n>: no progress for <minutes> minutes`: follow the section "Step in".
    - `#<n>: can start but did not start for <minutes> minutes`: when a slot is free, step 1 starts the issue. When each session that the line names works normally, nothing more is needed. Otherwise follow the section "Step in".
    - `no issue of the run changed for <minutes> minutes`: follow the section "Step in" for each issue that is in progress and makes no progress.
    - `<owner>/<repo>#<n> is closed and not on the list, and its session <name> still runs`: nothing more is needed. The session takes no slot. Never end it.
@@ -76,7 +76,7 @@ To reply, write the grounds to a file: what you checked, with a link to each pie
 
 Find the cause first. `s10x info <n>` prints the status comment, the worktree, the PR and the session of the issue.
 
-- When the session ended, start the issue again with `s10x _run restart <n>`.
+- When the session ended, or ended its turn twice, start the issue again with `s10x _run restart <n>`.
 - When the session stopped at a rate limit, start the issue again with `s10x _run restart <n>`. When it stopped at a rate limit again since that restart, first run `sleep 1800` in the background and wait for it to end.
 - When the cause is within the fixes the authorization allows, fix it. When the fix needs every session to work differently, write the instruction as a standing rule with `s10x _run rule <name> <file>`.
 - When the cause blocks more than one issue, write it to the board with `s10x _run blockers <file>` before you fix it. Each session that starts or reaches shipping after that waits at the board. Once it is fixed, clear it with an empty file.

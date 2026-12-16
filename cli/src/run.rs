@@ -215,8 +215,12 @@ enum Handled {
     Left,
     /// Recorded by the orchestrator, with no reply after the card yet: holds the recorded reply.
     Interrupted(String),
-    /// Replied to; true when the orchestrator recorded the reply.
-    Replied(bool),
+    /// Replied to, with the latest reply after the card.
+    Replied {
+        /// Whether the orchestrator recorded a reply.
+        by_orchestrator: bool,
+        reply: String,
+    },
 }
 
 struct Card {
@@ -528,15 +532,21 @@ impl Run {
                 .find(|c| self.record(c).is_some_and(|w| w == [what, ours.as_str()]))
         };
         // A reply anywhere after the card counts, also one sent before the orchestrator's record.
-        let replied = later.iter().any(|c| c.body.contains(issue_ops::REPLY));
+        let replied = later
+            .iter()
+            .rev()
+            .find_map(|c| c.body.trim_end().strip_suffix(issue_ops::REPLY))
+            .map(|reply| reply.trim().to_string());
         // Only the exception card template starts with 🔴.
         let kind = KINDS[c.body.trim_start().starts_with('🔴') as usize];
         let handled = match (record("leave"), record("reply"), replied) {
-            (Some(_), _, _) => Handled::Left,
-            (_, Some(_), true) => Handled::Replied(true),
-            (_, Some(r), false) => Handled::Interrupted(recorded_reply(&r.body, kind, &c.url)),
-            (_, None, true) => Handled::Replied(false),
-            (_, None, false) => Handled::No,
+            (_, by, Some(reply)) => Handled::Replied {
+                by_orchestrator: by.is_some(),
+                reply,
+            },
+            (Some(_), _, None) => Handled::Left,
+            (None, Some(r), None) => Handled::Interrupted(recorded_reply(&r.body, kind, &c.url)),
+            (None, None, None) => Handled::No,
         };
         Some(Card {
             kind,
@@ -544,6 +554,15 @@ impl Run {
             id: c.id,
             handled,
         })
+    }
+
+    /// The reply to the latest card of issue `i`, also one that the orchestrator recorded and did not send, while no session has carried it out.
+    /// A stage skill removes `needs:human` before it acts on a reply.
+    fn pending_reply(&self, i: &Issue) -> Option<String> {
+        match self.card(i).filter(|_| i.has("needs:human"))?.handled {
+            Handled::Interrupted(reply) | Handled::Replied { reply, .. } => Some(reply),
+            Handled::No | Handled::Left => None,
+        }
     }
 
     fn covers(&self, kind: &str) -> bool {
@@ -576,7 +595,9 @@ impl Run {
             let covered = self.covers(c.kind);
             let wait = |why: &str| State::Waiting(format!("{} card {}, {why}", c.kind, c.url));
             match c.handled {
-                Handled::Replied(by_orchestrator) => replied = Some(by_orchestrator),
+                Handled::Replied {
+                    by_orchestrator, ..
+                } => replied = Some(by_orchestrator),
                 Handled::Left => return wait("left by the orchestrator"),
                 Handled::No | Handled::Interrupted(_) if !covered => {
                     return wait("outside the authorization")
@@ -681,7 +702,7 @@ impl Run {
                         v.push((None, format!("#{n}: {why}")));
                     }
                 }
-                State::NotStarted(None) => v.extend(self.idle(*n, running)),
+                State::NotStarted(None) => v.extend(self.unstarted(*n, running)),
                 _ => {}
             }
         }
@@ -702,15 +723,15 @@ impl Run {
         v
     }
 
-    /// That issue `n` can start and did not for `IDLE`: reported once for each change between full and free slots.
-    fn idle(&self, n: u64, running: &R<Vec<Running>>) -> Option<Event> {
+    /// That issue `n` can start and did not for `UNSTARTED`: reported once for each change between full and free slots.
+    fn unstarted(&self, n: u64, running: &R<Vec<Running>>) -> Option<Event> {
         let since = self.listed_at.max(self.issue(n).ok()?.unblocked_at)?;
         let waited = self.now - since;
-        if waited <= IDLE {
+        if waited <= UNSTARTED {
             return None;
         }
         let (full, slots) = slots(running);
-        let key = format!("idle {n} {}", if full { "full" } else { "free" });
+        let key = format!("unstarted {n} {}", if full { "full" } else { "free" });
         let minutes = waited / 60;
         let line = format!("#{n}: can start but did not start for {minutes} minutes; {slots}");
         Some((Some(key), line))
@@ -762,12 +783,18 @@ impl Run {
         if mtime("limited").is_some_and(|t| t >= last) {
             return Some("the session stopped at a rate limit".into());
         }
+        if mtime(IDLE).is_some_and(|t| t >= last) {
+            return Some(
+                "the session ended its turn twice without a card, a handoff or a finished stage"
+                    .into(),
+            );
+        }
         // `s10x board --wait` counts as progress, so an issue that waits at the board is not reported.
         let minutes = (self.now - last) / 60;
         (minutes > self.stall).then(|| format!("no progress for {minutes} minutes"))
     }
 
-    /// Ends the sessions of each closed issue on the list, so it no longer counts toward `max_sessions`.
+    /// Ends the sessions of each closed issue on the list.
     fn end_closed(&self) {
         let ended = |i: &&Issue| !i.open && self.now - i.closed_at.unwrap_or(0) >= CLOSED_GRACE;
         for i in self.issues.iter().filter(ended) {
@@ -1261,7 +1288,7 @@ pub fn board(wait: Option<&str>, minutes: u64) -> R<()> {
 const CLOSED_GRACE: i64 = 10 * 60;
 
 /// How long, in seconds, an issue may be able to start before `s10x _run wait` reports that it did not.
-const IDLE: i64 = 10 * 60;
+const UNSTARTED: i64 = 10 * 60;
 
 /// How long, in seconds, a run may go without a change of any issue before `s10x _run wait` reports it.
 const QUIET: i64 = 30 * 60;
@@ -1299,25 +1326,20 @@ fn wait_lock(dir: &Path) -> R<fs::File> {
     fs::File::create(&path).map_err(|e| e.to_string())
 }
 
-/// Whether the session running this hook is the orchestrator of an open run and no `s10x _run wait` runs.
-pub fn unwatched() -> R<bool> {
-    let (Ok(n), Ok(session)) = (env::var("S10X_ISSUE"), env::var("S10X_SESSION")) else {
-        return Ok(false);
-    };
-    let dir = main_dir()?;
-    // Read the local records first, so the hook reads GitHub only in the orchestrator's session.
-    let ours = crate::sessions_of(&dir, &n, "run").pop();
-    if !ours.is_some_and(|s| s.2 && s.1 == session) || wait_lock(&dir)?.try_lock().is_err() {
-        return Ok(false);
-    }
-    Ok(Run::read(&dir)?.is_some_and(|r| r.n.to_string() == n))
-}
-
 /// How many reads of the run in a row may fail before `s10x _run wait` fails.
 const READ_TRIES: u32 = 5;
 
+/// The keys in `reported`, one per line, without those that start with one of `prefixes`.
+fn drop_keys(reported: &str, prefixes: &[&str]) -> String {
+    reported
+        .lines()
+        .filter(|l| !prefixes.iter().any(|p| l.starts_with(p)))
+        .map(|l| format!("{l}\n"))
+        .collect()
+}
+
 /// `s10x _run wait`: prints nothing until something needs the orchestrator, then prints one line for each such thing and returns.
-/// It reports a thing that `events` gives a key only once; it ends the sessions of closed issues on the list; it starts no issue.
+/// It reports an event with a key only once, until `drop_keys` drops the key; it ends the sessions of closed issues on the list; it starts no issue.
 pub fn wait(minutes: Option<u64>) -> R<()> {
     let dir = main_dir()?;
     let lock = wait_lock(&dir)?;
@@ -1337,7 +1359,7 @@ pub fn wait(minutes: Option<u64>) -> R<()> {
         let unsure = (1..READ_TRIES).contains(&unread);
         let is_new = |(k, _): &Event| {
             k.as_ref().is_none_or(|k| {
-                !(unsure && k.starts_with("idle ")) && !done.lines().any(|l| l == k)
+                !(unsure && k.starts_with("unstarted ")) && !done.lines().any(|l| l == k)
             })
         };
         let mut new: Vec<Event> = r.events(&running).into_iter().filter(is_new).collect();
@@ -1347,18 +1369,14 @@ pub fn wait(minutes: Option<u64>) -> R<()> {
         }
         if !new.is_empty() {
             let keys: Vec<&str> = new.iter().filter_map(|e| e.0.as_deref()).collect();
-            // An `idle` key replaces the last one of its issue, so each change between full and free slots is reported.
-            let idle = |k: &str| {
-                let k = k.strip_suffix(" full").or(k.strip_suffix(" free"));
-                k.map(String::from)
-            };
-            let old = done.lines().filter(|l| {
-                idle(l).is_none_or(|i| !keys.iter().any(|k| idle(k).as_ref() == Some(&i)))
-            });
-            let text: String = old
-                .chain(keys.iter().copied())
-                .map(|k| format!("{k}\n"))
+            // An `unstarted` key replaces the last one of its issue, so each change between full and free slots is reported.
+            let replaced: Vec<&str> = keys
+                .iter()
+                .filter(|k| k.starts_with("unstarted "))
+                .filter_map(|k| Some(&k[..=k.rfind(' ')?]))
                 .collect();
+            let mut text = drop_keys(&done, &replaced);
+            text.extend(keys.iter().map(|k| format!("{k}\n")));
             crate::write_file(&file, &text)?;
             for (_, line) in new {
                 println!("{line}");
@@ -1422,9 +1440,7 @@ pub fn start_issue(n: &str) -> R<()> {
         // The orchestrator could not use the free slot, so `s10x _run wait` reports the next one.
         let file = crate::state_file(&r.dir, &r.n.to_string(), "reported");
         if let Ok(old) = fs::read_to_string(&file) {
-            let free = format!("idle {n} free");
-            let kept = old.lines().filter(|l| *l != free);
-            crate::write_file(&file, &kept.map(|l| format!("{l}\n")).collect::<String>())?;
+            crate::write_file(&file, &drop_keys(&old, &[&format!("unstarted {n} free")]))?;
         }
         return Err(format!(
             "{} sessions already work and max_sessions is {max}, so #{n} does not start:\n{}",
@@ -1462,36 +1478,30 @@ fn start_session(r: &Run, n: &str, reply: &str) -> R<()> {
     crate::print_started(&s)
 }
 
-/// `s10x _run restart <n>`: ends the running sessions that issue `n`'s session records name, then starts a new one.
+/// `s10x _run restart <n>`: ends the running sessions that issue `n`'s session records name, then starts a new one with the reply no session has carried out.
 pub fn restart(n: &str) -> R<()> {
     let r = for_session(n)?;
-    for (pid, session, _) in crate::sessions(&r.dir, n).into_iter().filter(|s| s.2) {
-        run(&r.dir, "kill", &[&pid])?;
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while crate::sessions(&r.dir, n).iter().any(|s| s.0 == pid && s.2) {
-            if Instant::now() > deadline {
-                return Err(format!("the session {session} did not end"));
-            }
-            sleep(Duration::from_millis(100));
-        }
-        println!("ended session: {session}");
-    }
-    start_session(&r, n, "")
+    crate::end_sessions(&r.dir, n, None)?;
+    let reply = r.pending_reply(r.issue(i_number(n))?).unwrap_or_default();
+    start_session(&r, n, &reply)
 }
 
 /// What a session of a run gets instead of a permission prompt.
 const DECLINED: &str = "s10x declined this permission request, because no person answers permission prompts in the sessions of a run. Do this step in another way that needs no permission. To delete a file or a directory, run rm as its own Bash command with the full literal path, so that Claude Code can check the command: do not put rm inside bash -c, sh -c, a loop or a script file, and use no variable or wildcard in the path. When no other way exists, post an exception card with the s10x:post skill.";
 
+/// The issue of the session that runs this hook, and the open run; None in a session without an issue or when no run is open.
+fn of_session() -> R<Option<(u64, Run)>> {
+    let n = env::var("S10X_ISSUE").ok().and_then(|n| n.parse().ok());
+    let Some(n) = n else {
+        return Ok(None);
+    };
+    Ok(Run::read(&main_dir()?)?.map(|r| (n, r)))
+}
+
 /// `s10x _permission`, the PermissionRequest hook: declines the request in the orchestrator session and in each session of an issue on the list of an open run.
 /// Prints nothing in other sessions, or when the run cannot be read, so Claude Code asks as before.
 pub fn permission() -> R<()> {
-    let Some(n) = env::var("S10X_ISSUE")
-        .ok()
-        .and_then(|n| n.parse::<u64>().ok())
-    else {
-        return Ok(());
-    };
-    let Some(r) = Run::read(&main_dir()?)? else {
+    let Some((n, r)) = of_session()? else {
         return Ok(());
     };
     if r.n == n || r.list().contains(&n) {
@@ -1502,6 +1512,63 @@ pub fn permission() -> R<()> {
         println!("{decision}");
     }
     Ok(())
+}
+
+/// The extension of the state file that records when a session of an issue stopped although the Stop hook had asked it to go on.
+pub(crate) const IDLE: &str = "idle";
+
+/// The part of `s10x _stop`, the Stop hook, for the latest session of an open run's orchestrator or of an issue on its list.
+/// It asks the orchestrator once to go on when no `s10x _run wait` runs.
+/// It asks the session of an issue once to go on when the turn ended while the issue is open and no card waits, unless the session `pauses` for background work or a scheduled prompt. With `again`, after the hook already asked, it records the stop for `s10x _run wait` instead.
+/// Prints nothing in other sessions, or when the run cannot be read.
+pub fn turn_ended(again: bool, pauses: bool) -> R<()> {
+    let Some((n, r)) = of_session()? else {
+        return Ok(());
+    };
+    let orchestrator = n == r.n;
+    let skill = if orchestrator { "run" } else { "next" };
+    // A Claude Code that the session started inherits its variables, so only the pid tells them apart.
+    let latest = crate::sessions_of(&r.dir, &n.to_string(), skill)
+        .pop()
+        .is_some_and(|s| env::var("CLAUDE_PID").is_ok_and(|pid| pid == s.0));
+    if !latest {
+        return Ok(());
+    }
+    if orchestrator {
+        // Other background work does not report what needs the orchestrator, so `pauses` does not count.
+        if !again && wait_lock(&r.dir)?.try_lock().is_ok() {
+            block("The run is open and no s10x _run wait runs, so nothing wakes you. Run s10x _run wait in the background, unless another background command of yours still runs. When the run is over, end it as the s10x:run skill says.");
+        }
+        return Ok(());
+    }
+    let Ok(i) = r.issue(n) else {
+        return Ok(());
+    };
+    let rests = matches!(
+        r.state(n),
+        State::Shipped | State::Closed | State::Waiting(_) | State::Judge(_)
+    );
+    if rests || pauses {
+        return Ok(());
+    }
+    if again {
+        return crate::write_file(&crate::state_file(&r.dir, &n.to_string(), IDLE), "");
+    }
+    let reply = r.pending_reply(i).map_or(String::new(), |reply| {
+        format!(
+            " The recorded reply to its card, which no session has carried out yet, is `{reply}`."
+        )
+    });
+    block(&format!("Issue #{n} is still open. No card waits for a reply and no other session took over.{reply} Go on with the work on #{n} from where you stopped. When you cannot go on without the requester, post an exception card with the s10x:post skill."));
+    Ok(())
+}
+
+/// Prints the answer of a Stop hook that makes Claude Code go on for `reason`.
+fn block(reason: &str) {
+    println!(
+        "{}",
+        serde_json::json!({ "decision": "block", "reason": reason })
+    );
 }
 
 /// `s10x _limited`, the StopFailure hook for `rate_limit`: records that the session of the issue stopped at a rate limit.
@@ -1534,11 +1601,12 @@ pub fn reply(n: &str, file: &str, reply: &str) -> R<()> {
                 "the orchestrator left the card of #{n} for the requester"
             ))
         }
-        Handled::Replied(false) => {
-            return Err(format!("the requester already replied to the card of #{n}"))
-        }
+        Handled::Replied {
+            by_orchestrator: false,
+            ..
+        } => return Err(format!("the requester already replied to the card of #{n}")),
         // Once any reply follows the record, the card has its reply, whoever sent it.
-        Handled::Replied(true) => return Err(format!("the card of #{n} already has a reply")),
+        Handled::Replied { .. } => return Err(format!("the card of #{n} already has a reply")),
         // An interrupted reply is sent again without a second record.
         Handled::Interrupted(r) if r.as_str() != reply => {
             return Err(format!(

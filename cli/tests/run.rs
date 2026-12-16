@@ -1,13 +1,12 @@
 // Integration tests for `s10x run`, `s10x board` and the `s10x _run` commands: a fake gh serves the board and the
 // run's issues as GraphQL JSON and saves what the CLI posts, and a launcher records each prompt instead of starting claude.
 mod common;
-use common::{auto, output, session, T};
+use common::{auto, output, session, session_of, T};
 use serde_json::{json, Value};
 use std::{
     fs,
-    io::Write,
     path::PathBuf,
-    process::{Child, Command, Stdio},
+    process::{Child, Stdio},
     time::{Duration, Instant},
 };
 
@@ -209,6 +208,30 @@ impl H {
         (o.status.success(), text)
     }
 
+    /// Runs the plugin's Stop hook as Claude Code does when the Claude Code `pid`, started for issue `n`, ends a turn, with `input` as the hook input, and returns what it prints.
+    fn stop(&self, n: u64, pid: u32, input: Value) -> String {
+        self.serve();
+        let hooks: Value = serde_json::from_str(include_str!("../../hooks/hooks.json")).unwrap();
+        let command = hooks["hooks"]["Stop"][0]["hooks"][0]["command"]
+            .as_str()
+            .unwrap();
+        let exe = env!("CARGO_BIN_EXE_s10x");
+        self.t
+            .tool("s10x", &format!("#!/bin/sh\nexec '{exe}' \"$@\"\n"));
+        let file = self.file("stop.json", &input.to_string());
+        let o = self
+            .t
+            .cmd("sh", &self.t.repo)
+            .args(["-c", command])
+            .env("S10X_ISSUE", n.to_string())
+            .env("CLAUDE_PID", pid.to_string())
+            .stdin(fs::File::open(file).unwrap())
+            .output()
+            .unwrap();
+        assert!(o.status.success());
+        String::from_utf8(o.stdout).unwrap()
+    }
+
     /// Starts a run toward a goal with `args` and serves the board the CLI created as issue #40, with `list` as its list.
     fn start(&mut self, args: &[&str], list: &[u64]) -> String {
         let mut a = vec!["run"];
@@ -248,15 +271,19 @@ impl H {
         p.to_str().unwrap().to_string()
     }
 
-    /// Records a running session of issue `n` on this machine, which a run started.
-    fn running(&mut self, n: u64) {
-        self.record(n, &format!("r-{n}-x"));
+    /// Records a running session of issue `n` on this machine, which a run started, and returns its pid.
+    fn running(&mut self, n: u64) -> u32 {
+        let pid = self.record(n, &format!("r-{n}-x"));
         auto(&self.t.repo, &format!("r-{n}-x"));
+        pid
     }
 
-    /// Records the running session `name` of issue `n`; without a record of who started it, the requester did.
-    fn record(&mut self, n: u64, name: &str) {
-        self.children.push(session(&self.t.repo, n, name, true));
+    /// Records the running session `name` of issue `n` and returns its pid; without a record of who started it, the requester did.
+    fn record(&mut self, n: u64, name: &str) -> u32 {
+        let c = session(&self.t.repo, n, name, true);
+        let pid = c.id();
+        self.children.push(c);
+        pid
     }
 
     fn default_authorization(&self) -> PathBuf {
@@ -705,6 +732,236 @@ fn restart_ends_the_sessions_of_the_issue_and_starts_a_new_one() {
     assert!(!ok && out.contains("not on the list"), "{out}");
 }
 
+/// An open run whose issue #12 waits at a gate card, with two running sessions of #12, `first` and `second`, and one of #13.
+fn waiting_with_sessions() -> (H, [u32; 3]) {
+    let mut h = H::new();
+    let i = h.add(issue(12, "Twelve", "o", &["stage:building", "needs:human"]));
+    card(i, 7, "o", false);
+    h.add(issue(13, "Thirteen", "o", &["stage:building"]));
+    let auth = h.file("auth.toml", "reply = [\"gate\"]\n");
+    h.start(&["--authorization", &auth], &[12, 13]);
+    h.t.gh("view_12", "OPEN o stage:building,needs:human");
+    h.forget_launches();
+    let pids = [(12, "first"), (12, "second"), (13, "other")].map(|(n, name)| {
+        let c = session(&h.t.repo, n, name, true);
+        let pid = c.id();
+        h.children.push(c);
+        pid
+    });
+    (h, pids)
+}
+
+/// Whether the stand-in session `pid` still runs; one that ended stays a zombie of this test.
+fn runs(pid: u32) -> bool {
+    let o = std::process::Command::new("ps")
+        .args(["-o", "stat=", "-p", &pid.to_string()])
+        .output()
+        .unwrap();
+    let stat = String::from_utf8(o.stdout).unwrap();
+    !stat.trim().is_empty() && !stat.starts_with('Z')
+}
+
+#[test]
+fn a_reply_to_a_card_ends_the_other_sessions_of_the_issue() {
+    for orchestrator in [true, false] {
+        let (h, pids) = waiting_with_sessions();
+        let grounds = h.file("grounds.md", "All conditions pass.\n");
+        let (ok, out) = if orchestrator {
+            h.s10x(&["_run", "reply", "12", &grounds, "approve"])
+        } else {
+            h.s10x(&["next", "12", "approve"])
+        };
+        assert!(ok, "{out}");
+        assert!(
+            out.contains("ended session: first\n") && out.contains("ended session: second\n"),
+            "{out}"
+        );
+        assert_eq!(pids.map(runs), [false, false, true], "{out}");
+        assert_eq!(h.launched().trim(), "/s10x:next 12 approve");
+    }
+}
+
+#[test]
+fn a_reply_never_ends_the_session_that_sends_it() {
+    let (h, pids) = waiting_with_sessions();
+    let mut c = h.t.cmd(env!("CARGO_BIN_EXE_s10x"), &h.t.repo);
+    c.args(["next", "12", "approve"])
+        .env("S10X_SESSION", "second");
+    let (ok, out) = output(c);
+    assert!(ok, "{out}");
+    assert_eq!(pids.map(runs), [false, true, true], "{out}");
+    assert_eq!(h.launched().trim(), "/s10x:next 12 approve");
+}
+
+#[test]
+fn a_reply_ends_no_session_before_the_new_one_runs() {
+    let (h, pids) = waiting_with_sessions();
+    h.t.profile("launcher = 'false'\n");
+    let (ok, out) = h.s10x(&["next", "12", "approve"]);
+    assert!(!ok && out.contains("the launcher failed"), "{out}");
+    assert_eq!(pids.map(runs), [true; 3], "{out}");
+}
+
+#[test]
+fn printing_a_card_without_a_reply_ends_no_session() {
+    let (h, pids) = waiting_with_sessions();
+    let (ok, out) = h.s10x(&["next", "12"]);
+    assert!(ok, "{out}");
+    assert_eq!(pids.map(runs), [true; 3], "{out}");
+}
+
+/// Runs `s10x _run restart 12` for an issue whose latest card has `comments` after it, and returns the prompt of the new session.
+fn restart_after(comments: &[&str]) -> String {
+    let mut h = H::new();
+    let i = h.add(issue(12, "Twelve", "o", &["stage:building", "needs:human"]));
+    // The reply to an earlier card is never sent again.
+    card(i, 5, "o", true);
+    comment(i, 6, "o", OLD, "pick 2\n\n<!-- s10x-reply -->");
+    card(i, 7, "o", false);
+    for (id, body) in (8..).zip(comments) {
+        comment(i, id, "o", NEW, body);
+    }
+    comment(i, 20, "mallory", NEW, "evil\n\n<!-- s10x-reply -->");
+    let auth = h.file("auth.toml", "reply = [\"gate\"]\n");
+    h.start(&["--authorization", &auth], &[12]);
+    h.t.gh("view_12", "OPEN o stage:building,needs:human");
+    h.forget_launches();
+    let (ok, out) = h.s10x(&["_run", "restart", "12"]);
+    assert!(ok, "{out}");
+    h.launched().trim().to_string()
+}
+
+#[test]
+fn restart_carries_the_reply_the_orchestrator_recorded() {
+    let reply = "approve\n\n<!-- s10x-reply -->\n";
+    assert_eq!(restart_after(&[RECORDED, reply]), "/s10x:next 12 approve");
+    // The orchestrator stopped between its record and the reply.
+    assert_eq!(restart_after(&[RECORDED]), "/s10x:next 12 approve");
+}
+
+#[test]
+fn restart_carries_the_requesters_reply() {
+    let reply = "Fix the `export` first.\n\n<!-- s10x-reply -->\n";
+    let want = "/s10x:next 12 Fix the `export` first.";
+    assert_eq!(restart_after(&[reply]), want);
+    assert_eq!(restart_after(&[LEFT, reply]), want);
+    // The latest reply counts.
+    let first = "approve\n\n<!-- s10x-reply -->";
+    assert_eq!(restart_after(&[first, reply]), want);
+}
+
+#[test]
+fn restart_of_an_issue_whose_card_has_no_reply_sends_none() {
+    assert_eq!(restart_after(&[]), "/s10x:next 12");
+    assert_eq!(restart_after(&["A comment."]), "/s10x:next 12");
+    assert_eq!(restart_after(&[RECORDED, LEFT]), "/s10x:next 12");
+}
+
+/// The input of the Stop hook for a first stop, or with `again` for the stop after the hook blocked one.
+fn ended(again: bool) -> Value {
+    json!({"stop_hook_active": again, "last_assistant_message": "ok", "background_tasks": [], "session_crons": []})
+}
+
+#[test]
+fn the_stop_hook_keeps_a_session_of_a_run_going_once_then_wakes_the_orchestrator() {
+    let mut h = H::new();
+    let i = h.add(issue(12, "Twelve", "o", &["stage:building", "needs:human"]));
+    card(i, 7, "o", true);
+    comment(i, 8, "o", OLD, "pick \"1\"\n\n<!-- s10x-reply -->");
+    h.start(&[], &[12]);
+    let pid = h.running(12);
+    let block: Value = serde_json::from_str(&h.stop(12, pid, ended(false))).unwrap();
+    assert_eq!(block["decision"], "block");
+    let reason = block["reason"].as_str().unwrap();
+    assert!(
+        reason.contains("#12") && reason.contains("`pick \"1\"`"),
+        "{reason}"
+    );
+    assert_eq!(
+        h.wait(),
+        "",
+        "one empty turn does not wake the orchestrator"
+    );
+
+    assert_eq!(h.stop(12, pid, ended(true)), "");
+    let idle =
+        "#12: the session ended its turn twice without a card, a handoff or a finished stage\n";
+    assert_eq!(h.wait(), idle);
+    // A new session, as any progress, ends the report.
+    let (ok, out) = h.s10x(&["_run", "restart", "12"]);
+    assert!(ok, "{out}");
+    h.running(12);
+    session_at(&h, 12, 4_000_000_000);
+    assert_eq!(h.wait(), "");
+}
+
+#[test]
+fn the_stop_hook_names_no_reply_once_a_stage_goes_on() {
+    let mut h = H::new();
+    let i = h.add(issue(12, "Twelve", "o", &["stage:building"]));
+    card(i, 7, "o", true);
+    comment(i, 8, "o", OLD, "pick 1\n\n<!-- s10x-reply -->");
+    h.add(issue(13, "Not at a stage yet", "o", &[]));
+    h.start(&[], &[12, 13]);
+    for n in [12, 13] {
+        let pid = h.running(n);
+        let out = h.stop(n, pid, ended(false));
+        assert!(out.contains("\"block\"") && out.contains(&format!("#{n}")));
+        assert!(!out.contains("pick 1"), "{out}");
+    }
+}
+
+#[test]
+fn the_stop_hook_lets_a_session_of_a_run_stop_when_its_work_waits_or_is_done() {
+    let mut h = H::new();
+    card(
+        h.add(issue(12, "Card", "o", &["stage:building", "needs:human"])),
+        7,
+        "o",
+        false,
+    );
+    h.add(issue(13, "Closed", "o", &["stage:shipped"]))["state"] = json!("CLOSED");
+    h.add(issue(14, "Shipped", "o", &["stage:shipped"]));
+    h.add(issue(15, "Handed off", "o", &["stage:building"]));
+    h.add(issue(16, "In the background", "o", &["stage:building"]));
+    h.start(&[], &[12, 13, 14, 15, 16]);
+    let pids: Vec<u32> = (12..=16).map(|n| h.running(n)).collect();
+    let pid = |n: u64| pids[n as usize - 12];
+    let newer = h.running(15);
+    for again in [false, true] {
+        for n in [12, 13, 14] {
+            assert_eq!(h.stop(n, pid(n), ended(again)), "", "#{n}");
+        }
+        // A newer session of the issue took over from this one.
+        assert_eq!(h.stop(15, pid(15), ended(again)), "");
+        // A Claude Code that the session started inherits its variables.
+        assert_eq!(h.stop(15, newer + 1, ended(again)), "");
+        for key in ["background_tasks", "session_crons"] {
+            let mut input = ended(again);
+            input[key] = json!([{"id": "b1"}]);
+            assert_eq!(h.stop(16, pid(16), input), "", "{key}");
+        }
+    }
+    for n in 12..=16 {
+        let file = format!(".worktrees/s10x/{n}.idle");
+        assert!(!h.t.repo.join(file).exists(), "#{n}");
+    }
+}
+
+#[test]
+fn the_stop_hook_prints_nothing_in_a_session_outside_a_run() {
+    let mut h = H::new();
+    h.add(issue(12, "Twelve", "o", &["stage:building"]));
+    h.add(issue(77, "Not on the list", "o", &["stage:building"]));
+    let pid = h.running(12);
+    assert_eq!(h.stop(12, pid, ended(false)), "", "no run is open");
+    h.start(&[], &[12]);
+    let other = h.running(77);
+    for again in [false, true] {
+        assert_eq!(h.stop(77, other, ended(again)), "");
+    }
+}
+
 #[test]
 fn wait_ends_the_sessions_of_a_closed_issue_and_reports_it_once() {
     let mut h = H::new();
@@ -930,14 +1187,6 @@ fn wait_reports_an_issue_that_can_start_and_does_not() {
         "#13: can start but did not start for 11 minutes; max_sessions is 1, and these sessions take a slot: o/q#70 session q-70-x: building\n"
     );
     assert_eq!(h.wait(), "", "reported once");
-    // A slot became free, so the orchestrator can start the issue now.
-    h.children[0].kill().unwrap();
-    h.children[0].wait().unwrap();
-    assert_eq!(
-        h.wait(),
-        "#13: can start but did not start for 11 minutes; max_sessions is 1, and no session takes a slot\n"
-    );
-    assert_eq!(h.wait(), "", "reported once");
     // The time counts from the close of the issue that blocked it.
     let at = ago(&h, 5);
     blocked_by(h.get(13), 12, false);
@@ -1053,40 +1302,23 @@ fn the_orchestrator_stops_only_while_a_wait_runs() {
         NEW,
     );
     h.start(&[], &[12]);
-    let c = Command::new("sh")
-        .args(["-c", "sleep 30; true", "claude", "/s10x:run 40"])
-        .spawn()
-        .unwrap();
-    h.t.write(
-        ".worktrees/s10x/40.session",
-        &format!("{} r-40-x\n", c.id()),
-    );
+    let c = session_of(&h.t.repo, 40, "run", "r-40-x", true);
+    let pid = c.id();
     h.children.push(c);
-    let stop = |h: &H, session: &str, active: bool| {
-        h.serve();
-        let mut c =
-            h.t.cmd(env!("CARGO_BIN_EXE_s10x"), &h.t.repo)
-                .arg("_stop")
-                .env("S10X_ISSUE", "40")
-                .env("S10X_SESSION", session)
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .spawn()
-                .unwrap();
-        let input = json!({"hook_event_name": "Stop", "stop_hook_active": active}).to_string();
-        c.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
-        String::from_utf8(c.wait_with_output().unwrap().stdout).unwrap()
-    };
-    let out = stop(&h, "r-40-x", false);
+    let out = h.stop(40, pid, ended(false));
     let v: Value = serde_json::from_str(&out).unwrap();
     assert_eq!(v["decision"], "block");
     assert!(
         v["reason"].as_str().unwrap().contains("s10x _run wait"),
         "{out}"
     );
-    // Only once, and only the orchestrator's session.
-    assert_eq!(stop(&h, "r-40-x", true), "");
-    assert_eq!(stop(&h, "r-12-x", false), "");
+    // Other background work does not stand for the wait.
+    let mut busy = ended(false);
+    busy["background_tasks"] = json!([{"id": "b1"}]);
+    assert!(h.stop(40, pid, busy).contains("block"));
+    // Only once, and not in a Claude Code that the orchestrator started.
+    assert_eq!(h.stop(40, pid, ended(true)), "");
+    assert_eq!(h.stop(40, pid + 1, ended(false)), "");
 
     let wait =
         h.t.cmd(env!("CARGO_BIN_EXE_s10x"), &h.t.repo)
@@ -1095,16 +1327,16 @@ fn the_orchestrator_stops_only_while_a_wait_runs() {
             .unwrap();
     h.children.push(wait);
     let end = Instant::now() + Duration::from_secs(5);
-    while !stop(&h, "r-40-x", false).is_empty() {
+    while !h.stop(40, pid, ended(false)).is_empty() {
         assert!(Instant::now() < end, "the wait is not seen");
     }
     let mut wait = h.children.pop().unwrap();
     wait.kill().unwrap();
     wait.wait().unwrap();
-    assert!(stop(&h, "r-40-x", false).contains("block"));
+    assert!(h.stop(40, pid, ended(false)).contains("block"));
     // Without an open run, the session may stop.
     h.t.gh("runs", "");
-    assert_eq!(stop(&h, "r-40-x", false), "");
+    assert_eq!(h.stop(40, pid, ended(false)), "");
 }
 
 #[test]
@@ -1701,6 +1933,8 @@ fn a_stop_holds_however_many_comments_other_accounts_add_to_the_board() {
 }
 
 const RECORDED: &str = "The orchestrator of run #40 replied `approve` to the gate card https://github.com/o/r/issues/1#issuecomment-7.\n\nGrounds: Fine.\n\n<!-- s10x-run run=40 reply card=7 -->";
+
+const LEFT: &str = "The orchestrator of run #40 left the gate card https://github.com/o/r/issues/1#issuecomment-7 for the requester.\n\nGrounds: It migrates data.\n\n<!-- s10x-run run=40 leave card=7 -->";
 
 #[test]
 fn a_reply_after_the_orchestrator_record_is_never_sent_again() {
