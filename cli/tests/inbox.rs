@@ -658,22 +658,27 @@ fn board() -> Vec<String> {
 #[test]
 fn lists_an_open_run_whose_orchestrator_session_ended() {
     let t = with(&board());
-    session_of(&t.repo, 40, "run", "r-40-a", false);
+    end(vec![session_of(&t.repo, 40, "run", "r-40-a", false)]);
     let (ok, out) = inbox(&t);
     assert!(ok, "{out}");
     let waiting = section(&out, "Waiting for you");
     assert!(
-        waiting.contains(&format!("o/r #40 Run: ship the export | run | {ENDED} | waited")),
+        waiting.contains(&format!(
+            "o/r #40 Run: ship the export | run | {ENDED} | waited"
+        )),
         "{out}"
     );
-    assert!(waiting.contains("https://github.com/o/r/issues/40"), "{out}");
+    assert!(
+        waiting.contains("https://github.com/o/r/issues/40"),
+        "{out}"
+    );
 }
 
 #[test]
 fn pushes_an_ended_orchestrator_session_once() {
     let t = with(&board());
     webhook(&t, DISCORD);
-    session_of(&t.repo, 40, "run", "r-40-a", false);
+    end(vec![session_of(&t.repo, 40, "run", "r-40-a", false)]);
     let (ok, out) = push(&t);
     assert!(ok, "{out}");
     let body = sent(&t);
@@ -698,7 +703,7 @@ fn leaves_out_a_run_whose_orchestrator_session_runs() {
 fn leaves_out_a_run_that_ended() {
     // The board is closed, so GitHub lists no open issue #40.
     let t = with(&[issue(47, "stage:building", "Forty-seven")]);
-    session_of(&t.repo, 40, "run", "r-40-a", false);
+    end(vec![session_of(&t.repo, 40, "run", "r-40-a", false)]);
     let (ok, out) = inbox(&t);
     assert!(ok, "{out}");
     assert!(!out.contains("#40"), "{out}");
