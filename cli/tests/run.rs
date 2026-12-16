@@ -5,8 +5,10 @@ use common::{session, T};
 use serde_json::{json, Value};
 use std::{
     fs,
+    io::Write,
     path::PathBuf,
-    process::{Child, Stdio},
+    process::{Child, Command, Stdio},
+    time::{Duration, Instant},
 };
 
 const GH: &str = r#"#!/bin/sh
@@ -36,8 +38,11 @@ case "$1 $2" in
 esac
 "#;
 
-/// A launcher that records each prompt and each command instead of starting claude.
-const LAUNCHER: &str = "launcher = 'cat .worktrees/s10x/{issue}.prompt >> \"$FAKE/launched\"; echo >> \"$FAKE/launched\"; rm .worktrees/s10x/{issue}.prompt; echo {command} >> \"$FAKE/commands\"'\n";
+/// A launcher that records each prompt and each command instead of starting claude, and reports the first prompt as received.
+const LAUNCHER: &str = "launcher = 'cat .worktrees/s10x/{issue}.prompt >> \"$FAKE/launched\"; echo >> \"$FAKE/launched\"; rm .worktrees/s10x/{issue}.prompt .worktrees/s10x/{session}.wait; echo {command} >> \"$FAKE/commands\"'\n";
+
+/// A launcher whose session never receives its first prompt, such as one that stops at the folder trust prompt.
+const STUCK: &str = "launcher = 'rm .worktrees/s10x/{issue}.prompt'\n";
 
 /// The model and effort flags a run with a goal needs.
 const FLAGS: [&str; 8] = [
@@ -207,7 +212,7 @@ impl H {
         self.run["body"] = json!(self.posted("created"));
         let refs: Vec<String> = list.iter().map(|n| n.to_string()).collect();
         let body = format!("The list.\n\n<!-- s10x-run list={} -->", refs.join(","));
-        comment(&mut self.run, 1000, "o", OLD, &body);
+        comment(&mut self.run, 1000, "o", NEW, &body);
         out
     }
 
@@ -658,6 +663,9 @@ fn start_starts_only_an_issue_on_the_list_within_the_limit() {
         !ok && out.contains("2 sessions already work and max_sessions is 2"),
         "{out}"
     );
+    for want in ["o/r#12 session r-12-x: ", "o/r#13 session r-13-x: "] {
+        assert!(out.contains(want), "no {want:?} in:\n{out}");
+    }
 }
 
 #[test]
@@ -745,10 +753,231 @@ fn an_issue_closed_just_now_does_not_count_toward_max_sessions() {
     h.add(issue(13, "Thirteen", "o", &[]));
     h.start(&[], &[12, 13]);
     h.running(12);
+    h.t.gh("view_12", "CLOSED o stage:shipping");
     h.forget_launches();
     let (ok, out) = h.s10x(&["_run", "start", "13"]);
     assert!(ok, "{out}");
     assert_eq!(h.launched().trim(), "/s10x:next 13");
+}
+
+/// Adds the repo o/q to the repo list, with a running session of its issue `n`.
+fn other_repo(h: &mut H, n: u64) {
+    let dir = h.t.root.join("other");
+    h.t.sh(&h.t.root, "git init -q other && git -C other remote add origin https://github.com/o/q.git && echo \"$PWD/other\" >> home/.config/s10x/repos");
+    h.children.push(session(&dir, n, &format!("q-{n}-x"), true));
+}
+
+/// The GitHub time `minutes` ago.
+fn ago(h: &H, minutes: u64) -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap();
+    let at = now.as_secs() - minutes * 60;
+    let f = "+%Y-%m-%dT%H:%M:%SZ";
+    h.t.sh(
+        &h.t.root,
+        &format!("date -u -d @{at} {f} 2>/dev/null || date -u -r {at} {f}"),
+    )
+}
+
+/// Makes the list of the run `minutes` old.
+fn listed_ago(h: &mut H, minutes: u64) {
+    let at = json!(ago(h, minutes));
+    h.run["comments"]["nodes"][0]["updatedAt"] = at;
+}
+
+#[test]
+fn the_session_of_a_closed_issue_of_another_repo_takes_no_slot() {
+    let mut h = H::new();
+    h.t.profile(&format!("{LAUNCHER}max_sessions = 1\n"));
+    h.add(issue(13, "Thirteen", "o", &[]));
+    h.start(&[], &[13]);
+    other_repo(&mut h, 70);
+    h.forget_launches();
+    h.t.gh("view_70", "OPEN o stage:shipping");
+    let (ok, out) = h.s10x(&["_run", "start", "13"]);
+    assert!(
+        !ok && out.contains("o/q#70 session q-70-x: shipping"),
+        "{out}"
+    );
+    h.t.gh("view_70", "CLOSED o stage:shipped");
+    let (ok, out) = h.s10x(&["_run", "start", "13"]);
+    assert!(ok, "{out}");
+    assert_eq!(h.launched().trim(), "/s10x:next 13");
+}
+
+#[test]
+fn start_confirms_that_the_session_received_its_first_prompt() {
+    let mut h = H::new();
+    h.add(issue(13, "Thirteen", "o", &[]));
+    h.add(issue(14, "Fourteen", "o", &[]));
+    h.start(&[], &[13, 14]);
+    let (ok, out) = h.s10x(&["_run", "start", "13"]);
+    assert!(ok && out.contains("started session: r-13-"), "{out}");
+
+    h.t.profile(&format!("{STUCK}max_sessions = 1\n"));
+    let (ok, out) = h.s10x(&["_run", "start", "13"]);
+    assert!(!ok && !out.contains("started session"), "{out}");
+    assert!(
+        out.contains("the session r-13-") && out.contains("no first prompt within 2 seconds"),
+        "{out}"
+    );
+
+    // The session still takes a slot.
+    h.running(13);
+    h.t.write(".worktrees/s10x/r-13-x.wait", "");
+    let (ok, out) = h.s10x(&["_run", "start", "14"]);
+    assert!(
+        !ok && out.contains("o/r#13 session r-13-x: received no first prompt for 0 minutes"),
+        "{out}"
+    );
+}
+
+#[test]
+fn wait_reports_an_issue_that_can_start_and_does_not() {
+    let mut h = H::new();
+    h.t.profile(&format!("{LAUNCHER}max_sessions = 1\n"));
+    h.add(issue(13, "Thirteen", "o", &[]));
+    h.start(&[], &[13]);
+    other_repo(&mut h, 70);
+    h.t.gh("view_70", "OPEN o stage:building");
+    listed_ago(&mut h, 9);
+    assert_eq!(h.wait(), "");
+    listed_ago(&mut h, 11);
+    assert_eq!(
+        h.wait(),
+        "#13: can start but did not start for 11 minutes; max_sessions is 1, and these sessions take a slot: o/q#70 session q-70-x: building\n"
+    );
+    assert_eq!(h.wait(), "", "reported once");
+    // A slot became free, so the orchestrator can start the issue now.
+    h.children[0].kill().unwrap();
+    h.children[0].wait().unwrap();
+    assert_eq!(
+        h.wait(),
+        "#13: can start but did not start for 11 minutes; max_sessions is 1, and no session takes a slot\n"
+    );
+    assert_eq!(h.wait(), "", "reported once");
+    // The time counts from the close of the issue that blocked it.
+    let at = ago(&h, 5);
+    blocked_by(h.get(13), 12, false);
+    h.get(13)["blockedBy"]["nodes"][0]["closedAt"] = json!(at);
+    fs::remove_file(h.t.repo.join(".worktrees/s10x/40.reported")).unwrap();
+    assert_eq!(h.wait(), "");
+}
+
+#[test]
+fn wait_reports_a_run_in_which_nothing_changes() {
+    let mut h = H::new();
+    h.add(issue(12, "Twelve", "o", &["stage:building"]));
+    h.start(&[], &[12]);
+    h.running(12);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    listed_ago(&mut h, 50);
+    session_at(&h, 12, now - 29 * 60);
+    assert_eq!(h.wait(), "");
+    session_at(&h, 12, now - 31 * 60);
+    assert_eq!(
+        h.wait(),
+        "no issue of the run changed for 31 minutes; max_sessions is 2, and these sessions take a slot: o/r#12 session r-12-x: no stage label\n"
+    );
+    assert_eq!(h.wait(), "", "reported once");
+    // A change starts a new period.
+    session_at(&h, 12, now - 35 * 60);
+    assert!(h.wait().starts_with("no issue of the run changed for 35 "));
+    // An issue that waits for the requester is no reason to report.
+    card(h.get(12), 7, "o", false);
+    add_label(h.get(12), "needs:human");
+    assert!(h.wait().starts_with("#12: waits for the requester"));
+    session_at(&h, 12, now - 40 * 60);
+    assert_eq!(h.wait(), "");
+}
+
+#[test]
+fn wait_reports_the_session_of_a_closed_issue_off_the_list_and_keeps_it() {
+    let mut h = H::new();
+    labeled(
+        h.add(issue(12, "Twelve", "o", &["stage:building"])),
+        "stage:building",
+        NEW,
+    );
+    h.start(&[], &[12]);
+    other_repo(&mut h, 70);
+    h.t.gh("view_70", "CLOSED o stage:shipped");
+    assert_eq!(
+        h.wait(),
+        "o/q#70 is closed and not on the list, and its session q-70-x still runs\n"
+    );
+    assert_eq!(h.wait(), "", "reported once");
+    assert!(
+        h.children[0].try_wait().unwrap().is_none(),
+        "the session ended"
+    );
+}
+
+#[test]
+fn the_orchestrator_stops_only_while_a_wait_runs() {
+    let mut h = H::new();
+    labeled(
+        h.add(issue(12, "Twelve", "o", &["stage:building"])),
+        "stage:building",
+        NEW,
+    );
+    h.start(&[], &[12]);
+    let c = Command::new("sh")
+        .args(["-c", "sleep 30; true", "claude", "/s10x:run 40"])
+        .spawn()
+        .unwrap();
+    h.t.write(
+        ".worktrees/s10x/40.session",
+        &format!("{} r-40-x\n", c.id()),
+    );
+    h.children.push(c);
+    let stop = |h: &H, session: &str, active: bool| {
+        h.serve();
+        let mut c =
+            h.t.cmd(env!("CARGO_BIN_EXE_s10x"), &h.t.repo)
+                .arg("_stop")
+                .env("S10X_ISSUE", "40")
+                .env("S10X_SESSION", session)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap();
+        let input = json!({"hook_event_name": "Stop", "stop_hook_active": active}).to_string();
+        c.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
+        String::from_utf8(c.wait_with_output().unwrap().stdout).unwrap()
+    };
+    let out = stop(&h, "r-40-x", false);
+    let v: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["decision"], "block");
+    assert!(
+        v["reason"].as_str().unwrap().contains("s10x _run wait"),
+        "{out}"
+    );
+    // Only once, and only the orchestrator's session.
+    assert_eq!(stop(&h, "r-40-x", true), "");
+    assert_eq!(stop(&h, "r-12-x", false), "");
+
+    let wait =
+        h.t.cmd(env!("CARGO_BIN_EXE_s10x"), &h.t.repo)
+            .args(["_run", "wait"])
+            .spawn()
+            .unwrap();
+    h.children.push(wait);
+    let end = Instant::now() + Duration::from_secs(5);
+    while !stop(&h, "r-40-x", false).is_empty() {
+        assert!(Instant::now() < end, "the wait is not seen");
+    }
+    let mut wait = h.children.pop().unwrap();
+    wait.kill().unwrap();
+    wait.wait().unwrap();
+    assert!(stop(&h, "r-40-x", false).contains("block"));
+    // Without an open run, the session may stop.
+    h.t.gh("runs", "");
+    assert_eq!(stop(&h, "r-40-x", false), "");
 }
 
 #[test]

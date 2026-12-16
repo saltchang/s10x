@@ -239,6 +239,7 @@ impl T {
             .env("FAKE", &self.fake)
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("GIT_CEILING_DIRECTORIES", &self.root)
+            .env("S10X_READY_SECS", "2")
             .env_remove("CLAUDE_CODE_REMOTE")
             .env_remove("CLAUDE_CONFIG_DIR")
             .env_remove("S10X_SESSION")

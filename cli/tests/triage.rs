@@ -14,7 +14,7 @@ case "$1 $2" in
 "label list") cat "$f/labels" 2>/dev/null; true ;;
 "label create") echo "$3" >> "$f/labels" ;;
 "issue edit") ;;
-"issue view") echo "OPEN o " ;;
+"issue view") cat "$f/view_$3" 2>/dev/null || echo "OPEN o " ;;
 "api graphql")
   q=; num=; for a; do case "$a" in query=*) q=$a ;; number=*) num=${a#number=} ;; esac; done
   case "$q" in
@@ -646,6 +646,20 @@ fn sessions_waiting_for_a_gate_take_no_slot() {
     h.alive(20);
     h.alive(21);
     h.t.gh("inbox", "I\t20\thttps://github.com/o/r/issues/20\tstage:building,needs:human\tA\nI\t21\thttps://github.com/o/r/issues/21\tstage:building,needs:human\tB");
+    let (ok, out) = h.triage(&[]);
+    assert!(ok, "{out}");
+    assert_eq!(h.launched(), ["/s10x:next 30"]);
+}
+
+#[test]
+fn sessions_of_closed_issues_take_no_slot() {
+    let mut h = H::new();
+    new_issue(&mut h, 30);
+    h.alive(20);
+    h.alive(21);
+    for n in [20, 21] {
+        h.t.gh(&format!("view_{n}"), "CLOSED o stage:shipped");
+    }
     let (ok, out) = h.triage(&[]);
     assert!(ok, "{out}");
     assert_eq!(h.launched(), ["/s10x:next 30"]);
