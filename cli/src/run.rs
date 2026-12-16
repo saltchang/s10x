@@ -1410,7 +1410,7 @@ pub fn turn_ended(again: bool) -> R<()> {
             " The recorded reply to its card, which no session has carried out yet, is `{reply}`."
         )
     });
-    let reason = format!("Issue #{n} is still open. No card waits for a reply and no other session took over.{reply} Go on with the s10x:next skill for #{n} from where you stopped. When you cannot go on without the requester, post an exception card with the s10x:post skill.");
+    let reason = format!("Issue #{n} is still open. No card waits for a reply and no other session took over.{reply} Go on with the work on #{n} from where you stopped. When you cannot go on without the requester, post an exception card with the s10x:post skill.");
     println!(
         "{}",
         serde_json::json!({ "decision": "block", "reason": reason })
