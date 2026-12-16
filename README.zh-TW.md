@@ -157,7 +157,7 @@ session: <你的 attach 指令>
 
 `s10x inbox` 讀 `~/.config/s10x/repos` 裡的每個 repo，也就是你執行過 `s10x init` 的 repo，並印出兩張清單。它只讀取：不改 issue，也不啟動 session。
 
-- `Waiting for you`（等你），等最久的排最前面：有 `needs:human` 的 issue、狀態留言寫著需要你的 issue，以及卡住的 issue。issue 的 branch 超過 profile 的 `stale_hours`（預設 2 小時）沒有 commit、也沒有狀態更新時，就算卡住。
+- `Waiting for you`（等你），等最久的排最前面：有 `needs:human` 的 issue、狀態留言寫著需要你的 issue、卡住的 issue，以及 run 還開著、而這台機器上 orchestrator 的 session 已經結束時，run 的 board。issue 的 branch 超過 profile 的 `stale_hours`（預設 2 小時）沒有 commit、也沒有狀態更新時，就算卡住。
 - `In progress`（進行中）：其他已開始的 issue，各附上狀態留言。
 
 profile 同時有 `launcher` 與 `attach` 時，最新 session 還在這台機器上執行的 issue 會多一行接上它的指令，與 `s10x next` 印出的相同。`s10x inbox --push` 也把這行放進訊息，所以 `attach` 裡不要放 webhook 頻道不該看到的內容。

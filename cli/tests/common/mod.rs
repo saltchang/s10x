@@ -402,7 +402,12 @@ pub const ATTACH: &str = "launcher = '{command}'\nattach = 'zmx attach {session}
 
 /// Records `name` as the latest session of issue <n> in `repo`; when `alive`, a process that looks like claude runs it.
 pub fn session(repo: &Path, n: u64, name: &str, alive: bool) -> Child {
-    let prompt = format!("/s10x:next {n}");
+    session_of(repo, n, "next", name, alive)
+}
+
+/// As `session`, for a session that runs `/s10x:<skill> <n>`, such as the orchestrator of run <n> with `run`.
+pub fn session_of(repo: &Path, n: u64, skill: &str, name: &str, alive: bool) -> Child {
+    let prompt = format!("/s10x:{skill} {n}");
     // `; true` stops bash as /bin/sh from exec'ing sleep, which would drop `claude <prompt>` from the args.
     let script = if alive { "sleep 30; true" } else { "true" };
     let mut c = Command::new("sh")
