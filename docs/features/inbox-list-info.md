@@ -11,6 +11,7 @@ Three commands show how issues are going without opening GitHub. `s10x list` lis
   - a card waits for a reply;
   - the status comment says that the requester is needed;
   - it is stuck.
+- `inbox-run`: lists under `Waiting for you` the board of an open run whose latest orchestrator session on this machine has ended, with the stage `run` and the board's URL.
 - `inbox-doing`: lists the other started issues under `In progress (<count>)`, with their status comments.
 - `inbox-push`: sends each new waiting item once to the webhook that `push_webhook_file` in the profile names.
 - `skill-print`: `/s10x:list` and `/s10x:info` print the CLI's output as is in a code block. With no CLI, they say so and stop.
@@ -29,6 +30,7 @@ Preconditions:
 - Run in `$run/scratch`.
 - Test issue `<n>` has `stage:building`, set by `s10x _stage <n> building`. It has a card posted by `s10x _card <n> build <file>`.
 - The profile has no `push_webhook_file`.
+- Test issue `<b>` is open and has the label `s10x-run`. `.worktrees/s10x/<b>.session` in the clone holds the line `999999 r-<b>-a`, and no process with the ID `999999` runs.
 
 Scenarios:
 
@@ -36,11 +38,13 @@ Scenarios:
 - **Filter.** `s10x list --status waiting` has the line for `<n>`. `s10x list -s n` does not have it. `s10x list -s x` exits with `2`, and standard error has `unknown status: x`.
 - **Details.** Run `s10x info <n>`. The output starts with `#<n> <title>`, then the URL, then `stage: building`. It has the line `card waiting for a reply:` followed by the card's first line, with the card's URL on the next line.
 - **Inbox.** Run `s10x inbox`. The output starts with `Waiting for you (`. Below it is the line `<owner>/<repo> #<n> <title> | building | card waits for your reply | waited <time>`. After the waiting items comes a line that starts with `In progress (`.
+- **Ended orchestrator.** Run `s10x inbox`. Under `Waiting for you` is the line `<owner>/<repo> #<b> <title> | run | the orchestrator session ended while the run is open | waited <time>`, with the board's URL on the next line. Close issue `<b>` and run `s10x inbox` again. The output has no line for `#<b>`.
 - **Push with no webhook.** Run `s10x inbox --push`. The output is the same as in the last scenario. Standard error ends with `s10x: push notifications are not set: set push_webhook_file in the profile to the file that holds the webhook URL`, and the exit code is `1`.
 - **Skills.** Run `/s10x:list`, then `/s10x:info <n>`. Each session prints the same lines as the CLI command, in a code block.
 
 ## Gotchas
 
+- `s10x board` and `s10x _run` commands read the board of **Ended orchestrator** as an open run until the scenario closes it. Run that scenario after the scenarios of `run.md`, or without an open run.
 - `s10x inbox` reads every repo in `~/.config/s10x/repos`, including repos outside the test. Keep only the throwaway repo's lines in the evidence.
 - When `push_webhook_file` is set, `s10x inbox --push` sends real notifications and records them in the local state directory. Test the push only without this setting. Otherwise the scenario fails, with that reason.
 - When the list has a repo that no longer exists, `s10x inbox` prints `cannot read <dir>:` and exits with `1`.

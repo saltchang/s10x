@@ -1,7 +1,12 @@
 // Integration tests for `s10x update`.
 mod common;
 use common::{item, T};
-use std::{fs, os::unix::fs::MetadataExt, path::Path, process::Stdio};
+use std::{
+    fs,
+    os::unix::fs::{MetadataExt, PermissionsExt},
+    path::Path,
+    process::Stdio,
+};
 
 // Records every call with its config directory; the marketplace clone lives at $FAKE/../market.
 // A config directory may hold its own plugins.json, and no_market or plugin_fail to break it.
@@ -93,8 +98,14 @@ fn cli(t: &T) -> std::path::PathBuf {
 
 /// Runs the installed CLI with `args` in `dir`.
 fn run_in(t: &T, dir: &Path, args: &[&str]) -> (bool, String) {
-    let o = t
-        .cmd(cli(t).to_str().unwrap(), dir)
+    run_path_first(t, &[], dir, args)
+}
+
+/// Runs the installed CLI with `args` in `dir` and `first` before the rest of PATH.
+fn run_path_first(t: &T, first: &[&Path], dir: &Path, args: &[&str]) -> (bool, String) {
+    let mut c = t.cmd(cli(t).to_str().unwrap(), dir);
+    common::path_first(&mut c, first);
+    let o = c
         .args(args)
         .env("S10X_UNDER_TEST", env!("CARGO_BIN_EXE_s10x"))
         .stdin(Stdio::null())
@@ -736,4 +747,90 @@ fn skips_doctor_outside_an_initialised_repo() {
     let (ok, out) = run_in(&t, &t.repo, &["update"]);
     assert!(ok, "{out}");
     assert!(out.contains("skipped s10x doctor"), "{out}");
+}
+
+// PATH 上的另一個 s10x
+
+/// An older s10x in its own directory, which `s10x update` does not touch; returns its path.
+fn other_s10x(t: &T) -> std::path::PathBuf {
+    let dir = t.root.join("old");
+    fs::create_dir_all(&dir).unwrap();
+    let p = dir.join("s10x");
+    fs::write(&p, "#!/bin/sh\necho old s10x\n").unwrap();
+    fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::canonicalize(p).unwrap()
+}
+
+#[test]
+fn names_another_s10x_after_the_updated_one_and_keeps_it() {
+    let t = setup();
+    let other = other_s10x(&t);
+    let exe = fs::canonicalize(cli(&t)).unwrap();
+    let (ok, out) = run_path_first(
+        &t,
+        &[exe.parent().unwrap(), other.parent().unwrap()],
+        &t.root,
+        &["update"],
+    );
+    assert!(ok, "{out}");
+    let before = format!(
+        "another s10x is on PATH: {}; s10x update replaces only {}",
+        other.display(),
+        exe.display()
+    );
+    let after = format!(
+        "{} is still there; s10x update does not remove it. To remove it, run: rm {}",
+        other.display(),
+        other.display()
+    );
+    let at = |l: &str| out.find(l).unwrap_or_else(|| panic!("no {l}:\n{out}"));
+    assert!(at(&before) < at(&after), "{out}");
+    assert!(
+        at(&after) < at("the s10x plugin has a new version"),
+        "{out}"
+    );
+    assert!(!out.contains("PATH runs"), "{out}");
+    assert_eq!(
+        fs::read_to_string(&other).unwrap(),
+        "#!/bin/sh\necho old s10x\n"
+    );
+}
+
+#[test]
+fn asks_to_change_path_when_another_s10x_comes_first() {
+    let t = setup();
+    let other = other_s10x(&t);
+    let exe = fs::canonicalize(cli(&t)).unwrap();
+    let (ok, out) = run_path_first(
+        &t,
+        &[other.parent().unwrap(), exe.parent().unwrap()],
+        &t.root,
+        &["update"],
+    );
+    assert!(ok, "{out}");
+    assert!(
+        out.contains(&format!(
+            "PATH runs {}, not the updated {}; put {} before {} in PATH",
+            other.display(),
+            exe.display(),
+            exe.parent().unwrap().display(),
+            other.parent().unwrap().display()
+        )),
+        "{out}"
+    );
+    assert!(
+        out.contains(&format!("{} is still there", other.display())),
+        "{out}"
+    );
+}
+
+#[test]
+fn says_nothing_about_path_with_one_s10x() {
+    let t = setup();
+    let exe = fs::canonicalize(cli(&t)).unwrap();
+    let (ok, out) = run_path_first(&t, &[exe.parent().unwrap()], &t.root, &["update"]);
+    assert!(ok, "{out}");
+    assert!(!out.contains("another s10x"), "{out}");
+    assert!(!out.contains("PATH runs"), "{out}");
+    assert!(!out.contains("is still there"), "{out}");
 }

@@ -1,6 +1,6 @@
 // Integration tests for `s10x inbox` and `s10x inbox --push`.
 mod common;
-use common::{session, ATTACH, T};
+use common::{session, session_of, ATTACH, T};
 use std::{
     fs,
     process::Child,
@@ -645,4 +645,66 @@ fn pushes_the_attach_command() {
         body.contains("https://github.com/o/r/issues/42\\\\n  zmx attach r-42-a"),
         "{body}"
     );
+}
+
+// run 開啟而 orchestrator 的 session 已結束
+
+const ENDED: &str = "the orchestrator session ended while the run is open";
+
+fn board() -> Vec<String> {
+    vec![issue(40, "s10x-run", "Run: ship the export")]
+}
+
+#[test]
+fn lists_an_open_run_whose_orchestrator_session_ended() {
+    let t = with(&board());
+    end(vec![session_of(&t.repo, 40, "run", "r-40-a", false)]);
+    let (ok, out) = inbox(&t);
+    assert!(ok, "{out}");
+    let waiting = section(&out, "Waiting for you");
+    assert!(
+        waiting.contains(&format!(
+            "o/r #40 Run: ship the export | run | {ENDED} | waited"
+        )),
+        "{out}"
+    );
+    assert!(
+        waiting.contains("https://github.com/o/r/issues/40"),
+        "{out}"
+    );
+}
+
+#[test]
+fn pushes_an_ended_orchestrator_session_once() {
+    let t = with(&board());
+    webhook(&t, DISCORD);
+    end(vec![session_of(&t.repo, 40, "run", "r-40-a", false)]);
+    let (ok, out) = push(&t);
+    assert!(ok, "{out}");
+    let body = sent(&t);
+    assert!(body.contains(ENDED), "{body}");
+    assert!(body.contains("https://github.com/o/r/issues/40"), "{body}");
+    let (ok, out) = push(&t);
+    assert!(ok, "{out}");
+    assert_eq!(sent(&t), "", "{out}");
+}
+
+#[test]
+fn leaves_out_a_run_whose_orchestrator_session_runs() {
+    let t = with(&board());
+    let kid = session_of(&t.repo, 40, "run", "r-40-a", true);
+    let (ok, out) = inbox(&t);
+    end(vec![kid]);
+    assert!(ok, "{out}");
+    assert!(!out.contains("#40"), "{out}");
+}
+
+#[test]
+fn leaves_out_a_run_that_ended() {
+    // The board is closed, so GitHub lists no open issue #40.
+    let t = with(&[issue(47, "stage:building", "Forty-seven")]);
+    end(vec![session_of(&t.repo, 40, "run", "r-40-a", false)]);
+    let (ok, out) = inbox(&t);
+    assert!(ok, "{out}");
+    assert!(!out.contains("#40"), "{out}");
 }
