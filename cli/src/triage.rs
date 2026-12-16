@@ -538,6 +538,8 @@ pub(crate) enum Doing {
     Closed,
     /// Waits for the requester.
     Waits,
+    /// Works, but the requester started the session, so it takes no slot.
+    Manual,
     /// Takes one of the `max_sessions` slots; holds its state for a reader.
     Works(String),
 }
@@ -595,11 +597,14 @@ pub(crate) fn running() -> R<Vec<Running>> {
                     }
                 }
             };
-            let doing = match (doing, crate::unprompted_minutes(dir, &session)) {
-                (Doing::Works(_), Some(m)) => {
-                    Doing::Works(format!("received no first prompt for {m} minutes"))
+            let doing = match doing {
+                Doing::Works(_) if !crate::started_by_s10x(dir, &session) => Doing::Manual,
+                Doing::Works(stage) => {
+                    Doing::Works(crate::unprompted_minutes(dir, &session).map_or(stage, |m| {
+                        format!("received no first prompt for {m} minutes")
+                    }))
                 }
-                (doing, _) => doing,
+                doing => doing,
             };
             all.push(Running {
                 dir: dir.to_path_buf(),
@@ -713,7 +718,8 @@ fn start(ctx: &Ctx, ready: &[Ready], settings: &crate::Settings) -> R<usize> {
                 continue;
             }
         }
-        match crate::next(&n.to_string(), "", false, settings.clone()) {
+        let started = crate::start_auto(&n.to_string(), "", settings.clone());
+        match started.and_then(|s| s.as_ref().map_or(Ok(()), crate::print_started)) {
             Ok(()) => busy += 1,
             Err(e) => {
                 failed += 1;

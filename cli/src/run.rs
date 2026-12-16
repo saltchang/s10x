@@ -1415,26 +1415,21 @@ pub fn start_issue(n: &str) -> R<()> {
 
 /// Starts a session of issue `n` with the run's settings, and fails when it does not receive its first prompt within `PROMPT_LIMIT`.
 fn start_session(r: &Run, n: &str, reply: &str) -> R<()> {
-    let Some(s) = crate::start(n, reply, r.settings_for(n))? else {
+    let Some(s) = crate::start_auto(n, reply, r.settings_for(n))? else {
         return Ok(());
     };
     let secs = crate::wait_for_prompt(&s, PROMPT_LIMIT);
-    let attach = crate::attach_line(&s.session)?;
     if crate::state_file(&s.main, &s.session, "wait").exists() {
         let mut e = format!(
             "the session {} of #{n} received no first prompt within {secs} seconds; it still runs and takes a slot of max_sessions",
             s.session
         );
-        if let Some(a) = attach {
+        if let Some(a) = crate::attach_line(&s.session)? {
             e += &format!("\n  attach: {a}");
         }
         return Err(e);
     }
-    println!("started session: {}", s.session);
-    if let Some(a) = attach {
-        println!("{a}");
-    }
-    Ok(())
+    crate::print_started(&s)
 }
 
 /// `s10x _run restart <n>`: ends the running sessions that issue `n`'s session records name, then starts a new one.

@@ -386,7 +386,7 @@ fn main() {
         return version::print();
     };
     let r = match cmd {
-        Cmd::Next { n, settings, reply } => next(&n, &reply.join(" "), true, settings),
+        Cmd::Next { n, settings, reply } => next(&n, &reply.join(" "), settings),
         Cmd::Handoff { n, settings, reply } => handoff(&n, &reply.join(" "), settings),
         Cmd::List { status, s } => list(status.or(s).map(|x| x.0).unwrap_or_default()),
         Cmd::Info { n } => info::info(&n),
@@ -872,23 +872,19 @@ fn display_name(main: &Path, repo: &str, n: &str, issue: &str, reply: &str) -> S
     issue_ops::display(repo, n, state)
 }
 
-/// With `follow`, a terminal stays attached to the session and each one it hands off to.
+/// A terminal stays attached to the session and each one it hands off to.
 /// Each of `settings` that is given replaces the one remembered for the issue.
-fn next(n: &str, reply: &str, follow: bool, settings: Settings) -> R<()> {
+fn next(n: &str, reply: &str, settings: Settings) -> R<()> {
     let Some(s) = start(n, reply, settings)? else {
         return Ok(());
     };
-    println!("started session: {}", s.session);
-    let attach = attach_line(&s.session)?;
-    let tty = follow && io::stdin().is_terminal() && io::stdout().is_terminal();
-    if let (Some(a), false) = (&attach, tty) {
-        println!("{a}");
+    let tty = io::stdin().is_terminal() && io::stdout().is_terminal();
+    if tty && attach_line(&s.session)?.is_some() {
+        println!("started session: {}", s.session);
+        println!("worktree: {}", s.dir.display());
+        return follow(&s.main, n, s.session);
     }
-    println!("worktree: {}", s.dir.display());
-    if attach.is_some() && tty {
-        return self::follow(&s.main, n, s.session);
-    }
-    Ok(())
+    print_started(&s)
 }
 
 /// Attaches this terminal to `session`; each time the attached session ends because it handed off, attaches to the new one.
@@ -1038,6 +1034,30 @@ fn start(n: &str, reply: &str, settings: Settings) -> R<Option<Started>> {
     .map(Some)
 }
 
+/// As `start`, for a session that a run or `s10x triage` starts: its `.auto` file records that it takes a slot of `max_sessions`.
+fn start_auto(n: &str, reply: &str, settings: Settings) -> R<Option<Started>> {
+    let s = start(n, reply, settings)?;
+    if let Some(s) = &s {
+        write_file(&state_file(&s.main, &s.session, "auto"), "")?;
+    }
+    Ok(s)
+}
+
+/// Whether a run or `s10x triage` started `session`, or the session that handed off to it.
+fn started_by_s10x(main: &Path, session: &str) -> bool {
+    state_file(main, session, "auto").exists()
+}
+
+/// Prints the name of the started session, how to attach to it and its worktree.
+fn print_started(s: &Started) -> R<()> {
+    println!("started session: {}", s.session);
+    if let Some(attach) = attach_line(&s.session)? {
+        println!("{attach}");
+    }
+    println!("worktree: {}", s.dir.display());
+    Ok(())
+}
+
 /// Starts a new session running `/s10x:next`, waits until its Claude Code receives it, then records that the Stop hook ends this one.
 fn handoff(n: &str, reply: &str, settings: Settings) -> R<()> {
     if launcher()?.is_none() {
@@ -1050,6 +1070,10 @@ fn handoff(n: &str, reply: &str, settings: Settings) -> R<()> {
         .split(['\n', '\r'])
         .filter(|s| !s.is_empty())
         .collect();
+    // The new session takes over the slot of `max_sessions` this one has.
+    let main = main_dir(&env::current_dir().map_err(|e| e.to_string())?)?;
+    let auto = env::var("S10X_SESSION").is_ok_and(|s| started_by_s10x(&main, &s));
+    let start = if auto { start_auto } else { start };
     let Some(s) = start(n, &words.join(" "), settings)? else {
         return Ok(());
     };
@@ -1109,6 +1133,7 @@ fn unprompted_minutes(main: &Path, session: &str) -> Option<u64> {
 fn forget_sessions(main: &Path, n: &str) {
     for (_, session, _) in sessions(main, n) {
         fs::remove_file(state_file(main, &session, "wait")).ok();
+        fs::remove_file(state_file(main, &session, "auto")).ok();
     }
     fs::remove_file(state_file(main, n, "session")).ok();
 }
