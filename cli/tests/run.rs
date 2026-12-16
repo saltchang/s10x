@@ -854,6 +854,8 @@ fn only_a_session_that_s10x_started_takes_a_slot() {
     assert!(!out.contains("o/r#12"), "{out}");
 
     // The session that takes over keeps the slot.
+    // A session name holds the start time in seconds, so two sessions need different seconds.
+    std::thread::sleep(Duration::from_millis(1100));
     let (ok, out) = h.handoff(13, &first);
     assert!(ok, "{out}");
     let second = started(&out);
