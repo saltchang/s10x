@@ -761,16 +761,17 @@ fn other_s10x(t: &T) -> std::path::PathBuf {
     fs::canonicalize(p).unwrap()
 }
 
-fn update_path_first(t: &T, first: &[&Path]) -> (bool, String) {
-    run_path_first(t, first, &t.root, &["update"])
-}
-
 #[test]
 fn names_another_s10x_after_the_updated_one_and_keeps_it() {
     let t = setup();
     let other = other_s10x(&t);
     let exe = fs::canonicalize(cli(&t)).unwrap();
-    let (ok, out) = update_path_first(&t, &[exe.parent().unwrap(), other.parent().unwrap()]);
+    let (ok, out) = run_path_first(
+        &t,
+        &[exe.parent().unwrap(), other.parent().unwrap()],
+        &t.root,
+        &["update"],
+    );
     assert!(ok, "{out}");
     let before = format!(
         "another s10x is on PATH: {}; s10x update replaces only {}",
@@ -800,7 +801,12 @@ fn asks_to_change_path_when_another_s10x_comes_first() {
     let t = setup();
     let other = other_s10x(&t);
     let exe = fs::canonicalize(cli(&t)).unwrap();
-    let (ok, out) = update_path_first(&t, &[other.parent().unwrap(), exe.parent().unwrap()]);
+    let (ok, out) = run_path_first(
+        &t,
+        &[other.parent().unwrap(), exe.parent().unwrap()],
+        &t.root,
+        &["update"],
+    );
     assert!(ok, "{out}");
     assert!(
         out.contains(&format!(
@@ -822,7 +828,7 @@ fn asks_to_change_path_when_another_s10x_comes_first() {
 fn says_nothing_about_path_with_one_s10x() {
     let t = setup();
     let exe = fs::canonicalize(cli(&t)).unwrap();
-    let (ok, out) = update_path_first(&t, &[exe.parent().unwrap()]);
+    let (ok, out) = run_path_first(&t, &[exe.parent().unwrap()], &t.root, &["update"]);
     assert!(ok, "{out}");
     assert!(!out.contains("another s10x"), "{out}");
     assert!(!out.contains("PATH runs"), "{out}");

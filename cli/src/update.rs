@@ -101,7 +101,7 @@ pub fn update(release: Option<&str>, branch: Option<String>) -> R<()> {
             first.parent().unwrap_or(&first).display()
         );
     }
-    for p in others.iter().filter(|p| p.exists()) {
+    for p in &others {
         println!(
             "{} is still there; s10x update does not remove it. To remove it, run: {}",
             p.display(),

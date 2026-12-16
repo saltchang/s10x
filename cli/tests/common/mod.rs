@@ -271,7 +271,6 @@ impl T {
         fs::read_to_string(self.repo.join(file)).unwrap_or_default()
     }
 
-    /// Runs s10x without a terminal.
     /// Runs s10x with `first` before the rest of PATH.
     pub fn s10x_path_first(&self, first: &[&Path], dir: &Path, args: &[&str]) -> (bool, String) {
         let mut c = self.cmd(env!("CARGO_BIN_EXE_s10x"), dir);
@@ -280,6 +279,7 @@ impl T {
         output(c)
     }
 
+    /// Runs s10x without a terminal.
     pub fn s10x(&self, dir: &Path, args: &[&str]) -> (bool, String) {
         let mut c = self.cmd(env!("CARGO_BIN_EXE_s10x"), dir);
         c.args(args).stdin(Stdio::null());
@@ -358,7 +358,6 @@ fn text(out: &[u8], err: &[u8]) -> String {
     .replace('\r', "")
 }
 
-/// Runs `c` with `dirs` before the rest of its PATH.
 /// Puts `dirs` before the rest of the PATH of `c`.
 pub fn path_first(c: &mut Command, dirs: &[&Path]) {
     let rest = c
