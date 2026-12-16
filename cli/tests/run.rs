@@ -787,6 +787,7 @@ fn the_stop_hook_keeps_a_session_of_a_run_going_once_then_wakes_the_orchestrator
     // A new session, as any progress, ends the report.
     let (ok, out) = h.s10x(&["_run", "restart", "12"]);
     assert!(ok, "{out}");
+    h.running(12);
     session_at(&h, 12, 4_000_000_000);
     assert_eq!(h.wait(), "");
 }

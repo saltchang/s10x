@@ -1154,15 +1154,16 @@ fn ready() -> R<()> {
 
 /// `s10x _stop`, the Stop hook: when `handoff` recorded the Claude Code running this hook, starts `s10x _end` for it, detached, and returns.
 /// When the reply that ended the turn has no handoff note, it first asks Claude Code to continue once to print it.
+/// Without a handoff, `run::turn_ended` handles the sessions of a run.
 fn stop() -> R<()> {
     let mut input = String::new();
     io::stdin().read_to_string(&mut input).ok();
-    let compact: String = input.split_whitespace().collect();
+    let input: serde_json::Value = serde_json::from_str(&input).unwrap_or_default();
+    let again = input["stop_hook_active"].as_bool();
     // A Claude Code that does not send its last reply never gets a reminder.
-    let card_missing = compact.contains("\"stop_hook_active\":false")
-        && input
-            .split("\"last_assistant_message\"")
-            .nth(1)
+    let card_missing = again == Some(false)
+        && input["last_assistant_message"]
+            .as_str()
             .is_some_and(|reply| !reply.contains('🔁'));
     let dir = handoff_dir()?;
     let mut pid = std::os::unix::process::parent_id().to_string();
@@ -1200,7 +1201,14 @@ fn stop() -> R<()> {
             _ => break,
         }
     }
-    Ok(())
+    // Background work or a scheduled prompt wakes the session again, so the turn's end is only a pause.
+    let pauses = ["background_tasks", "session_crons"]
+        .iter()
+        .any(|k| input[*k].as_array().is_some_and(|a| !a.is_empty()));
+    match again {
+        Some(again) if !pauses => run::turn_ended(again),
+        _ => Ok(()),
+    }
 }
 
 /// `s10x _end <pid> [attach]`: ends the Claude Code `pid`, then sends `attach` and Enter to the shell it returns to.
@@ -1882,6 +1890,7 @@ fn clean_up(
     fs::remove_file(state_file(main, n, "model")).ok();
     fs::remove_file(state_file(main, n, "start")).ok();
     fs::remove_file(state_file(main, n, "limited")).ok();
+    fs::remove_file(state_file(main, n, run::IDLE)).ok();
     if wt.exists() {
         found = true;
         let w = path_str(wt)?;
