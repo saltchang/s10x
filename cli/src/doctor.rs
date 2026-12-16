@@ -156,6 +156,7 @@ pub fn doctor() -> R<()> {
         }),
         Err(e) => show("s10x plugin", fail(e, fix)),
     }
+    show("s10x on PATH", path_check());
     show(
         "secret scanner",
         match run(&main, "gitleaks", &["version"]) {
@@ -216,6 +217,29 @@ fn manual_check() -> Res {
     Unsupported(format!(
         "{why}; run claude in a zmx session instead, or start it with s10x next"
     ))
+}
+
+/// Whether PATH has at most one s10x; with more, an older one can run instead of the one `s10x update` updated.
+fn path_check() -> Res {
+    let found = crate::update::on_path();
+    match found.as_slice() {
+        [] => Pass("no s10x on PATH".into()),
+        [one] => Pass(one.display().to_string()),
+        _ => {
+            let paths: Vec<String> = found.iter().map(|p| p.display().to_string()).collect();
+            let fixes: Vec<String> = found
+                .iter()
+                .map(|p| format!("{} with {}", p.display(), crate::update::removal(p)))
+                .collect();
+            fail(
+                format!(
+                    "PATH has more than one s10x: {}; PATH runs the first",
+                    paths.join(", ")
+                ),
+                format!("remove each s10x you do not use: {}", fixes.join("; ")),
+            )
+        }
+    }
 }
 
 /// An error whose text ends in a fix line, as a failed check.

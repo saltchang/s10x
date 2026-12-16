@@ -228,11 +228,10 @@ impl T {
 
     pub fn cmd(&self, prog: &str, dir: &Path) -> Command {
         let mut c = Command::new(prog);
-        let path = format!(
-            "{}:{}",
-            self.root.join("bin").display(),
-            env::var("PATH").unwrap()
-        );
+        // An s10x installed on this machine would be a second s10x on PATH in every test.
+        let path = env::var_os("PATH").unwrap();
+        let system = env::split_paths(&path).filter(|d| !d.join("s10x").exists());
+        let path = env::join_paths(std::iter::once(self.root.join("bin")).chain(system)).unwrap();
         c.current_dir(dir)
             .env("PATH", path)
             .env("HOME", self.root.join("home"))
@@ -270,6 +269,14 @@ impl T {
 
     pub fn read(&self, file: &str) -> String {
         fs::read_to_string(self.repo.join(file)).unwrap_or_default()
+    }
+
+    /// Runs s10x with `first` before the rest of PATH.
+    pub fn s10x_path_first(&self, first: &[&Path], dir: &Path, args: &[&str]) -> (bool, String) {
+        let mut c = self.cmd(env!("CARGO_BIN_EXE_s10x"), dir);
+        path_first(&mut c, first);
+        c.args(args).stdin(Stdio::null());
+        output(c)
     }
 
     /// Runs s10x without a terminal.
@@ -349,6 +356,20 @@ fn text(out: &[u8], err: &[u8]) -> String {
         String::from_utf8_lossy(err)
     )
     .replace('\r', "")
+}
+
+/// Puts `dirs` before the rest of the PATH of `c`.
+pub fn path_first(c: &mut Command, dirs: &[&Path]) {
+    let rest = c
+        .get_envs()
+        .find(|(k, _)| *k == "PATH")
+        .and_then(|(_, v)| v.map(|v| v.to_os_string()))
+        .unwrap_or_default();
+    let dirs = dirs
+        .iter()
+        .map(|d| d.to_path_buf())
+        .chain(env::split_paths(&rest));
+    c.env("PATH", env::join_paths(dirs).unwrap());
 }
 
 fn output(mut c: Command) -> (bool, String) {

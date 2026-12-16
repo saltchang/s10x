@@ -971,3 +971,44 @@ fn checks_the_plugin_for_the_agent_profiles_init_writes() {
         );
     }
 }
+
+// PATH 上的 s10x
+
+#[test]
+fn reports_every_s10x_on_path() {
+    let t = configured();
+    let mut dirs = Vec::new();
+    for d in ["a", "b"] {
+        let dir = t.root.join(d);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::copy(env!("CARGO_BIN_EXE_s10x"), dir.join("s10x")).unwrap();
+        dirs.push(std::fs::canonicalize(dir).unwrap());
+    }
+    let first: Vec<&std::path::Path> = dirs.iter().map(|d| d.as_path()).collect();
+    let (ok, out) = t.s10x_path_first(&first, &t.repo, &["doctor"]);
+    assert!(!ok, "{out}");
+    let (a, b) = (dirs[0].join("s10x"), dirs[1].join("s10x"));
+    let line = item(&out, "s10x on PATH");
+    assert!(
+        line.starts_with(&format!(
+            "✗ s10x on PATH: PATH has more than one s10x: {}, {}; PATH runs the first",
+            a.display(),
+            b.display()
+        )),
+        "{out}"
+    );
+    assert!(line.contains(&format!("rm {}", b.display())), "{out}");
+}
+
+#[test]
+fn passes_with_one_s10x_on_path() {
+    let t = configured();
+    let dir = std::fs::canonicalize(t.root.join("bin")).unwrap();
+    std::fs::copy(env!("CARGO_BIN_EXE_s10x"), dir.join("s10x")).unwrap();
+    let (ok, out) = doctor(&t);
+    assert!(ok, "{out}");
+    assert_eq!(
+        item(&out, "s10x on PATH").trim_end(),
+        format!("✓ s10x on PATH ({})", dir.join("s10x").display())
+    );
+}
