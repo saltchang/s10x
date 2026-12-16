@@ -1,7 +1,7 @@
 // Integration tests for `s10x run`, `s10x board` and the `s10x _run` commands: a fake gh serves the board and the
 // run's issues as GraphQL JSON and saves what the CLI posts, and a launcher records each prompt instead of starting claude.
 mod common;
-use common::{session, T};
+use common::{output, session, T};
 use serde_json::{json, Value};
 use std::{
     fs,
@@ -707,6 +707,75 @@ fn restart_ends_the_sessions_of_the_issue_and_starts_a_new_one() {
     assert_eq!(h.launched().trim(), "/s10x:next 12");
     let (ok, out) = h.s10x(&["_run", "restart", "99"]);
     assert!(!ok && out.contains("not on the list"), "{out}");
+}
+
+/// An open run whose issue #12 waits at a gate card, with two running sessions of #12, `first` and `second`, and one of #13.
+fn waiting_with_sessions() -> (H, [u32; 3]) {
+    let mut h = H::new();
+    let i = h.add(issue(12, "Twelve", "o", &["stage:building", "needs:human"]));
+    card(i, 7, "o", false);
+    h.add(issue(13, "Thirteen", "o", &["stage:building"]));
+    let auth = h.file("auth.toml", "reply = [\"gate\"]\n");
+    h.start(&["--authorization", &auth], &[12, 13]);
+    h.t.gh("view_12", "OPEN o stage:building,needs:human");
+    h.forget_launches();
+    let pids = [(12, "first"), (12, "second"), (13, "other")].map(|(n, name)| {
+        let c = session(&h.t.repo, n, name, true);
+        let pid = c.id();
+        h.children.push(c);
+        pid
+    });
+    (h, pids)
+}
+
+/// Whether the stand-in session `pid` still runs; one that ended stays a zombie of this test.
+fn runs(pid: u32) -> bool {
+    let o = std::process::Command::new("ps")
+        .args(["-o", "stat=", "-p", &pid.to_string()])
+        .output()
+        .unwrap();
+    let stat = String::from_utf8(o.stdout).unwrap();
+    !stat.trim().is_empty() && !stat.starts_with('Z')
+}
+
+#[test]
+fn a_reply_to_a_card_ends_the_other_sessions_of_the_issue() {
+    for orchestrator in [true, false] {
+        let (h, pids) = waiting_with_sessions();
+        let grounds = h.file("grounds.md", "All conditions pass.\n");
+        let (ok, out) = if orchestrator {
+            h.s10x(&["_run", "reply", "12", &grounds, "approve"])
+        } else {
+            h.s10x(&["next", "12", "approve"])
+        };
+        assert!(ok, "{out}");
+        assert!(
+            out.contains("ended session: first\n") && out.contains("ended session: second\n"),
+            "{out}"
+        );
+        assert_eq!(pids.map(runs), [false, false, true], "{out}");
+        assert_eq!(h.launched().trim(), "/s10x:next 12 approve");
+    }
+}
+
+#[test]
+fn a_reply_never_ends_the_session_that_sends_it() {
+    let (h, pids) = waiting_with_sessions();
+    let mut c = h.t.cmd(env!("CARGO_BIN_EXE_s10x"), &h.t.repo);
+    c.args(["next", "12", "approve"])
+        .env("S10X_SESSION", "second");
+    let (ok, out) = output(c);
+    assert!(ok, "{out}");
+    assert_eq!(pids.map(runs), [false, true, true], "{out}");
+    assert_eq!(h.launched().trim(), "/s10x:next 12 approve");
+}
+
+#[test]
+fn printing_a_card_without_a_reply_ends_no_session() {
+    let (h, pids) = waiting_with_sessions();
+    let (ok, out) = h.s10x(&["next", "12"]);
+    assert!(ok, "{out}");
+    assert_eq!(pids.map(runs), [true; 3], "{out}");
 }
 
 /// Runs `s10x _run restart 12` for an issue whose latest card has `comments` after it, and returns the prompt of the new session.
