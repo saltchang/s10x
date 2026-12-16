@@ -1,7 +1,7 @@
 // Integration tests for `s10x run`, `s10x board` and the `s10x _run` commands: a fake gh serves the board and the
 // run's issues as GraphQL JSON and saves what the CLI posts, and a launcher records each prompt instead of starting claude.
 mod common;
-use common::{session, T};
+use common::{auto, output, session, T};
 use serde_json::{json, Value};
 use std::{
     fs,
@@ -184,6 +184,15 @@ impl H {
         self.t.s10x(&self.t.repo, args)
     }
 
+    /// Hands issue `n` over from its session `name`.
+    fn handoff(&self, n: u64, name: &str) -> (bool, String) {
+        self.serve();
+        let mut c = self.t.cmd(env!("CARGO_BIN_EXE_s10x"), &self.t.repo);
+        c.args(["handoff", &n.to_string()])
+            .env("S10X_SESSION", name);
+        output(c)
+    }
+
     /// Runs s10x as a session of issue `n` runs a hook, with `S10X_ISSUE` set.
     fn hook(&self, n: u64, args: &[&str]) -> (bool, String) {
         self.serve();
@@ -239,10 +248,15 @@ impl H {
         p.to_str().unwrap().to_string()
     }
 
-    /// Records a running session of issue `n` on this machine.
+    /// Records a running session of issue `n` on this machine, which a run started.
     fn running(&mut self, n: u64) {
-        let c = session(&self.t.repo, n, &format!("r-{n}-x"), true);
-        self.children.push(c);
+        self.record(n, &format!("r-{n}-x"));
+        auto(&self.t.repo, &format!("r-{n}-x"));
+    }
+
+    /// Records the running session `name` of issue `n`; without a record of who started it, the requester did.
+    fn record(&mut self, n: u64, name: &str) {
+        self.children.push(session(&self.t.repo, n, name, true));
     }
 
     fn default_authorization(&self) -> PathBuf {
@@ -765,6 +779,7 @@ fn other_repo(h: &mut H, n: u64) {
     let dir = h.t.root.join("other");
     h.t.sh(&h.t.root, "git init -q other && git -C other remote add origin https://github.com/o/q.git && echo \"$PWD/other\" >> home/.config/s10x/repos");
     h.children.push(session(&dir, n, &format!("q-{n}-x"), true));
+    auto(&dir, &format!("q-{n}-x"));
 }
 
 /// The GitHub time `minutes` ago.
@@ -804,6 +819,56 @@ fn the_session_of_a_closed_issue_of_another_repo_takes_no_slot() {
     let (ok, out) = h.s10x(&["_run", "start", "13"]);
     assert!(ok, "{out}");
     assert_eq!(h.launched().trim(), "/s10x:next 13");
+}
+
+/// The session name that the command printed.
+fn started(out: &str) -> String {
+    out.lines()
+        .find_map(|l| l.strip_prefix("started session: "))
+        .unwrap_or_else(|| panic!("{out}"))
+        .to_string()
+}
+
+#[test]
+fn only_a_session_that_s10x_started_takes_a_slot() {
+    let mut h = H::new();
+    h.t.profile(&format!("{LAUNCHER}max_sessions = 1\n"));
+    h.add(issue(12, "Twelve", "o", &["stage:building"]));
+    h.add(issue(13, "Thirteen", "o", &[]));
+    h.add(issue(14, "Fourteen", "o", &[]));
+    h.start(&[], &[12, 13, 14]);
+    // The requester started this one with `s10x next`.
+    let (ok, out) = h.s10x(&["next", "12"]);
+    assert!(ok, "{out}");
+    h.record(12, &started(&out));
+    let (ok, out) = h.s10x(&["_run", "start", "13"]);
+    assert!(ok, "{out}");
+
+    let first = started(&out);
+    h.record(13, &first);
+    let (ok, out) = h.s10x(&["_run", "start", "14"]);
+    assert!(
+        !ok && out.contains(&format!("o/r#13 session {first}: ")),
+        "{out}"
+    );
+    assert!(!out.contains("o/r#12"), "{out}");
+
+    // The session that takes over keeps the slot.
+    let (ok, out) = h.handoff(13, &first);
+    assert!(ok, "{out}");
+    let second = started(&out);
+    assert_ne!(first, second);
+    h.record(13, &second);
+    let (ok, out) = h.s10x(&["_run", "start", "14"]);
+    assert!(
+        !ok && out.contains(&format!("o/r#13 session {second}: ")),
+        "{out}"
+    );
+
+    // The requester takes the issue over.
+    h.record(13, "r-13-manual");
+    let (ok, out) = h.s10x(&["_run", "start", "14"]);
+    assert!(ok, "{out}");
 }
 
 #[test]
