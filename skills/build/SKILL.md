@@ -83,7 +83,7 @@ Commit when you see fit. Write `Refs #<n>` in each commit message, and the compl
 ## 5. Sync and post the Gate card
 
 1. Run `git fetch origin`. When `s10x/<n>` lacks a commit of `origin/<default>`, merge `origin/<default>` into it. When the merge has conflicts, resolve them, commit and return to step 4 of section 4.
-2. Mark the PR ready for review and push with the `s10x:post` skill. When the repo has CI, wait for the checks, both as that skill says. When a check fails, fix it. When the fix changes a file, return to step 4 of section 4. When it only rewrites commits, do this step again. When you cannot fix it, or the time runs out, post an exception card. It has what the command printed and the link of each failed check. Its only option is waiting for the checks again.
+2. Mark the PR ready for review and push with the `s10x:post` skill. When the repo has CI, wait for the checks, both as that skill says. When a check fails, fix it. When the fix, or another session's commit that you added, changes a file, return to step 4 of section 4. When it only rewrites commits, do this step again. When you cannot fix it, or the time runs out, post an exception card. It has what the command printed and the link of each failed check. Its only option is waiting for the checks again.
 3. Run `git fetch origin` again. When `origin/<default>` has a new commit, return to step 1.
 4. Post the card with the `s10x:post` skill. In the session, give the PR URL instead of the comment URL.
 
