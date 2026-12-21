@@ -16,7 +16,7 @@ The Gate card is the only card every issue gets. Post an exception card (section
 
 Decide everything else yourself. Write each decision the requester may want to overturn, with one reason, in the message of the commit that carries it out.
 
-When you need to rewrite commits you already pushed, such as when CI rejects a commit message, do it without asking the requester. Force-push `s10x/<n>` with the `s10x:post` skill.
+When you need to rewrite commits you already pushed to `s10x/<n>`, such as when CI rejects a commit message, do it without asking the requester. Force-push only that branch, with the `s10x:post` skill.
 
 ## 1. Set up
 
