@@ -14,6 +14,7 @@ Build is the stage where s10x does an issue's work. `/s10x:next <n>` runs it for
 - `build-test-resources`: names each branch pushed only for evidence `s10x/<n>-<name>`. Once build has the evidence, it deletes such branches and the other test resources, and lists them with their state under `Verification` in the delivery report.
 - `build-features`: when the change affects what a user sees, updates the files in `docs/features/`.
 - `build-sync`: before the Gate card, merges the new commits of the default branch into the branch. When the repo has CI, it waits until every check on the pull request head passes, and fixes a failed check itself. It posts an exception card only when it cannot fix the check.
+- `build-force-push`: when a commit already pushed to `s10x/<n>` needs a rewrite, such as a commit message that CI rejects, rewrites it and force-pushes `s10x/<n>` without asking the requester. When the remote branch has a commit that the session does not know, git rejects the force push and the commit stays. Build never force-pushes a protected branch, such as the default branch.
 - `build-gate`: marks the pull request ready and posts the Gate card.
 - `build-not-tested`: when the verification report marks items as not tested, posts no exception card for them. The Gate card lists them after its first line, each with its reason, and approving accepts them.
 - `build-after-release`: asks the requester nothing about a test after the release. The Gate card lists each such test as a read-only command.
