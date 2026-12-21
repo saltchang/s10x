@@ -43,6 +43,12 @@ Paths in this section are relative to the repo's main working tree, even when yo
 
 Make the smallest change that meets the completion conditions. Mark each deliberate simplification that may need work later with a `shortcut:` comment that states its limit.
 
+When the issue adds or changes a screen, make the screen design before you write production code. A screen is a GUI, or a terminal program that redraws the whole screen. The screen design shows each such screen with made-up data.
+
+1. Make the screen design in the form the repo's instructions under `## s10x: build` set. When they set none, make one static page and save a screenshot of the whole page as `.s10x/evidence/<n>/design.png`.
+2. Commit the screen design before any production code. Go on without waiting for approval.
+3. When the repo's instructions set no form, delete the static page in a later commit, before section 4.
+
 When the change adds or changes a type, a function signature or a module boundary, design it before you write code:
 
 1. Trace every part of the system the change touches, including its callers.
@@ -85,7 +91,7 @@ Commit when you see fit. Write `Refs #<n>` in each commit message, and the compl
 1. Run `git fetch origin`. When `s10x/<n>` lacks a commit of `origin/<default>`, merge `origin/<default>` into it. Never rebase or force push. When the merge has conflicts, resolve them, commit and return to step 4 of section 4.
 2. Mark the PR ready for review and push with the `s10x:post` skill. When the repo has CI, wait for the checks, both as that skill says. When a check fails, fix it. When the fix adds a commit, return to step 4 of section 4. When you cannot fix it, or the time runs out, post an exception card. It has what the command printed and the link of each failed check. Its only option is waiting for the checks again.
 3. Run `git fetch origin` again. When `origin/<default>` has a new commit, return to step 1.
-4. Post the card with the `s10x:post` skill. In the session, give the PR URL instead of the comment URL.
+4. Post the card with the `s10x:post` skill. In the session, give the PR URL instead of the comment URL. The screen design's link is the one the repo's instructions set. When they set none, it is the image URL of `design.png` in the PR description.
 
 Card template:
 
@@ -97,6 +103,7 @@ Not tested (<number>). Approving accepts them as not tested:   (only when the ve
 ⚠️ This repo has no CI. Approving also agrees to merge without CI   (only when the repo has no CI, as the `s10x:post` skill defines it)
 Goal as the AI understands it: <one sentence on the requester's goal and the problem it solves>
 Next step: open the delivery report and check each change with its evidence: [delivery report](<PR URL>)
+Screen design: [screen design](<link>)   (only when the issue adds or changes a screen)
 Please check:
 - [ ] Completion conditions are met:
   - <one line per completion condition that is neither not tested nor a test after the release, with its result on the app>
