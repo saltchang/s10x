@@ -29,7 +29,7 @@ Paths in this section are relative to the repo's main working tree, even when yo
    - Merge `origin/<default>` into `s10x/<n>` and resolve the conflicts. Commit and push with the `s10x:post` skill.
 6. Continue by the reply:
    - When the last card is an exception card from this skill, read the reply by the `s10x:post` skill's rules. Under `Decided` in the issue body, record only what the requester decided, in the words of the option the reply picks or of the reply. After `approve`, write that the requester took the AI's recommendation.
-   - In every other case, the reply is feedback. When it is unclear, post an exception card whose options are readings of it. Otherwise apply it on the same branch, commit and push with the `s10x:post` skill. Then run every step of section 4, however small the change is. In its step 5, give the `s10x:review` skill the `Based on` commit of the last Gate card as the base commit.
+   - In every other case, the reply is feedback. When it is unclear, post an exception card whose options are readings of it. Otherwise apply it on the same branch as section 3 says, commit and push with the `s10x:post` skill. Then run every step of section 4, however small the change is. In its step 5, give the `s10x:review` skill the `Based on` commit of the last Gate card as the base commit.
    - With no reply, read the commits on `s10x/<n>` and the next step in the status comment. With no commit, continue from section 2. With every completion condition done, continue from section 4. Otherwise continue section 3 from the first completion condition not done.
 
 ## 2. Understand the request
@@ -43,11 +43,11 @@ Paths in this section are relative to the repo's main working tree, even when yo
 
 Make the smallest change that meets the completion conditions. Mark each deliberate simplification that may need work later with a `shortcut:` comment that states its limit.
 
-When the issue adds or changes a screen, make the screen design before you write production code. A screen is a GUI, or a terminal program that redraws the whole screen. The screen design shows each such screen with made-up data.
+When the issue or the feedback adds or changes a screen, start with the screen design. A screen is a GUI, or a terminal program that redraws the whole screen. The screen design shows each such screen with made-up data.
 
 1. Make the screen design in the form the repo's instructions under `## s10x: build` set. When they set none, make one static page and save a screenshot of the whole page as `.s10x/evidence/<n>/design.png`.
 2. Commit the screen design before any production code. Go on without waiting for approval.
-3. When the repo's instructions set no form, delete the static page in a later commit, before section 4.
+3. Write the production code in its own files. When you made a static page, delete it in a later commit, before section 4.
 
 When the change adds or changes a type, a function signature or a module boundary, design it before you write code:
 
@@ -91,7 +91,7 @@ Commit when you see fit. Write `Refs #<n>` in each commit message, and the compl
 1. Run `git fetch origin`. When `s10x/<n>` lacks a commit of `origin/<default>`, merge `origin/<default>` into it. Never rebase or force push. When the merge has conflicts, resolve them, commit and return to step 4 of section 4.
 2. Mark the PR ready for review and push with the `s10x:post` skill. When the repo has CI, wait for the checks, both as that skill says. When a check fails, fix it. When the fix adds a commit, return to step 4 of section 4. When you cannot fix it, or the time runs out, post an exception card. It has what the command printed and the link of each failed check. Its only option is waiting for the checks again.
 3. Run `git fetch origin` again. When `origin/<default>` has a new commit, return to step 1.
-4. Post the card with the `s10x:post` skill. In the session, give the PR URL instead of the comment URL. The screen design's link is the one the repo's instructions set. When they set none, it is the image URL of `design.png` in the PR description.
+4. Post the card with the `s10x:post` skill. In the session, give the PR URL instead of the comment URL. The screen design's link is the one the repo's instructions set. When they set no link, it is the image URL of `design.png` in the PR description. When there is no `design.png`, it is the design file's URL at the PR head commit.
 
 Card template:
 
