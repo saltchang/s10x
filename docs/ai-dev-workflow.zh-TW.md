@@ -132,7 +132,7 @@ profile 有 `send` 時，CLI 在改階段與貼卡時，把目前 session 的顯
 
 - 範本只填入 s10x 自己產生的值，不填 issue 標題、內文或你的回覆。這樣可以避免有人在 issue 裡夾帶指令，也避免 shell 執行回覆裡的字元。
 - launcher 依 profile 的設定取出 session 需要的憑證。launcher 把憑證交給 session。
-- s10x 不設定 AI 工具的權限。權限由 AI 工具自己的設定管理。s10x 自己不 force push，所以兩個 session 同時 push 時，git 會拒絕後到的那一個。
+- s10x 不設定 AI 工具的權限。權限由 AI 工具自己的設定管理。兩個 session 同時 push 時，git 會拒絕後到的那一個。只有 build 會 force push，而且只推自己的工作 branch `s10x/<編號>`。build 需要改寫已經 push 的 commit 時，例如修正 CI 拒絕的 commit message，不問你就 force push。遠端 branch 有這個 session 不知道的 commit 時，git 會拒絕這次 force push，那個 commit 會留著。s10x 不 force push 受保護的 branch，例如預設 branch。
 - profile 沒設 launcher 時，s10x 在目前的終端機啟動 session。`s10x doctor` 會把沒設 launcher 列為 ✗。互動式 session 做完不會自動結束。你要自己離開 session，才能在同一個終端機執行其他指令。沒有終端機時，例如 AI 用 Bash 工具執行 `s10x next`，s10x 不在目前的終端機啟動 session。這時 s10x 說明原因。`s10x next` 以失敗結束。launcher 在目前的終端機啟動 session 時也一樣。launcher 回傳成功、但新的 session 10 秒內沒有刪除這張 issue 的 prompt 檔時，s10x 自己刪除 prompt 檔，讓晚啟動的 session 不再啟動 Claude Code。接著 s10x 說明 session 沒有啟動。`s10x next` 以失敗結束。
 
 **從手機操作**：Claude Code 的 Remote Control 可以從網頁或手機操作某台機器上的 session。launcher 讓每個新的 session 都開啟 Remote Control，這些 session 就會出現在網頁的 session 清單上。人在外面、只有手機時：

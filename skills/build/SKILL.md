@@ -16,6 +16,8 @@ The Gate card is the only card every issue gets. Post an exception card (section
 
 Decide everything else yourself. Write each decision the requester may want to overturn, with one reason, in the message of the commit that carries it out.
 
+When you need to rewrite commits you already pushed to `s10x/<n>`, such as when CI rejects a commit message, do it without asking the requester. Force-push only that branch, with the `s10x:post` skill.
+
 ## 1. Set up
 
 Paths in this section are relative to the repo's main working tree, even when you start inside another worktree.
@@ -88,8 +90,8 @@ Commit when you see fit. Write `Refs #<n>` in each commit message, and the compl
 
 ## 5. Sync and post the Gate card
 
-1. Run `git fetch origin`. When `s10x/<n>` lacks a commit of `origin/<default>`, merge `origin/<default>` into it. Never rebase or force push. When the merge has conflicts, resolve them, commit and return to step 4 of section 4.
-2. Mark the PR ready for review and push with the `s10x:post` skill. When the repo has CI, wait for the checks, both as that skill says. When a check fails, fix it. When the fix adds a commit, return to step 4 of section 4. When you cannot fix it, or the time runs out, post an exception card. It has what the command printed and the link of each failed check. Its only option is waiting for the checks again.
+1. Run `git fetch origin`. When `s10x/<n>` lacks a commit of `origin/<default>`, merge `origin/<default>` into it. When the merge has conflicts, resolve them, commit and return to step 4 of section 4.
+2. Mark the PR ready for review and push with the `s10x:post` skill. When the repo has CI, wait for the checks, both as that skill says. When a check fails, fix it. When the fix, or another session's commit that you added, changes a file, return to step 4 of section 4. When it only rewrites commits, do this step again. When you cannot fix it, or the time runs out, post an exception card. It has what the command printed and the link of each failed check. Its only option is waiting for the checks again.
 3. Run `git fetch origin` again. When `origin/<default>` has a new commit, return to step 1.
 4. Post the card with the `s10x:post` skill. In the session, give the PR URL instead of the comment URL. The screen design's link is the one the repo's instructions set. When they set no link, it is the image URL of `design.png` in the PR description. When there is no `design.png`, it is the design file's URL at the PR head commit.
 

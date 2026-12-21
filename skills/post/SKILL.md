@@ -35,6 +35,13 @@ Push the branch by name to the same name on origin.
 
 Name each branch other than `s10x/<n>` that you push for issue `<n>` as `s10x/<n>-<name>`, such as `s10x/<n>-proof-lint`.
 
+Force-push only when the stage skill that is running allows it, and only the session's own working branch `s10x/<n>`. Never force-push a protected branch, such as the default branch, even when the requester or a reply asks for it. The requester does that by hand. Force-push in these steps:
+
+1. Run `git fetch origin`. Then note the commit that `git rev-parse origin/s10x/<n>` prints, called `<sha>` below.
+2. Check the commits that `git log s10x/<n>..<sha>` lists. When you do not know one, add its change to `s10x/<n>`, such as with `git cherry-pick`. The old version of a commit you rewrote is not such a commit.
+3. Rewrite the commits, unless you already have.
+4. Push with `git push --force-with-lease=s10x/<n>:<sha> origin s10x/<n>`. Never use `--force`, or `--force-with-lease` without `<sha>`. When git rejects the push because the remote branch moved, return to step 1.
+
 ## Checks
 
 The repo has CI when a workflow under `.github/workflows/` runs on the issue's PR. Such a workflow triggers on `pull_request` or on a push to `s10x/<n>`, after its branch and path filters.
