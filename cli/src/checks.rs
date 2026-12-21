@@ -14,6 +14,9 @@ const TIMED_OUT: i32 = 124;
 const INTERVAL: Duration = Duration::from_secs(15);
 /// The limit of the first `gh` call, and the least any later call gets, so the wait ends at most this long after the time limit.
 const MIN_CALL: Duration = Duration::from_secs(10);
+/// How long a skipped check stays pending. CI may skip a check on a draft PR and run it a few seconds after the PR becomes ready.
+/// The time a check was skipped cannot tell the two apart: the skip of a push made just before `gh pr ready` can appear after it.
+const SKIP_GRACE: Duration = Duration::from_secs(60);
 
 #[derive(Debug, PartialEq)]
 enum Verdict {
@@ -47,7 +50,8 @@ fn parse(json: &str) -> R<Vec<Check>> {
 }
 
 /// Pending until there is a check and each workflow in `workflows` has one; then any failed or cancelled check fails.
-fn verdict(checks: &[Check], workflows: &[String]) -> Verdict {
+/// `waited` is the time since the wait started. Before [`SKIP_GRACE`], a skipped check is pending too.
+fn verdict(checks: &[Check], workflows: &[String], waited: Duration) -> Verdict {
     if checks.is_empty()
         || !workflows
             .iter()
@@ -60,6 +64,8 @@ fn verdict(checks: &[Check], workflows: &[String]) -> Verdict {
         .any(|c| c.bucket == "fail" || c.bucket == "cancel")
     {
         Verdict::Fail
+    } else if waited < SKIP_GRACE && checks.iter().any(|c| c.bucket == "skipping") {
+        Verdict::Pending
     } else {
         Verdict::Pass
     }
@@ -111,12 +117,13 @@ fn fetch(dir: &Path, pr: &str, limit: Duration) -> R<Vec<Check>> {
 /// Waits at most `minutes`, prints each check's name and result, and returns the exit code: 0 when all pass, 1 when one fails, [`TIMED_OUT`] otherwise.
 /// An error on the first `gh` call ends the wait; a later one is retried until the time limit.
 pub fn wait(dir: &Path, pr: &str, minutes: u64, workflows: &[String]) -> R<i32> {
-    let end = Instant::now() + Duration::from_secs(minutes * 60);
+    let start = Instant::now();
+    let end = start + Duration::from_secs(minutes * 60);
     let call_limit = || end.saturating_duration_since(Instant::now()).max(MIN_CALL);
     let mut checks = fetch(dir, pr, MIN_CALL)?;
     let mut error = None;
     loop {
-        let v = verdict(&checks, workflows);
+        let v = verdict(&checks, workflows, start.elapsed());
         let left = end.saturating_duration_since(Instant::now());
         if v != Verdict::Pending || left.is_zero() {
             for c in &checks {
@@ -156,11 +163,19 @@ mod tests {
     }
 
     #[test]
-    fn passes_when_every_check_passes_or_skips() {
+    fn passes_at_once_when_every_check_passes() {
+        let c = checks(r#"[{"name":"a","bucket":"pass","workflow":"ci"}]"#);
+        assert_eq!(verdict(&c, &["ci".into()], Duration::ZERO), Verdict::Pass);
+    }
+
+    #[test]
+    fn a_skipped_check_passes_only_after_the_grace_time() {
         let c = checks(
             r#"[{"name":"a","bucket":"pass","workflow":"ci","link":"l"},{"name":"b","bucket":"skipping","workflow":"ci","link":"l"}]"#,
         );
-        assert_eq!(verdict(&c, &["ci".into()]), Verdict::Pass);
+        let v = |waited| verdict(&c, &["ci".into()], waited);
+        assert_eq!(v(SKIP_GRACE - Duration::from_secs(1)), Verdict::Pending);
+        assert_eq!(v(SKIP_GRACE), Verdict::Pass);
     }
 
     #[test]
@@ -169,7 +184,7 @@ mod tests {
             let c = checks(&format!(
                 r#"[{{"name":"a","bucket":"pass","workflow":"ci"}},{{"name":"b","bucket":"{b}","workflow":"ci"}}]"#
             ));
-            assert_eq!(verdict(&c, &[]), Verdict::Fail);
+            assert_eq!(verdict(&c, &[], SKIP_GRACE), Verdict::Fail);
         }
     }
 
@@ -178,13 +193,16 @@ mod tests {
         let c = checks(
             r#"[{"name":"a","bucket":"fail","workflow":"ci"},{"name":"b","bucket":"pending","workflow":"ci"}]"#,
         );
-        assert_eq!(verdict(&c, &[]), Verdict::Pending);
-        assert_eq!(verdict(&checks("[]"), &[]), Verdict::Pending);
+        assert_eq!(verdict(&c, &[], SKIP_GRACE), Verdict::Pending);
+        assert_eq!(verdict(&checks("[]"), &[], SKIP_GRACE), Verdict::Pending);
     }
 
     #[test]
     fn pending_until_each_named_workflow_has_a_check() {
         let c = checks(r#"[{"name":"a","bucket":"pass","workflow":"ci"}]"#);
-        assert_eq!(verdict(&c, &["ci".into(), "lint".into()]), Verdict::Pending);
+        assert_eq!(
+            verdict(&c, &["ci".into(), "lint".into()], SKIP_GRACE),
+            Verdict::Pending
+        );
     }
 }
