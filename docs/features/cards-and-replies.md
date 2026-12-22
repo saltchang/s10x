@@ -6,6 +6,7 @@ s10x stops only at cards. A card is an issue comment that asks the requester for
 
 - `card-wait`: when `/s10x:next <n>` has no reply, prints the whole card that waits for a reply, then waits.
 - `card-outdated`: when a new card is posted, minimizes the earlier cards of the same stage as outdated.
+- `card-label`: when a card cannot be posted or `needs:human` cannot be added, posts no card and leaves the labels as they were. A second run then posts one card.
 - `card-scan`: scans a card or reply with gitleaks before posting it. When it finds a secret, it posts nothing.
 - `reply-record`: writes the reply as an issue comment before acting on it. It records only replies from approvers.
 - `reply-exception`: `pick N` picks option N, and `approve` picks the recommended option. Then it removes `needs:human`.
