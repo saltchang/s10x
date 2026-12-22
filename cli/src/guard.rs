@@ -28,7 +28,7 @@ pub fn guard() -> R<()> {
     let command = v["tool_input"]["command"]
         .as_str()
         .ok_or("cannot parse the hook's input: it has no command")?;
-    let parsed = resolve(words(command));
+    let parsed = resolve(with_inner_commands(words(command)));
     let words: Vec<String> = parsed.iter().map(|w| w.text.clone()).collect();
     let dirs = dirs(Path::new(v["cwd"].as_str().unwrap_or(".")), &words);
     let named = |name: &str| {
@@ -455,6 +455,22 @@ fn words(command: &str) -> Vec<Word> {
                 }
             }
         }
+    }
+    out
+}
+
+/// The words, and after each quoted text that a shell runs, as in `sh -c '...'` or `eval '...'`, the words of that command.
+fn with_inner_commands(list: Vec<Word>) -> Vec<Word> {
+    let mut out: Vec<Word> = Vec::new();
+    let mut runs = false;
+    for w in list {
+        let inner = (runs && !w.part && w.text.contains(char::is_whitespace))
+            .then(|| with_inner_commands(words(&format!(";{};", w.text))));
+        if !w.part {
+            runs = w.text == "eval" || w.text.starts_with('-') && w.text.ends_with('c');
+        }
+        out.push(w);
+        out.extend(inner.into_iter().flatten());
     }
     out
 }

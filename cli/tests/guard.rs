@@ -253,6 +253,9 @@ fn scans_a_file_named_as_the_shell_expands_it() {
         "gh gist create \"my body.md\"",
         "F='my body.md'; gh pr create --title x --body-file=\"$F\"",
         "sh -c 'gh gist create body.md'",
+        "bash -lc 'cd . && gh gist create b?dy.md'",
+        "sh -c 'gh gist create \"my body.md\"'",
+        "eval 'gh gist create {other,body}.md'",
         "cd 'my dir' && gh gist create ../body.md",
         "gh gist create m*/s?b.md",
         &format!("export D={home} && gh pr create --body-file ${{D}}/body.md"),
@@ -293,6 +296,7 @@ fn blocks_a_file_whose_name_it_cannot_tell() {
         "gh release create v1 --title \"$T\" $S10X_NOT_SET/a.md",
         "gh issue comment 7 --body \"$(head -5 $S10X_NOT_SET)\"",
         "gh gist create body{1..2}.md",
+        "sh -c 'gh pr create --body-file $S10X_NOT_SET/body.md'",
     ] {
         let out = guard(&t, command);
         assert!(
