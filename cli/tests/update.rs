@@ -526,6 +526,20 @@ fn an_up_to_date_plugin_is_left_alone() {
 }
 
 #[test]
+fn reads_the_plugin_lists_with_no_space_after_a_colon() {
+    let t = setup();
+    for name in ["markets.json", "plugins.json"] {
+        let file = t.fake.join(name);
+        let list = fs::read_to_string(&file).unwrap();
+        fs::write(&file, list.replace("\": ", "\":")).unwrap();
+    }
+    let (ok, out) = update(&t);
+    assert!(ok, "{out}");
+    assert!(out.contains("feat: change a skill"), "{out}");
+    assert!(plugin_updated(&t), "{out}");
+}
+
+#[test]
 fn a_missing_plugin_prints_the_install_command() {
     let t = setup();
     fs::write(t.fake.join("plugins.json"), "[]\n").unwrap();

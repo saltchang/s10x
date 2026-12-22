@@ -1,5 +1,8 @@
 //! Internal commands for an issue's evidence release, a GitHub draft release named `s10x evidence #<n>`.
-use crate::{issue_ops::repo_view, path_str, run, R};
+use crate::{
+    issue_ops::repo_view,
+    util::{path_str, run, R},
+};
 use std::{fs, path::Path, process::Command};
 
 const REPORT: &str = "verification-report.md";

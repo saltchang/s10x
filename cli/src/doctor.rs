@@ -1,9 +1,15 @@
 //! `s10x doctor`: check, read-only, that s10x is set up for this repo and machine.
 use crate::{
-    agent_profile_dirs, agent_profiles_setup, each_config_dir, field, gh_account, gh_default_check,
-    inbox, init_prs, init_record, json_objects, launcher, main_dir, manual_attach, missing_labels,
-    missing_send, origin, profile, repo_config, repo_info, run, send_template, suggestion,
-    PROFILE_DOCS, R, SEND_FIX,
+    agent::claude_list,
+    github::{gh_account, gh_default_check, init_prs, missing_labels, origin, repo_info},
+    inbox,
+    profile::{
+        agent_profile_dirs, agent_profiles_setup, each_config_dir, launcher, missing_send, profile,
+        send_template, suggestion, PROFILE_DOCS, SEND_FIX,
+    },
+    repo::{init_record, main_dir, repo_config},
+    session::manual_attach,
+    util::{run, R},
 };
 use std::{env, fs, os::unix::fs::PermissionsExt, path::Path};
 
@@ -253,7 +259,7 @@ fn approver(main: &Path, host: &str, config: &toml::Table, owner: &str) -> Res {
         Ok(l) => l,
         Err(e) => return fix_from(&e),
     };
-    let listed = crate::approvers(config);
+    let listed = crate::repo::approvers(config);
     let approvers = listed.clone().unwrap_or(vec![owner]);
     if approvers.iter().any(|a| a.eq_ignore_ascii_case(&login)) {
         Pass(if listed.is_none() {
@@ -363,9 +369,9 @@ fn plugin_dir() -> bool {
 
 /// Installed Claude Code plugins: id and whether enabled.
 fn plugins(main: &Path) -> Vec<(String, bool)> {
-    let text = run(main, "claude", &["plugin", "list", "--json"]).unwrap_or_default();
-    json_objects(&text)
-        .map(|o| (field(o, "id"), o.contains("\"enabled\": true")))
+    claude_list(main, &["plugin", "list", "--json"])
+        .iter()
+        .filter_map(|p| Some((p["id"].as_str()?.to_string(), p["enabled"] == true)))
         .collect()
 }
 

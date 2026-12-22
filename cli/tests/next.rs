@@ -614,6 +614,20 @@ fn does_not_start_without_a_terminal() {
 }
 
 #[test]
+fn records_no_reply_when_the_session_cannot_start() {
+    let t = T::new();
+    t.issue("OPEN stage:building,needs:human");
+    // Neither a launcher nor a terminal.
+    let (ok, out) = output(
+        t.cmd(env!("CARGO_BIN_EXE_s10x"), &t.repo)
+            .args(["next", "7", "核准"]),
+    );
+    assert!(!ok && out.contains("terminal"), "{out}");
+    assert!(!t.fake.join("posted").exists(), "{out}");
+    assert!(!t.wt("7").exists(), "{out}");
+}
+
+#[test]
 fn starts_through_a_launcher_without_a_terminal() {
     let t = T::new();
     // Like zmx, the launcher gives the session a terminal of its own.
