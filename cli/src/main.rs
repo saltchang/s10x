@@ -7,7 +7,7 @@
 //! `s10x metrics [--json]`: compute the flow metrics of this repo's issues.
 //! `s10x update [--stable | --beta | --canary | --channel <branch>]`: update the CLI and the s10x plugin from the current channel, switch to another, or build a branch from source, and list repos to run `s10x init` in again.
 //! `s10x triage [--dry-run <n>...]`: judge the repo's new issues and start those that can start.
-//! `s10x run [<n>...]` and `s10x board`: run a list of issues with an orchestrator session, and print the run's board.
+//! `s10x run [<goal>]` and `s10x board`: start a run toward a goal, or without a goal start a new orchestrator session for the open run, and print the open run's board.
 //! `s10x --version`: print the version, channel and commit of the CLI and of the s10x plugin.
 mod agent;
 mod checks;

@@ -42,7 +42,7 @@ s10x 是一個指令列工具。它讓 AI（Claude Code 或 Codex）照固定流
 | 卡片 | AI 貼在 issue 上的留言，你回覆後 AI 才繼續。卡片共兩種：Gate 卡（驗收）與例外卡（AI 無法自己決定或發生例外時，要你選怎麼處理）。正常情況下，每張 issue 的 Gate 卡出現一次。你回意見時，AI 改完後重貼 Gate 卡 |
 | 核准者 | 可以回覆卡片的帳號。核准者列在預設 branch 上 `.s10x.toml` 的 `approvers`。沒填時，核准者是 repo owner |
 | s10x 標記 | s10x CLI 加在卡片最後一行的 HTML 註解 `<!-- s10x-card stage=<階段 skill> -->`。它在 GitHub 上看不到。改版前的 `<!-- s10x-card -->` 也算 s10x 標記。CLI 寫入的回覆紀錄以 `<!-- s10x-reply -->` 結尾 |
-| session | 一次 AI 對話。每個階段都啟動一個新的互動式 session。你隨時可以打開 session 來看 |
+| session | 一次 AI 對話。開發和上線在同一個 session 進行。第 2 節說明什麼時候啟動新的 session。你隨時可以打開 session 來看 |
 | launcher | profile 裡設定的一行指令。s10x 用它啟動新的 session，例如建立一個 zmx session |
 | feature file | `docs/features/` 底下的檔案，一個使用者看得到的功能一個檔。功能是 repo 做出來的產品的行為，使用者要執行或開啟產品才碰得到。只有貢獻者會讀的檔案不是功能，例如設計文件。產品還沒有功能時，AI 不寫 feature file。它記錄這個功能現在的行為與驗收情境，讓之後的變更能重新驗證。只有那個行為改變時，AI 才更新它。`docs/features/README.md` 是索引，也寫所有情境共用的前提。格式寫在 `skills/feature-files/SKILL.md` |
 | 證據 release | 每張 issue 一個的 GitHub draft release，名稱是 `s10x evidence #<編號>`。說明是驗證報告，附件是 `.s10x/evidence/<編號>/` 的每個檔案。只有對 repo 有寫入權限的人看得到。issue 關閉後，s10x 保留它。交付報告的截圖另外上傳成 PR 的附件，誰看得到見附錄 D。GitHub 不能刪除附件 |
@@ -75,7 +75,7 @@ s10x 是一個指令列工具。它讓 AI（Claude Code 或 Codex）照固定流
 
 ## 1. 核心原則
 
-1. **不先寫規格**：issue 本文就是需求，裡面有完成條件與決定紀錄。使用者看得到的行為記在 `docs/features/`，只有行為改變時才更新。設計直接寫成程式的結構。commit 記錄進度。s10x 不另外寫需求文件、設計文件和工作清單。例外：issue 或 repo 的指示要求畫面設計時，AI 在寫 production code 之前先做出來。
+1. **不先寫規格**：issue 本文就是需求，裡面有完成條件與你的決定紀錄。使用者看得到的行為記在 `docs/features/`，只有行為改變時才更新。設計直接寫成程式的結構。commit 記錄進度。s10x 不另外寫需求文件、設計文件和工作清單。例外：issue 或 repo 的指示要求畫面設計時，AI 在寫 production code 之前先做出來。
 2. **狀態只放在 issue 上**：所有產出都要寫進 issue 或 repo。產出不能只留在 AI 對話裡或某一台機器上。這樣換機器、換 session 都能繼續進行。例外：驗證證據每次 review 後才發布到證據 release。review 進行中的證據只在本機，所以換機器時不會跟著過去。
 3. **你看結果，不看程式碼**：Gate 只設在一個地方：做完確認結果。AI 只在自己無法決定時，才另外貼例外卡。你不用逐行讀 diff。
 4. **你讀卡片，不讀 AI 的對話紀錄**：每張 issue 有一則持續更新的狀態留言。需要你時，AI 才貼卡片。
@@ -114,7 +114,14 @@ s10x 是一個指令列工具。它讓 AI（Claude Code 或 Codex）照固定流
 - 例外卡：照你選的選項進行。回「核准」等於選推薦的那個選項。
 - 其他狀況，例如 PR 關閉了、merge 後才發現要改程式碼：AI 一律貼例外卡問你。
 
-**每個階段都啟動一個新的互動式 session**：各階段遇到異常狀況時，都貼例外卡問你，不在 session 裡停下來問你。開發階段收到不清楚的意見時也一樣。各階段讀你對例外卡的回覆，用的是同一套規則。你都可以打開 session，看它做到哪裡。
+**開發和上線在同一個 session 進行**：只有下列情況會啟動新的 session：
+
+- `s10x next`、`s10x triage` 或 run 啟動一個，例如要開始一張 issue，或轉交在 session 以外給的回覆時。
+- AI 工具壓縮了 session，AI 進行交接。
+- 你呼叫 `/s10x:handoff`。
+- 你在上線階段的例外卡選擇退回開發，AI 進行交接。
+
+**各階段只用卡片問你**：各階段遇到異常狀況時，都貼例外卡問你，不在 session 裡停下來問你。開發階段收到不清楚的意見時也一樣。各階段讀你對例外卡的回覆，用的是同一套規則。你都可以打開 session，看它做到哪裡。
 
 **session 怎麼啟動（launcher）**：互動式 session 一定要有一個終端機才能執行。就算你只從網頁看，session 也一樣要有終端機，所以 launcher 要負責提供一個。在遠端機器上，launcher 通常建立一個不接上（detached）的 zmx session。SSH 斷線後，這個 session 還會繼續執行。在筆電上，launcher 也可以開啟一個終端機分頁。每個人的習慣不同，所以 s10x 不自己實作 launcher。s10x 每次啟動 session 時都產生一個不重複的 session 名稱，名稱包含 repo 名稱和 issue 編號。
 
@@ -140,7 +147,7 @@ profile 有 `send` 時，CLI 在改階段與貼卡時，把目前 session 的顯
 1. 在網頁或手機啟動一個連到那台機器的 session。
 2. 請 AI 執行 `s10x inbox`，看有什麼在等你。
 3. 請 AI 執行 `s10x next 42` 並帶上你的回覆，例如「核准」。
-4. 下一個階段的 session 會出現在清單上。點進去就能看進度。
+4. 新的 session 會出現在清單上。點進去就能看進度。
 
 s10x 核心不綁 Remote Control。只要你看得到 launcher 啟動的 session，用什麼方式都可以。
 
@@ -149,10 +156,10 @@ s10x 核心不綁 Remote Control。只要你看得到 launcher 啟動的 session
 - 每個階段對應一個 skill：`build`、`ship`。呼叫方式是 `/s10x:build`。skill 取代你每次手動貼給 AI 的那段 prompt。
 - 階段 skill 開始時依序讀：
   1. issue 上的狀態留言、最新的卡片和你的回覆
-  2. issue 本文的需求、決定與完成條件
+  2. issue 本文的需求、你的決定與完成條件
   3. 跟這次變更有關的程式碼
-- 階段結束時，AI 把所有決定寫回 issue 本文。對話太長時，AI 工具會自動壓縮舊內容。壓縮之後，容易發生這些問題：AI 忘記先前的決定、回覆語言偏離設定、規則失效。所以 session 被壓縮後，AI 做完手上這一步就交接給新的 session。沒有被壓縮時，Gate 核准後 AI 在同一個 session 進入下一個階段。
-- **階段做完怎麼判斷**：看 issue 上的狀態留言和卡片，不看 session 有沒有結束。AI 做完就停下來，session 留著讓你回頭看。issue 關閉時，s10x 把這張 issue 的 session 一起結束。
+- issue 本文記錄你的決定。commit 訊息記錄 AI 的決定。對話太長時，AI 工具會自動壓縮舊內容。壓縮之後，容易發生這些問題：AI 忘記先前的決定、回覆語言偏離設定、規則失效。所以 session 被壓縮後，AI 做完手上這一步就交接給新的 session。
+- **階段做完怎麼判斷**：看 issue 上的狀態留言和卡片，不看 session 有沒有結束。AI 做完就停下來，session 留著讓你回頭看。issue 關閉後，下一次對這張 issue 執行 `s10x next` 時，s10x 結束它的 session。在 run 裡，CLI 在 issue 關閉十分鐘後結束它們。
 - **session 中途異常終止**（例如機器當機、AI 額度用完）：session 沒辦法留下狀態。所以要等超過 `stale_hours`，inbox 才會把它列為卡住（第 7 節）。
 
 ## 4. AI 什麼時候可以停
@@ -420,7 +427,7 @@ bug 跟哪張 issue 有關，由人在檢討時確認。檢討要註明統計到
 - **多人使用時**，`needs:human` 要搭配 assignee 指定誰處理。
 - **只能用公司內部模型的環境**：這類 AI 工具能不能載入 skill，還沒驗證。
 - **session 中途異常終止不會馬上通知你**：要超過 `stale_hours`，inbox 才會把它列為卡住。上線階段有上線監控補位。
-- **做完的 session 會留到 issue 關閉**：每張 issue 最多留 3 個閒置的 AI 程序。這些程序會占一些記憶體。
+- **做完的 session 在 issue 關閉後仍開著**：它閒置的 AI 程序會占一些記憶體，直到 s10x 照第 3 節所說結束這個 session。
 - **worktree 放在 repo 裡**：AI 在 worktree 工作時，也會讀到主目錄預設 branch 上的 `CLAUDE.md` 或 `AGENTS.md`。issue 正在改這些檔時，AI 會同時看到新舊兩版。
 - **Codex 的 session 不支援 Remote Control**。網頁上看不到用 Codex 執行的階段。
 - **Gate 能防止流程出錯，防止不了被劫持的 AI。** `s10x next` 拒絕非核准者開的 issue。build 與 ship 只透過 `s10x _issue` 讀 issue，它會略過其他帳號寫的內容。session 仍然用你帳號的 token。prompt injection 經由 AI 讀的其他內容（例如 repo 裡的檔案）進到 AI 時，AI 可以假冒你的回覆或直接 merge。分支保護也防止不了，因為它跟你是同一個帳號。根本解法是身份分離（v1 之後）。
@@ -496,7 +503,7 @@ v1 每台機器只有一個 profile。profile 只記錄憑證從哪裡取得，�
 `release`、`deploy`、`rollback` 指定的 workflow 要能手動觸發（`workflow_dispatch`）。觸發一次，workflow 就要完成那一步。release-please 這類工具會先開 release PR，所以要在 workflow 裡把它包裝成觸發一次就發出 release。`release` 和 `deploy` 的 workflow 要設定 `concurrency`，而且不開啟 `cancel-in-progress`，讓上線排隊執行。例如在 workflow 最上層寫 `concurrency: release`。`s10x init` 建立 `.s10x.toml` 時，填入下列的值，其他鍵保留註解範例：
 
 - `release`、`deploy`、`rollback`：主目錄的 `.github/workflows/` 恰好有一個可用的 workflow 時，init 填入它的檔名。可用的 workflow 副檔名是 `.yml` 或 `.yaml`，檔名含有這個用途的字、不含其他兩個用途的字（不分大小寫），而且觸發條件有 `workflow_dispatch`。init 不檢查 `concurrency`，由結尾的 `s10x doctor` 檢查。
-- `lint` 與 `smoke`：init 在背後以 `/s10x:setup --propose` 啟動 setup agent，把它提議的值與來源列在變更清單。agent 失敗或提議的值不是一行文字時，init 說明原因，這兩個鍵保留註解範例。沒有終端機又沒帶 `--noconfirm` 時，init 不啟動 agent。
+- `lint` 與 `smoke`：init 在背後以 `/s10x:setup --propose English` 啟動 setup agent，把它提議的值與來源列在變更清單。agent 失敗或提議的值不是一行文字時，init 說明原因，這兩個鍵保留註解範例。沒有終端機又沒帶 `--noconfirm` 時，init 不啟動 agent。
 
 要檢查既有的 `.s10x.toml`，或補上還沒設定的 `lint` 與 `smoke`，在 Claude Code 執行 `/s10x:setup`。它只在你同意後修改工作目錄的 `.s10x.toml`，不 commit。要手動填的鍵，去掉註解後照下面的範例填：
 
@@ -571,7 +578,7 @@ v1 只做 GitHub（`gh`）。GitLab（`glab`）在 v1 之後。PR、MR 和 commi
 
 | 文件 | 放在哪裡 | 格式 | 誰訂格式 |
 | --- | --- | --- | --- |
-| 需求、完成條件、決定紀錄 | issue 本文 | Markdown | s10x（`create-issue`） |
+| 需求、完成條件、你的決定紀錄 | issue 本文 | Markdown | s10x（`create-issue`） |
 | 驗收情境 | `docs/features/<功能>.md` | Markdown | s10x（`feature-files`） |
 | 驗證證據 | 本機：worktree 的 `.s10x/evidence/<編號>/`，不進 git。發布後：這張 issue 的證據 release，只有對 repo 有寫入權限的人看得到。交付報告的截圖：PR 的附件，私有 repo 是有讀取權限的人看得到，公開 repo 是任何人都看得到。issue 關閉後兩者都保留 | 指令輸出、PNG 等圖檔 | 驗證 skill |
 | UX 流程、錯誤畫面、空白畫面 | `docs/features/` 裡的情境 | Markdown | s10x（`feature-files`） |
@@ -618,11 +625,14 @@ AI 和 launcher 還會呼叫一些 s10x 指令，你不會直接用到：交接�
 - 階段 skill 你可以用 `/s10x:<skill>` 直接呼叫。next 和讀回覆的規則也會讓 AI 呼叫階段 skill。
 - 其他 skill 由 skill 呼叫，不出現在 `/` 選單。
 
-plugin 自帶三個 hook：
+plugin 自帶六個事件的 hook：
 
-- AI 工具壓縮 session 後，提醒 AI 做完手上這一步就交接。
-- 由 launcher 啟動的 session 收到第一個 prompt 時，告訴 `s10x handoff` 新 session 已接手。
-- 交接的舊 session 在這一輪結束時，結束這個 session。這一輪沒有印出交接說明時，先請 AI 補印一次。
+- `SessionStart`，AI 工具壓縮 session 後：提醒 AI 做完手上這一步就交接。
+- `PreToolUse`，在執行過 `s10x init` 的 repo 裡，每個 Bash 指令執行前：用 gitleaks 掃描 `git push` 或 `gh` 指令要送出的內容。缺少 gitleaks 或掃到機密時，擋下指令。
+- `UserPromptSubmit`，s10x 啟動的 session 收到 prompt 時：記錄這個 session 已收到第一個 prompt。`s10x handoff` 和 run 讀這項紀錄，確認新 session 已接手或已開始。
+- `Stop`，session 結束回合時：結束交接的舊 session。這一輪沒有印出交接說明時，先請 AI 補印一次。在 run 裡，讓太早停止的 session 繼續一次（第 7 節）。
+- `PermissionRequest`，在 run 裡：拒絕權限請求（第 7 節）。
+- `StopFailure`，session 停在 rate limit 時：記錄這次停止，讓 `s10x _run wait` 回報。
 
 **撰寫 skill 的原則**：
 
