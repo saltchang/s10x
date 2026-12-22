@@ -73,7 +73,7 @@ cat >> "$FAKE/curl.stdin"
 [ -f "$FAKE/curl.fail" ] && exit 6
 cat "$FAKE/curl.code" 2>/dev/null || printf 204
 "#;
-const GITLEAKS: &str = "#!/bin/sh\necho 8.30.1\n";
+const GITLEAKS: &str = "#!/bin/sh\n[ \"$1\" != stdin ] || cat >/dev/null\necho 8.30.1\n";
 
 /// A profile with a `launcher`, an `attach` and a `send`, which doctor needs to pass.
 pub const PROFILE: &str =
