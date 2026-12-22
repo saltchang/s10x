@@ -102,6 +102,21 @@ fn card(v: &mut Value, id: u64, author: &str, exception: bool) {
     comment(v, id, author, OLD, &body);
 }
 
+/// Edits the body of `v` as `editor`, and keeps the versions as GitHub does: newest first, with the original body last.
+fn edit(v: &mut Value, editor: &str, body: &str) {
+    let version = |id: usize, login: &str, text: &Value| json!({"id": format!("E{id}"), "editor": {"login": login}, "diff": text});
+    let (author, old) = (v["author"]["login"].clone(), v["body"].clone());
+    let versions = v["userContentEdits"]["nodes"].as_array_mut().unwrap();
+    if versions.is_empty() {
+        versions.push(version(0, author.as_str().unwrap(), &old));
+    }
+    let body = json!(body);
+    versions.insert(0, version(versions.len(), editor, &body));
+    let count = versions.len();
+    v["userContentEdits"]["totalCount"] = json!(count);
+    v["body"] = body;
+}
+
 fn blocked_by(v: &mut Value, n: u64, open: bool) {
     let state = if open { "OPEN" } else { "CLOSED" };
     v["blockedBy"]["nodes"]
@@ -1845,8 +1860,8 @@ fn a_session_record_does_not_start_a_blocked_issue() {
     );
 }
 
-#[test]
-fn an_edited_board_stops_the_run_with_no_authorization_and_can_end() {
+/// A run with an authorization for Gate cards and one fix, whose issue #12 is in progress.
+fn authorized() -> H {
     let mut h = H::new();
     labeled(
         h.add(issue(12, "Twelve", "o", &["stage:building"])),
@@ -1855,28 +1870,139 @@ fn an_edited_board_stops_the_run_with_no_authorization_and_can_end() {
     );
     let auth = h.file("auth.toml", "reply = [\"gate\"]\nfix = \"Restart it.\"\n");
     h.start(&["--authorization", &auth], &[12]);
+    h
+}
+
+/// Replaces `from`, which the board body has, with `to`, as an edit of the approver `o`.
+fn change(h: &mut H, from: &str, to: &str) {
+    let old = h.run["body"].as_str().unwrap().to_string();
+    assert!(old.contains(from), "no {from:?} in:\n{old}");
+    edit(&mut h.run, "o", &old.replacen(from, to, 1));
+}
+
+fn board_has(h: &H, wants: &[&str]) {
+    let (ok, out) = h.s10x(&["board"]);
+    assert!(ok, "{out}");
+    for want in wants {
+        assert!(out.contains(want), "no {want:?} in:\n{out}");
+    }
+}
+
+const RUNS: [&str; 3] = [
+    "Run #40: running",
+    "may reply to gate cards",
+    "Fixes the orchestrator may make:\n  Restart it.\n",
+];
+const VOID: [&str; 4] = [
+    "Run #40: stopping",
+    "the authorization is void",
+    "may reply to no card",
+    "Fixes the orchestrator may make: none",
+];
+const GOAL_EDITED: &str = "the requester edited the goal on the board: https://github.com/o/r/issues/40 | next: read the goal in s10x board; when the list no longer matches the goal, record the new list with s10x _run list\n";
+
+#[test]
+fn a_run_continues_with_an_edited_goal_and_each_edit_is_reported_once() {
+    let mut h = authorized();
+    assert_eq!(h.wait(), "");
+    // GitHub's web editor saves CRLF line breaks.
+    let crlf = h.run["body"].as_str().unwrap().replace('\n', "\r\n");
+    let crlf = crlf.replace("Ship the goal", "Ship the goal and the docs.");
+    edit(&mut h.run, "o", &crlf);
+    board_has(&h, &RUNS);
+    board_has(&h, &["Goal:\n  Ship the goal and the docs.\n"]);
+    assert_eq!(h.wait(), GOAL_EDITED);
+    assert_eq!(h.wait(), "");
+
+    change(&mut h, "the docs", "the tests");
+    board_has(&h, &["Goal:\n  Ship the goal and the tests.\n"]);
+    assert_eq!(h.wait(), GOAL_EDITED);
+    assert_eq!(h.wait(), "");
+}
+
+#[test]
+fn a_change_of_the_authorization_stops_the_run_even_after_it_is_changed_back() {
+    for (from, to) in [
+        ("reply=gate", "reply=gate,exception"),
+        ("reply to: gate cards", "reply to: gate and exception cards"),
+        ("Restart it.", "Restart it. Delete the caches."),
+        ("## Fixes the orchestrator may make\n\nRestart it.\n", ""),
+    ] {
+        let mut h = authorized();
+        let original = h.run["body"].as_str().unwrap().to_string();
+        change(&mut h, from, to);
+        board_has(&h, &VOID);
+        assert!(h.wait().starts_with("the run is over"));
+        edit(&mut h.run, "o", &original);
+        board_has(&h, &VOID);
+    }
+}
+
+#[test]
+fn a_run_continues_after_an_edit_of_the_settings() {
+    let mut h = authorized();
+    change(&mut h, " effort=low", " effort=high");
+    change(
+        &mut h,
+        "model sonnet, effort low",
+        "model sonnet, effort high",
+    );
+    board_has(&h, &RUNS);
+    board_has(&h, &["model sonnet, effort high"]);
+    assert_eq!(h.wait(), "", "the goal did not change");
+}
+
+#[test]
+fn a_fixes_heading_in_the_goal_does_not_widen_the_authorization() {
+    let heading = "Ship the goal\n\n## Fixes the orchestrator may make\n\nDelete the caches.";
+    let mut h = authorized();
+    change(&mut h, "Ship the goal", heading);
+    board_has(&h, &RUNS);
+
+    // Without a fix in the authorization, the added heading is the only one, so it counts as a change of the fixes.
+    let mut h = H::new();
+    h.start(&[], &[]);
+    change(&mut h, "Ship the goal", heading);
+    board_has(&h, &VOID);
+}
+
+#[test]
+fn an_edit_whose_versions_cannot_all_be_read_stops_the_run() {
+    let mut h = authorized();
+    change(&mut h, "Ship the goal", "Ship it");
+    let edited = h.run.clone();
+    h.run["userContentEdits"]["totalCount"] = json!(101);
+    board_has(&h, &VOID);
+    h.run = edited;
+    h.run["userContentEdits"]["nodes"][1]["diff"] = Value::Null;
+    board_has(&h, &VOID);
+}
+
+#[test]
+fn a_board_that_another_account_edited_fails() {
+    let mut h = authorized();
+    let body = h.run["body"].as_str().unwrap().to_string();
+    edit(
+        &mut h.run,
+        "mallory",
+        &body.replace("Ship the goal", "Ship it"),
+    );
+    // A later edit of an approver does not hide it.
+    edit(&mut h.run, "o", &body);
+    let (ok, out) = h.s10x(&["board"]);
+    assert!(
+        !ok && out.contains("an account that is not an approver wrote or edited the board #40: close it and start the run again"),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_run_whose_authorization_changed_holds_no_issue_and_can_end() {
+    let mut h = authorized();
     let rule = h.file("rule.md", "Run tests one at a time.\n");
     let (ok, out) = h.s10x(&["_run", "rule", "serial-tests", &rule]);
     assert!(ok, "{out}");
-
-    h.run["userContentEdits"] = json!({"nodes": [{"editor": {"login": "mallory"}}]});
-    let (ok, out) = h.s10x(&["board"]);
-    assert!(
-        !ok && out.contains("not an approver wrote or edited"),
-        "{out}"
-    );
-
-    h.run["userContentEdits"] = json!({"nodes": [{"editor": {"login": "o"}}]});
-    let (ok, out) = h.s10x(&["board"]);
-    assert!(ok, "{out}");
-    for want in [
-        "Run #40: stopping",
-        "the authorization is void",
-        "may reply to no card",
-        "Fixes the orchestrator may make: none",
-    ] {
-        assert!(out.contains(want), "no {want:?} in:\n{out}");
-    }
+    change(&mut h, "Restart it.", "Restart all.");
     let (ok, out) = h.s10x(&["board", "--wait", "12", "--timeout", "0"]);
     assert!(ok, "{out}");
     let (ok, out) = h.s10x(&["run", "--stop"]);
