@@ -1,5 +1,11 @@
 //! `s10x metrics [--json]`: compute, read-only, the flow metrics of every issue of this repo from what GitHub already records.
-use crate::{inbox::json_string, info::tsv, main_dir, origin, run, R};
+use crate::{
+    github::origin,
+    inbox::json_string,
+    info::tsv,
+    repo::main_dir,
+    util::{run, R},
+};
 use std::{collections::BTreeMap, env};
 
 const STAGES: [&str; 2] = ["building", "shipping"];
@@ -434,10 +440,11 @@ fn read() -> R<Data> {
         ],
     )
     .map_err(|e| format!("cannot read {slug}: {e}"))?;
-    let config: toml::Table = crate::git(&main, &["show", &format!("origin/{default}:.s10x.toml")])
-        .unwrap_or_default()
-        .parse()
-        .map_err(|e| format!(".s10x.toml has a format error: {e}"))?;
+    let config: toml::Table =
+        crate::util::git(&main, &["show", &format!("origin/{default}:.s10x.toml")])
+            .unwrap_or_default()
+            .parse()
+            .map_err(|e| format!(".s10x.toml has a format error: {e}"))?;
     let rollback = config
         .get("ship")
         .and_then(|s| s.get("rollback"))
@@ -445,7 +452,7 @@ fn read() -> R<Data> {
         .map(String::from);
 
     let num = |s: &str| s.parse::<u64>().ok();
-    let approvers = crate::approvers(&config).unwrap_or(vec![owner]);
+    let approvers = crate::repo::approvers(&config).unwrap_or(vec![owner]);
     let mut d = Data {
         approvers: approvers.into_iter().map(String::from).collect(),
         ..Default::default()
@@ -515,7 +522,7 @@ fn read() -> R<Data> {
 }
 
 pub fn metrics(as_json: bool) -> R<()> {
-    let now = crate::now()?.as_secs();
+    let now = crate::util::now()?.as_secs();
     let data = read()?;
     let mut rows = compute(&data, now);
     rows.sort_by_key(|r| r.n);

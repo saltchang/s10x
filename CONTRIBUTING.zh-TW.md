@@ -49,6 +49,39 @@ CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 claude -p "/s10x:<skill> <參數>" --plugin-di
 
 測試用的 issue 以 not planned 關閉。在 pull request 說明裡記錄測試 issue 與結果。
 
+## 執行 skill 評測
+
+`evals/` 裡的評測衡量 agent 照 skill 工作的成效。評測適用於任何 coding agent，不會寫入 GitHub：GitHub 資料是虛構的，執行程式也會對 agent 隱藏你的 `gh` 與 git 登入。每次執行都會呼叫模型，所以 CI 只用假的 agent 測試執行程式。`review` case 與測試需要 `python3`。
+
+1. 設定啟動 agent 的指令。這個指令從標準輸入讀取 prompt，在目前目錄工作，並印出答案。它必須能直接執行指令、修改檔案，不必先詢問。以 Claude Code 為例：
+
+   ```sh
+   git config s10x.evalAgent 'CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 claude -p --setting-sources project,local --permission-mode bypassPermissions'
+   ```
+
+   執行程式會替換 `GH_TOKEN`，並移除 `GITHUB_TOKEN`。agent 用其中一個登入模型服務時，在這個指令裡從檔案讀取並設定它。agent 刻意恢復 GitHub 登入時，仍然可以寫入 GitHub。
+
+2. 從 repo 根目錄執行 case。每個 case 執行三次，指令會印出通過的次數：
+
+   ```sh
+   evals/run.sh                         # 所有 case，用工作目錄裡的 skill
+   evals/run.sh --case review --runs 5  # 一個 case，執行五次
+   evals/run.sh origin/main HEAD        # 並排比較兩個 commit 的 skill
+   ```
+
+每次執行的答案、檢查結果與留下的檔案都在 `evals/results/`，git 會忽略這個目錄。不再需要時，刪除這個目錄。
+
+pull request 改到 skill 時，先 commit 改動，再執行 `evals/run.sh origin/main HEAD`。在 pull request 說明裡寫出改動前後的結果，以及使用的 agent 與模型。
+
+一個 case 是 `evals/cases/` 裡的一個目錄：
+
+- `prompt.md`：要 agent 做的事。skill 在 `../skills/`。
+- `setup.sh`：在目前的空目錄裡建立 agent 工作用的 repo。它可以在 `../bin/` 加入假的指令，例如印出虛構資料的 `gh`。`../bin/` 在 `PATH` 的最前面。
+- `check.sh`：agent 結束後在該 repo 裡執行，參數是存放 agent 答案的檔案。這次執行通過時以 0 結束，失敗時以 1 結束。
+- `answers/`：扮演 agent 的腳本，供執行程式的測試使用。檢查必須讓 `right.sh` 通過，讓每個 `wrong-*.sh` 失敗。
+
+agent 不能知道自己正在受測，所以不要在 prompt 或 `setup.sh` 寫出的任何內容裡提到這件事。
+
 ## 撰寫文件
 
 文件、issue 與 pull request 說明用英文。給人讀的文件除了 `docs/features/`，都另有一份名為 `<名稱>.zh-TW.md` 的繁體中文版。改其中一版時，在同一個 pull request 裡改另一版。skill 與 `docs/features/` 的 feature file 只有英文版。

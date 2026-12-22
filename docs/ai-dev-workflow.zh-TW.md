@@ -218,8 +218,6 @@ s10x 核心不綁 Remote Control。只要你看得到 launcher 啟動的 session
 3. **說做完要附證據**：卡片說做完時，要附 CI 連結、指向某個 commit 的固定連結，或 repo 的 releases 頁連結。證據 release 的網址可能改變，所以卡片連到 releases 頁。
 4. **每個問題附推薦答案**：回「核准」就是照推薦做。例外卡的選項要編號。
 5. **測試變動由程式判斷，不讓 AI 自己決定**：交付報告寫出這張 PR 刪了、跳過、改了幾個測試。程式只算 PR 自己的改動，不算從預設 branch 同步進來的改動。
-
-   `s10x _check-report` 仍保留，能檢查每條變更有沒有附截圖或實際輸出，但交付報告不執行它。
 6. **核准會記住版本**：Gate 記住 PR 的 head commit。核准後 PR 自己的內容沒變時，AI 繼續往下。只同步預設 branch，算內容沒變。ship 自己解衝突的同步也算內容沒變。rebase 到較新的預設 branch、每個 patch 都與核准版本相同時，也算內容沒變。PR 自己的內容有變時，AI 貼例外卡退回開發。例外卡列出核准後新增、不同或減少的 commit。開發階段再重貼 Gate 卡。
 7. **怎麼讀你的回覆**：在 Gate 卡上，只有整則回覆是「核准」（或英文 `approve`）才算核准。在例外卡上，回「選 N」算選第 N 個選項。回「核准」是照推薦做。其他回覆都當成意見。
 8. **不寫機器名稱和內網位址。** 預覽網址只有內網連得到時，卡片只附指令。
@@ -314,7 +312,7 @@ s10x 核心不綁 Remote Control。只要你看得到 launcher 啟動的 session
 
 - **卡片**：在 `reply` 清單之內，orchestrator 自己回覆。只有下列情況，它才把卡片留給你：回覆會啟動無法復原的動作，例如刪除或遷移資料、寄訊息給 repo 以外的人、付款，或 force-push 到共用 branch；卡片要求的產品或偏好決策無法用實驗決定；或它給得出的任何回覆都無法推進這張 issue。Gate 卡上的證據沒有顯示某個完成條件已達成時，它回覆要求證據的 feedback。給出 feedback 後，這張 issue 的下一張 Gate 卡由它自己判斷。
 - **推進**：orchestrator 用 `s10x _run start <n>` 啟動 issue。下列情況這個指令失敗：issue 不在清單上、開 issue 的帳號不是 approver，或已經有 `max_sessions` 個 session 在工作。在 GitHub 上被另一張未關閉的 issue 擋住的 issue，等那張 issue 完成後才開始。名額已滿時，這個指令印出佔名額的每個 session：repo、issue、session 的名稱與狀態。新的 session 收到第一個 prompt 後，這個指令才成功。3 分鐘內沒有收到時，這個指令失敗，並印出 session 的名稱。s10x 不結束這個 session。它還在執行時佔名額，因為原因可能是每個新 session 都會遇到的。清單上的 issue 關閉 10 分鐘後，CLI 結束它的 session。這 10 分鐘讓 ship 做完關閉 issue 之後的步驟。`s10x _run restart <n>` 結束 session 紀錄裡這張 issue 的 session，並啟動新的 session。issue 還有 `needs:human` 時，新 session 會收到卡片最新的已記錄回覆，不論回覆來自 orchestrator 或你。
-- **喚醒 orchestrator**：orchestrator 在背景執行 `s10x _run wait`。這個指令沒有時間上限，沒有事需要 orchestrator 時什麼都不印。有事需要它後 2 分鐘內，這個指令為每件事印一行並結束。它回報 orchestrator 可以回覆的卡片、沒有送到 session 的已記錄回覆、issue 未關閉但已結束的 session、停在 rate limit 的 session、工作未完成卻連續兩次結束回合的 session，以及超過 profile 的 `stall_minutes`（預設 60 分鐘）沒有進展的 issue，直到 orchestrator 記下回覆、留給你的卡片或介入。已上線或已關閉的 issue、等你的卡片，以及 approver 在 board 上的留言，它只回報一次。下列情況它也只回報一次：能開始但超過 10 分鐘沒有開始的 issue，並列出佔名額的 session，名額在已滿與有空位之間改變時再回報一次；30 分鐘沒有任何 issue 改變的 run，除非每張 issue 都已完成或在等你；不在清單上的已關閉 issue 還在執行的 session。CLI 不結束這個 session。run 開啟時，orchestrator 結束回合而沒有 `s10x _run wait` 在執行，Stop hook 讓它繼續一次。issue 沒有階段變更、沒有 approver 的留言、分支上沒有 commit、沒有新 session、也沒有在 board 等待時，就是沒有進展。
+- **喚醒 orchestrator**：orchestrator 在背景執行 `s10x _run wait`。這個指令沒有時間上限，沒有事需要 orchestrator 時什麼都不印。有事需要它後 2 分鐘內，這個指令為每件事印一行並結束。每一行都說明 orchestrator 接下來做什麼。它回報 orchestrator 可以回覆的卡片、沒有送到 session 的已記錄回覆、issue 未關閉但已結束的 session、停在 rate limit 的 session、工作未完成卻連續兩次結束回合的 session，以及超過 profile 的 `stall_minutes`（預設 60 分鐘）沒有進展的 issue，直到 orchestrator 記下回覆、留給你的卡片或介入。已上線或已關閉的 issue、等你的卡片，以及 approver 在 board 上的留言，它只回報一次。下列情況它也只回報一次：能開始但超過 10 分鐘沒有開始的 issue，並列出佔名額的 session，名額在已滿與有空位之間改變時再回報一次；30 分鐘沒有任何 issue 改變的 run，除非每張 issue 都已完成或在等你；不在清單上的已關閉 issue 還在執行的 session。CLI 不結束這個 session。run 開啟時，orchestrator 結束回合而沒有 `s10x _run wait` 在執行，Stop hook 讓它繼續一次。issue 沒有階段變更、沒有 approver 的留言、分支上沒有 commit、沒有新 session、也沒有在 board 等待時，就是沒有進展。
 - **太早結束的回合**：清單上 issue 的 session 結束回合時，plugin 的 Stop hook 檢查這張 issue。issue 仍開啟、沒有等待回覆的卡片、也沒有較新的 session 接手時，hook 擋下這次停止一次。原因寫出 issue 與已記錄的回覆，讓 session 繼續。session 在等背景工作或排程的提示時，hook 不擋。session 自己啟動的其他 Claude Code，hook 也不擋。擋過之後 session 再次結束回合時，hook 記下這次停止，`s10x _run wait` 不等 `stall_minutes` 就回報這張 issue。
 - **權限請求**：在 orchestrator session 和清單上 issue 的每個 session 裡，s10x 拒絕 Claude Code 的每個權限請求。session 不會停下，而是收到訊息，請它用別的方式完成這一步，或貼例外卡。訊息也說明怎麼刪檔才能讓 Claude Code 檢查指令：`rm` 自成一個 Bash 指令並寫完整的字面路徑，不放進 `bash -c`、`sh -c`、迴圈或腳本檔。其他 session 裡，Claude Code 照舊詢問。
 - **處理 issue 的 session** 不會收到 orchestrator 的訊息。`/s10x:next` 和 ship 執行 `s10x board --wait <issue>`。board 列出共同阻礙，或合併順序中較前面的 issue 還沒完成時，這個指令會等待。orchestrator 核准 Gate 卡時，CLI 比較這個 PR 改的檔案和清單上其他 issue 的 open PR 改的檔案。有共同的檔案時，CLI 設定合併順序：Gate 卡已核准的 issue 依核准順序排在前面，這張 issue 排最後。要給每個 session 的指示，orchestrator 寫成常設規則（附錄 A）。
@@ -567,7 +565,7 @@ v1 只做 GitHub（`gh`）。GitLab（`glab`）在 v1 之後。PR、MR 和 commi
 | 交付報告 | `delivery-report`：開發做完時寫交付報告，當作 PR 說明的主體。報告的讀者是沒參與開發的工程師，主文要能在兩分鐘內讀完。報告的段落寫在 `skills/delivery-report/SKILL.md` |
 | Prototype | prototype 在 PR branch 之外製作，不 commit。AI 把觀察到的結果寫進執行那個決定的 commit 訊息 |
 | 控制實作範圍 | `build` 以最少的改動完成需求。實作後，`tidy` 清除這次改動裡的粗糙寫法與多餘註解，不改變行為。程式碼裡的 `shortcut:` 註解標出刻意簡化、之後可能要補的地方。這些地方列在交付報告的 Followups |
-| 在應用程式上驗證 | `create-verification-skill` 在目標 repo 產生驗證 skill。repo 還沒有 feature file 時，它也寫出索引，並為每個主要功能寫一個 feature file。交付前，驗證 skill 要完整執行一次。`build` 找不到驗證 skill 時，貼例外卡問你要不要先執行 `create-verification-skill`，你同意後才執行。驗證 skill 是必要的，`build` 不只靠測試交付。`maintain-verification-skill` 依 `docs/features/` 的情境檢查驗證 skill 是否仍可用 |
+| 在應用程式上驗證 | `create-verification-skill` 在目標 repo 產生驗證 skill。repo 還沒有 feature file 時，它也寫出索引，並為每個主要功能寫一個 feature file。交付前，驗證 skill 要完整執行一次。`build` 找不到驗證 skill 時，貼例外卡問你要不要先執行 `create-verification-skill`，你同意後才執行。驗證 skill 是必要的，`build` 不只靠測試交付。`maintain-verification-skill` 依 `docs/features/` 的情境檢查驗證 skill 是否仍可用，並回報沒有 feature file 的功能 |
 | 防止重複的錯誤 | `correct`：把重複發生的錯誤改成能自動擋下的檢查 |
 | 獨立 review | 啟動一個沒有開發過程的 subagent 當 reviewer。reviewer 從 diff 和 issue 開始看，可以讀相關的程式、呼叫端和測試。reviewer 回報三份清單：blocking 問題、其他問題，以及可刪除、合併或精簡的內容。在開發階段，reviewer 看在應用程式上的驗證結果，不看 PR 說明。reviewer 只回報，作者決定改不改。作者只在修了 blocking 問題時再 review 一次，reviewer 回報上一輪的問題哪些還沒修好，以及有沒有新問題 |
 | 寫給人看的文字 | `writing`：共用的寫作要求。寫給人讀的文字，例如 issue、PR 說明、卡片，都照它寫。各 skill 引用它，不各自抄寫。文字潤飾的規則也在其中 |
@@ -620,7 +618,8 @@ AI 和 launcher 還會呼叫一些 s10x 指令，你不會直接用到：交接�
 - `setup` 由 `s10x init` 的 setup agent 呼叫，你也可以直接呼叫。
 - `run` 只由 `s10x run` 啟動的 orchestrator session 呼叫。
 - `create-verification-skill` 由你呼叫。`build` 找不到驗證 skill 時，在你從例外卡同意後也會呼叫它。
-- `maintain-verification-skill` 與 `correct` 只由你呼叫。
+- `maintain-verification-skill` 只由你或你設定的排程呼叫。加上 `--unattended` 時，它不問任何問題，並把發現記在一張帶有 `s10x-hold` 的 issue 上。
+- `correct` 只由你呼叫。
 - `tidy`、`create-pr` 與 `delivery-report` 由 `build` 呼叫，你也可以直接呼叫。
 - 階段 skill 你可以用 `/s10x:<skill>` 直接呼叫。next 和讀回覆的規則也會讓 AI 呼叫階段 skill。
 - 其他 skill 由 skill 呼叫，不出現在 `/` 選單。

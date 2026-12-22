@@ -725,6 +725,20 @@ fn config_dirs(t: &T) -> (String, String) {
 }
 
 #[test]
+fn reads_a_plugin_list_with_no_space_after_a_colon() {
+    let t = configured();
+    for (enabled, mark) in [(true, "✓"), (false, "✗")] {
+        let list = format!(r#"[{{"id":"s10x@s10x","enabled":{enabled}}}]"#);
+        std::fs::write(t.fake.join("plugins.json"), list).unwrap();
+        let (_, out) = doctor(&t);
+        let plugin = item(&out, "s10x plugin");
+        assert!(plugin.starts_with(mark), "{enabled}: {out}");
+        let disabled = out.contains("claude plugin enable s10x@s10x");
+        assert_eq!(disabled, !enabled, "{out}");
+    }
+}
+
+#[test]
 fn checks_the_plugin_in_every_listed_config_dir() {
     let t = configured();
     let (a, b) = config_dirs(&t);

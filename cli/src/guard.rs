@@ -2,7 +2,10 @@
 //! command would send with gitleaks and blocks the command on a finding, so a skipped scan step posts nothing either.
 //! `hooks/guard.sh` runs it, and blocks the command when it fails.
 //! `s10x _pre-push`: the git pre-push hook that `s10x init` writes. It scans the commits of a push that a script runs too.
-use crate::{git, init_record, main_dir, R};
+use crate::{
+    repo::{init_record, main_dir},
+    util::{git, R},
+};
 use serde_json::{json, Value};
 use std::{
     collections::{HashMap, HashSet},
@@ -306,7 +309,7 @@ pub fn write_pre_push(path: &Path) -> R<()> {
     if fs::symlink_metadata(path).is_ok() {
         fs::rename(path, previous(path)).map_err(err)?;
     }
-    crate::write_file(path, PRE_PUSH)?;
+    crate::util::write_file(path, PRE_PUSH)?;
     fs::set_permissions(path, fs::Permissions::from_mode(0o755)).map_err(err)
 }
 

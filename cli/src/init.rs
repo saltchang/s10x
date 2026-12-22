@@ -1,8 +1,12 @@
 //! `s10x init`: set up s10x for this repo and machine, after showing every change and asking once.
 use crate::{
-    base36, confirm, doctor, exclude, gh_account, gh_default_check, git, guard, has_terminal,
-    init_prs, init_record, main_dir, missing_labels, now, origin, path_str, quote, repo_config,
-    repo_info, repo_list, repo_list_text, run, suggestion, write_file, PROFILE_DOCS, R,
+    doctor,
+    github::{gh_account, gh_default_check, init_prs, missing_labels, origin, repo_info},
+    guard,
+    profile::{suggestion, PROFILE_DOCS},
+    repo::{init_record, main_dir, repo_config, repo_list, repo_list_text},
+    util::{base36, confirm, git, has_terminal, now, path_str, quote, run, write_file, R},
+    worktree::exclude,
 };
 use serde_json::Value;
 use std::{
@@ -443,7 +447,7 @@ fn profile_keys() -> R<Option<(PathBuf, String, String)>> {
         None => println!("the profile lacks {}: {PROFILE_DOCS}\n", lacking.join(", ")),
     }
     new += &text;
-    let dirs = crate::config_dirs();
+    let dirs = crate::profile::config_dirs();
     if !table.contains_key("agent_profiles") && dirs.len() > 1 {
         if !new.is_empty() {
             new += if new.ends_with('\n') { "\n" } else { "\n\n" };
