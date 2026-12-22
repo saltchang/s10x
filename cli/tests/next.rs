@@ -19,8 +19,6 @@ case "$1 $2" in
 "api user") cat "$FAKE/login" 2>/dev/null || echo o ;;
 "api --paginate") cat "$FAKE/comments" 2>/dev/null; true ;;
 "issue comment") cat "$5" > "$FAKE/posted"; echo "https://github.com/o/r/issues/7#issuecomment-9" ;;
-"api graphql") cat "$FAKE/releases" 2>/dev/null; true ;;
-"api -X") echo "$*" >> "$FAKE/deleted" ;;
 *) echo "unexpected: gh $*" >&2; exit 1 ;;
 esac
 "#;
@@ -955,19 +953,6 @@ fn keeps_an_unpushed_branch() {
     assert!(!t.wt("7").exists());
     assert_ne!(t.sh(&t.repo, "git branch --list s10x/7"), "");
     assert_eq!(t.claude_args().unwrap(), ["/s10x:next 7"]);
-}
-
-/// Requirement: issue 關閉後保留證據 release
-#[test]
-fn keeps_the_evidence_release_of_a_closed_issue() {
-    let t = T::new();
-    t.issue("CLOSED ");
-    fs::write(t.fake.join("releases"), "11 true\n").unwrap();
-    let (ok, out) = t.s10x(&t.repo, &["next", "7"]);
-    assert!(ok, "{out}");
-    assert!(out.contains("is closed"), "{out}");
-    assert!(!t.fake.join("deleted").exists());
-    assert!(t.claude_args().is_none());
 }
 
 #[test]

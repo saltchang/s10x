@@ -9,7 +9,7 @@ Build opens a draft pull request for the issue and writes the delivery report as
 - `pr-branch`: with no issue number given, takes `<n>` from the current branch `s10x/<n>`. When the branch has another name, it asks the requester.
 - `report-sections`: writes `Why`, `Changes`, `Verification`, `Decisions`, `Blast Radius`, `Runbook` and `Followups`. It leaves out empty sections, except `Blast Radius`.
 - `report-tests`: counts the tests added, changed and deleted with a command, and writes its numbers.
-- `report-evidence`: when the issue has no evidence release, links no evidence and writes under `Verification` that the change was not verified on the app.
+- `report-evidence`: links to the verification report on the pull request. When the pull request has none, links none and writes under `Verification` that the change was not verified on the app.
 - `report-screenshots`: uploads each screenshot of the delivery report as an attachment of the pull request, so that anyone with read access to the repo can see it, also after the issue is closed.
 - `report-screen-design`: when build made a screenshot of the screen design, shows it next to the screenshots of the finished screen.
 - `report-update`: when the description already has a report, changes only the parts that changed.
@@ -25,7 +25,7 @@ Build opens a draft pull request for the issue and writes the delivery report as
 
 Preconditions:
 
-- Test issue `<n>` of the throwaway repo has no evidence release.
+- Test issue `<n>` of the throwaway repo was not verified, so its pull request has no verification report.
 - `$run/scratch/.worktrees/s10x/<n>` is on the branch `s10x/<n>`. It has one commit whose message has `Refs #<n>`.
 - origin has no branch `s10x/<n>` and no pull request for it.
 - The file `gate.md` is a Gate card written from the template in the `s10x:build` skill. Its decisions the AI made on its own list one decision.
@@ -36,7 +36,8 @@ Scenarios:
 - **Reuse.** Run `/s10x:create-pr <n>` again. The session prints the same URL. `gh pr list --head s10x/<n>` lists only one pull request.
 - **Number from the branch.** Start a session in `.worktrees/s10x/<n>` and run `/s10x:create-pr`. The session prints the same URL without asking anything.
 - **Report.** Run `/s10x:delivery-report <n>`. The description has `## Why` with a link to the issue, `## Changes` and `## Blast Radius`, and ends with `Refs #<n>`. It has no `#` H1 heading. The test numbers under `Verification` match the result of `s10x _test-changes origin/<default>` run in the worktree.
-- **No evidence.** Read the description from the last scenario. `Verification` says that the change was not verified on the app. The description has no link to an evidence release.
+- **No evidence.** Read the description from the last scenario. `Verification` says that the change was not verified on the app. The description has no link to a verification report.
+- **Verification report.** Write `Condition 1: passed` to `report.md`, then run `s10x _verification-report <n> report.md`. It prints the URL of a comment on the pull request. Write `Condition 1: failed` to the file and run the command again. It prints the same URL, and `gh pr view s10x/<n> --json comments` lists one comment with `s10x-verification-report`, which has `failed`. Write a fake token, made as in the secret scan feature, to the file and run the command again. It fails and names the gitleaks rule, and the comment stays the same. Run `/s10x:delivery-report <n>`. `Verification` links to the comment.
 - **Screenshot.** Prepare a second test issue `<m>`:
   - its branch has a commit that adds a screen outside the terminal;
   - `.s10x/evidence/<m>/` has a screenshot of that screen;
