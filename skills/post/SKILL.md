@@ -68,7 +68,7 @@ Post the verification report as a comment on the issue's open PR:
 s10x _verification-report <n> .s10x/evidence/<n>/verification-report.md
 ```
 
-The command scans the report with gitleaks first. A PR has one report comment: a later report replaces the text of the earlier one. The command prints the comment's URL. When it fails, stop and tell the requester what it printed. In cards and the status comment, link to that URL as the evidence. The other files in `.s10x/evidence/<n>/` stay in the worktree.
+The command scans the report with gitleaks first. A PR has one report comment: a later report replaces the text of the earlier one. The command prints the comment's URL. When it fails, stop and tell the requester what it printed. In cards and the status comment, link to that URL as the evidence.
 
 ## Cards
 

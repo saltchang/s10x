@@ -45,7 +45,7 @@ s10x 是一個指令列工具。它讓 AI（Claude Code 或 Codex）照固定流
 | session | 一次 AI 對話。開發和上線在同一個 session 進行。第 2 節說明什麼時候啟動新的 session。你隨時可以打開 session 來看 |
 | launcher | profile 裡設定的一行指令。s10x 用它啟動新的 session，例如建立一個 zmx session |
 | feature file | `docs/features/` 底下的檔案，一個使用者看得到的功能一個檔。功能是 repo 做出來的產品的行為，使用者要執行或開啟產品才碰得到。只有貢獻者會讀的檔案不是功能，例如設計文件。產品還沒有功能時，AI 不寫 feature file。它記錄這個功能現在的行為與驗收情境，讓之後的變更能重新驗證。只有那個行為改變時，AI 才更新它。`docs/features/README.md` 是索引，也寫所有情境共用的前提。格式寫在 `skills/feature-files/SKILL.md` |
-| 驗證報告 | review 在應用程式上檢查的每條完成條件與情境的結果。它是 PR 上的一則留言，之後的驗證會取代它的內容。能讀取 repo 的人都看得到。其他證據檔案留在 worktree 的 `.s10x/evidence/<編號>/`，只在執行驗證的那台機器上。交付報告的截圖另外上傳成 PR 的附件。GitHub 不能刪除附件。舊版 s10x 把證據上傳到名稱是 `s10x evidence #<編號>` 的 draft release。s10x 不讀取也不刪除這些 release。你可以自己刪除 |
+| 驗證報告 | review 在應用程式上檢查的每條完成條件與情境的結果。它是 PR 上的一則留言，之後的驗證會取代它的內容。能讀取 repo 的人都看得到。其他證據在哪裡見附錄 D。舊版 s10x 把證據上傳到名稱是 `s10x evidence #<編號>` 的 draft release。s10x 不讀取也不刪除這些 release。你可以自己刪除 |
 | blocking 問題 | 不修就不能往下的問題。定義見第 4 節 |
 | skill | 寫好的固定指示，AI 照著做。s10x 的每個階段有一個 skill |
 | profile | 你這台機器上的 s10x 個人設定，例如用哪個 AI 工具、推播送到哪裡 |
@@ -76,7 +76,7 @@ s10x 是一個指令列工具。它讓 AI（Claude Code 或 Codex）照固定流
 ## 1. 核心原則
 
 1. **不先寫規格**：issue 本文就是需求，裡面有完成條件與你的決定紀錄。使用者看得到的行為記在 `docs/features/`，只有行為改變時才更新。設計直接寫成程式的結構。commit 記錄進度。s10x 不另外寫需求文件、設計文件和工作清單。例外：issue 或 repo 的指示要求畫面設計時，AI 在寫 production code 之前先做出來。
-2. **狀態只放在 issue 上**：所有產出都要寫進 issue 或 repo。產出不能只留在 AI 對話裡或某一台機器上。這樣換機器、換 session 都能繼續進行。例外：驗證證據只有驗證報告與交付報告的截圖會放到 PR。其他證據檔案只用來驗收這次變更。它們留在執行驗證的那台機器上，ship 移除 worktree 時一起移除。
+2. **狀態只放在 issue 上**：所有產出都要寫進 issue 或 repo。產出不能只留在 AI 對話裡或某一台機器上。這樣換機器、換 session 都能繼續進行。例外：驗證證據只有驗證報告與交付報告的截圖會放到 PR。其他證據檔案只用來驗收這次變更，留在執行驗證的那台機器上。
 3. **你看結果，不看程式碼**：Gate 只設在一個地方：做完確認結果。AI 只在自己無法決定時，才另外貼例外卡。你不用逐行讀 diff。
 4. **你讀卡片，不讀 AI 的對話紀錄**：每張 issue 有一則持續更新的狀態留言。需要你時，AI 才貼卡片。
 5. **核心不綁環境**：跟某台機器或某個環境有關的設定，只能放在 repo 設定或 profile（附錄 A）。這個 repo 會公開，所以 repo 裡不放任何個人資訊。
@@ -90,7 +90,7 @@ s10x 是一個指令列工具。它讓 AI（Claude Code 或 Codex）照固定流
 
 **關閉 issue**：issue 做完時，s10x 關閉它。決定不做時，GitHub 可以把關閉原因設成「not planned」。GitLab 沒有關閉原因，所以 s10x 改加一個 `s10x:not-planned` label，表示不做了。
 
-**工作目錄**：每張 issue 有自己的 worktree，也就是同一個 repo 另外 checkout 出來的工作目錄。s10x 把 worktree 放在 repo 的 `.worktrees/` 底下。s10x 把 `.worktrees/`、`.s10x/evidence/` 與 `.s10x/rules/` 加進 git 的本機排除清單，所以驗證證據與常設規則不進 git。證據檔案只在這台機器的 worktree 裡。AI 每做完一步就 commit 並 push，所以換機器也能繼續進行。s10x 從 tracker 讀取 repo 的預設 branch，不寫死 `main`。每次執行 `s10x next` 時，s10x 把主目錄的預設 branch fast-forward 到最新版本，不切換 branch。做不到時，s10x 跳過這一步。s10x 會說明跳過的原因。issue 關閉時，ship 刪除它的 branch 和 worktree，包含 worktree 裡的證據檔案。驗證報告與附件留在 PR 上。build 為取得證據另外建立的 branch、PR、issue、release 或 label 叫測試資源。build 取得證據後就刪除測試資源，ship 再刪除 build 留下的。issue 在其他情況關閉時，以及 worktree 留在其他機器上時，s10x 不會馬上清理留下的項目。留下這些項目的那台機器下次對這張 issue 執行 `s10x next` 時，s10x 刪除確定可以刪的項目。其餘項目交給 `/s10x:next` 判斷。
+**工作目錄**：每張 issue 有自己的 worktree，也就是同一個 repo 另外 checkout 出來的工作目錄。s10x 把 worktree 放在 repo 的 `.worktrees/` 底下。s10x 把 `.worktrees/`、`.s10x/evidence/` 與 `.s10x/rules/` 加進 git 的本機排除清單，所以驗證證據與常設規則不進 git。AI 每做完一步就 commit 並 push，所以換機器也能繼續進行。s10x 從 tracker 讀取 repo 的預設 branch，不寫死 `main`。每次執行 `s10x next` 時，s10x 把主目錄的預設 branch fast-forward 到最新版本，不切換 branch。做不到時，s10x 跳過這一步。s10x 會說明跳過的原因。issue 關閉時，ship 刪除它的 branch 和 worktree，包含 worktree 裡的證據檔案。驗證報告與附件留在 PR 上。build 為取得證據另外建立的 branch、PR、issue、release 或 label 叫測試資源。build 取得證據後就刪除測試資源，ship 再刪除 build 留下的。issue 在其他情況關閉時，以及 worktree 留在其他機器上時，s10x 不會馬上清理留下的項目。留下這些項目的那台機器下次對這張 issue 執行 `s10x next` 時，s10x 刪除確定可以刪的項目。其餘項目交給 `/s10x:next` 判斷。
 
 **每個 clone 第一次用 `s10x next` 前，要先執行 `s10x init`**。init 把「執行過」記在這個 clone 的 git 目錄，不進版控。所以換機器或重新 clone 後，都要再執行一次 init。在沒執行過 init 的 clone 上，`s10x next` 不建立 worktree、不啟動 session，只提示你先執行 init。已關閉 issue 能確定刪除的項目，`s10x next` 照常清理。需要判斷的項目，`s10x next` 也改為提示。doctor 有 ✗ 時，`s10x next` 照常啟動。
 
@@ -578,7 +578,7 @@ v1 只做 GitHub（`gh`）。GitLab（`glab`）在 v1 之後。PR、MR 和 commi
 | --- | --- | --- | --- |
 | 需求、完成條件、你的決定紀錄 | issue 本文 | Markdown | s10x（`create-issue`） |
 | 驗收情境 | `docs/features/<功能>.md` | Markdown | s10x（`feature-files`） |
-| 驗證證據 | 檔案：worktree 的 `.s10x/evidence/<編號>/`，不進 git，保留到 ship 移除 worktree 為止。驗證報告：PR 上的留言。交付報告的截圖：PR 的附件。私有 repo 是有讀取權限的人看得到這兩者，公開 repo 是任何人都看得到。issue 關閉後兩者都保留。repo 的 CI 保存的截圖：CI artifact，保留到過期為止 | 指令輸出、PNG 等圖檔 | 驗證 skill |
+| 驗證證據 | 檔案：worktree 的 `.s10x/evidence/<編號>/`，不進 git，保留到 ship 移除 worktree 為止。驗證報告：PR 上的留言。交付報告的截圖：PR 的附件，GitHub 不能刪除附件。私有 repo 是有讀取權限的人看得到這兩者，公開 repo 是任何人都看得到。issue 關閉後兩者都保留。repo 的 CI 保存的截圖：CI artifact，保留到過期為止 | 指令輸出、PNG 等圖檔 | 驗證 skill |
 | UX 流程、錯誤畫面、空白畫面 | `docs/features/` 裡的情境 | Markdown | s10x（`feature-files`） |
 | Design system | token 和元件寫在程式碼裡 | 程式碼 | 不規定 |
 | 長期的 UX 研究 | `docs/ux/` | Markdown | 不規定 |
