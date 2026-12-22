@@ -71,7 +71,7 @@ impl Drop for T {
 impl T {
     fn new() -> T {
         let n = COUNT.fetch_add(1, Ordering::SeqCst);
-        let root = env::temp_dir().join(format!("s10x-test-{}-{n}", std::process::id()));
+        let root = common::temp_root(&format!("s10x-test-{}-{n}", std::process::id()));
         fs::remove_dir_all(&root).ok();
         let (fake, bin, home) = (root.join("fake"), root.join("bin"), root.join("home"));
         for d in [&fake, &bin, &home] {
