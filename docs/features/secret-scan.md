@@ -5,14 +5,14 @@ In a repo where `s10x init` has run, the s10x plugin's hook scans what Claude Co
 The scan does not see these:
 
 - A `gh` command inside a script. The plugin's hook reads only the words of the command that Claude Code runs, and git has no hook for `gh`.
-- A file that the same command writes before `gh` reads it.
+- A file that the same command writes before `gh` reads it, and text that another command gives `gh`, as in `make | gh gist create -`.
 - The text inside a compressed file, the message of an annotated tag, and a tag that points to a file instead of a commit.
 - A line of a commit that has a `gitleaks:allow` comment.
 
 ## Sub-features
 
 - `scan-push`: before `git push`, scans the commits that no remote has yet, with their messages and with what a merge commit adds. When git cannot list those commits, it blocks the command.
-- `scan-post`: before a `gh` command, scans the command itself and the files it names, such as `--body-file body.md`, `--body-file=body.md` or `-F body=@body.md`. It finds each file as the shell does: with `~`, with a name in quotes, with a glob or braces outside quotes, or with a variable that the command or the environment sets. A glob in quoted text, such as `--body '* done'`, names no file. When a variable it does not know is in the place of a file, it blocks the command.
+- `scan-post`: before a `gh` command, scans the command itself and the files it names, such as `--body-file body.md`, `--body-file=body.md` or `-F body=@body.md`. It finds each file as the shell does: with `~`, with a name in quotes, with a glob or braces outside quotes, or with a variable that the command or the environment sets. A glob in quoted text, such as `--body '* done'`, names no file. It also reads a command inside `sh -c` or `eval`. It blocks the command when it cannot find a file that the command names, such as one with a variable it does not know, or a relative path after `cd "$(git rev-parse --show-toplevel)"`. It also blocks a command that it cannot read, such as one with a quote that has no end.
 - `scan-file`: scans a text file also when it is not UTF-8. It blocks a command that names a file larger than 10 MB, or a file it cannot read.
 - `scan-cd`: when the command changes directory with `cd`, `pushd` or `git -C`, checks each directory it changes to as well as the working directory. A `git push` or `gh` command after `cd <an s10x repo>` is scanned, from any working directory.
 - `scan-missing`: blocks `git push` and `gh` commands when gitleaks is missing, `s10x` is not on `PATH`, `s10x` has no `_guard`, or the hook cannot parse its input. Other commands still run.

@@ -28,7 +28,7 @@ pub fn guard() -> R<()> {
     let command = v["tool_input"]["command"]
         .as_str()
         .ok_or("cannot parse the hook's input: it has no command")?;
-    let parsed = resolve(with_inner_commands(words(command)));
+    let (parsed, whole) = parse(command);
     let words: Vec<String> = parsed.iter().map(|w| w.text.clone()).collect();
     let dirs = dirs(Path::new(v["cwd"].as_str().unwrap_or(".")), &words);
     let named = |name: &str| {
@@ -67,9 +67,14 @@ pub fn guard() -> R<()> {
         }
     }
     if posts {
-        for w in unknown_files(&parsed) {
+        if !whole {
+            problems.push(
+                "cannot read the command, because a quote, a bracket or a here-document in it has no end".into(),
+            );
+        }
+        for w in unknown_files(&dirs, &parsed) {
             problems.push(format!(
-                "cannot tell which file {w} names, so write its path without a variable"
+                "cannot tell which file {w} is, so write the file in an earlier command and give its full path without a variable"
             ));
         }
         let mut text = command.as_bytes().to_vec();
@@ -125,8 +130,8 @@ fn content(f: &Path) -> R<Vec<u8>> {
 }
 
 /// The `git log` options that keep the user's git config from hiding text: gitleaks cannot read a coloured diff, and a
-/// text conversion changes what it reads.
-const DIFF: &str = "--text --no-color --no-ext-diff --no-textconv";
+/// text conversion changes what it reads. `--root` shows the first commit of a repo.
+const DIFF: &str = "--root --text --no-color --no-ext-diff --no-textconv";
 
 /// Scans the commits that the `git log` arguments `revs` select: with gitleaks, which reads the diffs of files, then the
 /// text it leaves out.
@@ -318,49 +323,61 @@ struct Word {
     var: bool,
     /// It is only a part of a quoted text, or it is text of a here-document.
     part: bool,
+    /// It continues the word before a `$(...)`, as `/a.md` does in `$(pwd)/a.md`.
+    joined: bool,
 }
 
 const OPERATORS: &str = "|;&()<>`";
 
-/// The words of a shell command, and each operator outside quotes; a line break is a `;`. A quoted text with blanks or
-/// operators is one word, followed by its parts, because the text can be a command, as in `sh -c '...'`. Inside double
-/// quotes, `$(` and a backquote start unquoted text. A word with such a substitution ends in `$` where that starts.
-// shortcut: no full shell parsing. A `$(...)` in an unquoted here-document is not followed, and a `<<` inside
-// `$((...))` reads as a here-document; parse the shell when such commands matter.
-fn words(command: &str) -> Vec<Word> {
+/// The words of a command and of the commands inside it, with their variables, and whether it could read the command.
+fn parse(command: &str) -> (Vec<Word>, bool) {
+    let mut whole = true;
+    let list = words(command, &mut whole);
+    let list = with_inner_commands(list, &mut whole);
+    (resolve(list), whole)
+}
+
+/// The words of a shell command, and each operator outside quotes; a line break is a `;`, and backquotes are a `(` and a
+/// `)`. A quoted text with blanks or operators is one word, followed by its parts, because the text can be a command, as
+/// in `sh -c '...'`. Inside double quotes, `$(` and a backquote start unquoted text. A word with such a substitution ends
+/// in `$` where that starts. Sets `whole` to false when a quote, a bracket or a here-document has no end, because the
+/// words are then a wrong reading.
+// shortcut: no full shell parsing; a `<<` inside `$((...))` reads as a here-document without an end.
+fn words(command: &str, whole: &mut bool) -> Vec<Word> {
     let cs: Vec<char> = command.chars().chain([' ']).collect();
-    let mut out = Vec::new();
-    let push = |out: &mut Vec<Word>, text: &str, glob: bool, var: bool, part: bool| {
-        if !text.is_empty() {
-            out.push(Word {
-                text: text.into(),
-                glob,
-                var,
-                part,
-            });
-        }
+    let mut out: Vec<Word> = Vec::new();
+    let word_of = |text: &str, glob, var, part, joined| Word {
+        text: text.into(),
+        glob,
+        var,
+        part,
+        joined,
     };
-    let (mut word, mut glob, mut var, mut quote) = (String::new(), false, false, None);
+    let (mut word, mut glob, mut var, mut joined) = (String::new(), false, false, false);
+    // The open quote, and whether it is a `$'`, in which a backslash escapes.
+    let (mut quote, mut ansi) = (None, false);
     // The quoted text so far, up to its last blank or operator, and the place of its first part in `out`.
-    let (mut whole, mut start) = (String::new(), 0);
-    // The quote that a `$(` or a backquote inside double quotes left, with the character that restores it.
+    let (mut text, mut start) = (String::new(), 0);
+    // For each open bracket or backquote, the quote around it and the character that ends it.
     let mut outer: Vec<(Option<char>, char)> = Vec::new();
-    // The delimiters of the here-documents whose text starts at the next line.
-    let mut docs: Vec<String> = Vec::new();
+    // The delimiters of the here-documents whose text starts at the next line, and whether the shell expands the text.
+    let mut docs: Vec<(String, bool)> = Vec::new();
     let mut i = 0;
     while i < cs.len() {
         let c = cs[i];
         i += 1;
-        if c == '\\' && quote != Some('\'') {
-            word.extend(cs.get(i));
+        if c == '\\' && (quote != Some('\'') || ansi) {
+            word.extend(cs.get(i).filter(|c| **c != '\n'));
             i += 1;
             continue;
         }
         if quote.is_none() && (c == '\'' || c == '"') {
             // `$'` and `$"` start a quoted text too.
-            if word.ends_with('$') {
+            let dollar = word.ends_with('$');
+            if dollar {
                 word.pop();
             }
+            ansi = dollar && c == '\'';
             quote = Some(c);
             continue;
         }
@@ -368,111 +385,141 @@ fn words(command: &str) -> Vec<Word> {
             quote = None;
             continue;
         }
-        if !c.is_whitespace() && !OPERATORS.contains(c) {
+        let blank = |c: char| c.is_whitespace() || OPERATORS.contains(c);
+        if c == '#' && quote.is_none() && (i == 1 || blank(cs[i - 2])) {
+            while cs.get(i).is_some_and(|c| *c != '\n') {
+                i += 1;
+            }
+            continue;
+        }
+        if !blank(c) {
             glob |= quote.is_none() && "*?[{".contains(c);
             var |= c == '$' && quote != Some('\'');
             word.push(c);
             continue;
         }
-        let substitution =
-            quote == Some('"') && (c == '`' || (c == '(' && cs[..i - 1].ends_with(&['$'])));
-        if substitution && c == '`' {
+        let closes = quote.is_none() && outer.last().is_some_and(|o| o.1 == c);
+        let opens = match c {
+            '`' => quote != Some('\'') && !closes,
+            '(' => quote.is_none() || quote == Some('"') && word.ends_with('$'),
+            _ => false,
+        };
+        if opens && c == '`' {
             word.push('$');
             var = true;
         }
-        if whole.is_empty() {
+        let quoted = quote.is_some() && !opens;
+        if text.is_empty() {
             start = out.len();
         }
-        let quoted = quote.is_some() && !substitution;
-        push(&mut out, &word, glob, var, quoted || !whole.is_empty());
-        whole += &word;
+        if !word.is_empty() {
+            out.push(word_of(
+                &word,
+                glob,
+                var,
+                quoted || !text.is_empty(),
+                joined,
+            ));
+        }
+        text += &word;
         word.clear();
         if quoted {
-            whole.push(c);
+            text.push(c);
             continue;
         }
-        if out.get(start).is_some_and(|w| w.part) {
-            let text = std::mem::take(&mut whole);
-            let part = false;
-            out.insert(
-                start,
-                Word {
-                    text,
-                    glob,
-                    var,
-                    part,
-                },
-            );
+        if out.get(start).is_none_or(|w| w.part) && !text.is_empty() {
+            out.insert(start, word_of(&text, glob, var, false, joined));
         }
-        whole.clear();
-        (glob, var) = (false, false);
-        if c == '\n' || OPERATORS.contains(c) {
-            let c = if c == '\n' { ';' } else { c };
-            push(&mut out, &c.to_string(), false, false, false);
+        text.clear();
+        (glob, var, joined) = (false, false, closes);
+        if c.is_whitespace() && c != '\n' {
+            continue;
         }
-        if substitution {
+        let next = |n: usize| cs.get(i + n) == Some(&'<');
+        let operator = match c {
+            '\n' => ";".into(),
+            '`' if opens => "(".into(),
+            '`' => ")".into(),
+            '<' if next(0) && next(1) => "<<<".into(),
+            '<' if next(0) => "<<".into(),
+            _ => c.to_string(),
+        };
+        i += operator.len() - 1;
+        out.push(word_of(&operator, false, false, false, false));
+        if opens {
             outer.push((quote.take(), if c == '(' { ')' } else { '`' }));
-        } else if quote.is_none() && outer.last().is_some_and(|o| o.1 == c) {
+        } else if closes {
             quote = outer.pop().and_then(|o| o.0);
-        } else if quote.is_none()
-            && c == '<'
-            && cs.get(i) == Some(&'<')
-            && cs.get(i + 1) != Some(&'<')
-        {
-            i += 1;
-            while cs
-                .get(i)
-                .is_some_and(|c| *c == '-' || *c == ' ' || *c == '\t')
-            {
+        } else if operator == "<<" {
+            while cs.get(i).is_some_and(|c| "- \t".contains(*c)) {
                 i += 1;
             }
-            let mut d = String::new();
-            while let Some(&c) = cs
-                .get(i)
-                .filter(|c| !c.is_whitespace() && !OPERATORS.contains(**c))
-            {
-                if !"'\"\\".contains(c) {
-                    d.push(c);
+            let raw: String = cs[i..].iter().take_while(|c| !blank(**c)).collect();
+            i += raw.chars().count();
+            let name = raw.replace(['\'', '"', '\\'], "");
+            docs.push((name.clone(), name == raw));
+        } else if c == '\n' {
+            for (name, expands) in docs.drain(..) {
+                let mut body = String::new();
+                let mut ended = false;
+                while i < cs.len() && !ended {
+                    let line: String = cs[i..].iter().take_while(|c| **c != '\n').collect();
+                    i += line.chars().count() + 1;
+                    ended = line.trim_start_matches('\t').trim_end() == name;
+                    if !ended {
+                        body += &line;
+                        body.push('\n');
+                    }
                 }
-                i += 1;
-            }
-            docs.push(d);
-        } else if quote.is_none() && c == '\n' {
-            for d in docs.drain(..) {
-                while i < cs.len() {
-                    let end = cs[i..]
-                        .iter()
-                        .position(|c| *c == '\n')
-                        .map_or(cs.len(), |p| i + p);
-                    let line: String = cs[i..end].iter().collect();
-                    i = end + 1;
-                    if line.trim_start_matches('\t') == d {
-                        break;
-                    }
-                    for w in line.split(|c: char| c.is_whitespace() || OPERATORS.contains(c)) {
-                        push(&mut out, w, false, false, true);
-                    }
+                *whole &= ended;
+                if expands && (body.contains("$(") || body.contains('`')) {
+                    // The shell expands the text as it does one in double quotes.
+                    out.extend(words(&format!("\"{}\";", body.replace('"', "")), whole));
+                } else {
+                    let parts = body.split(blank).filter(|w| !w.is_empty());
+                    out.extend(parts.map(|w| word_of(w, false, false, true, false)));
                 }
             }
         }
+    }
+    *whole &= quote.is_none() && outer.is_empty() && docs.is_empty();
+    out
+}
+
+/// The words, and after the words of an `eval` or of a shell with `-c`, the words of the command that it runs.
+fn with_inner_commands(list: Vec<Word>, whole: &mut bool) -> Vec<Word> {
+    let mut out: Vec<Word> = Vec::new();
+    // Whether the current command is a shell, and the text it runs, once an `eval` or a `-c` came.
+    let (mut shell, mut runs): (bool, Option<String>) = (false, None);
+    for w in list {
+        let t = w.text.as_str();
+        if [";", "|", "&", "(", ")"].contains(&t) {
+            shell = false;
+            if let Some(text) = runs.take().filter(|t| !t.trim().is_empty()) {
+                let inner = words(&format!("\n{text}\n"), whole);
+                out.extend(with_inner_commands(inner, whole));
+            }
+        } else if !w.part {
+            let base = t.rsplit('/').next().unwrap_or_default();
+            if let Some(text) = &mut runs {
+                *text += &format!(" {t}");
+            } else if t == "eval" || shell && is_short(t) && t.contains('c') {
+                runs = Some(String::new());
+            }
+            shell |= ["sh", "bash", "zsh", "dash", "ksh"].contains(&base);
+        }
+        out.push(w);
+    }
+    if let Some(text) = runs {
+        let inner = words(&format!("\n{text}\n"), whole);
+        out.extend(with_inner_commands(inner, whole));
     }
     out
 }
 
-/// The words, and after each quoted text that a shell runs, as in `sh -c '...'` or `eval '...'`, the words of that command.
-fn with_inner_commands(list: Vec<Word>) -> Vec<Word> {
-    let mut out: Vec<Word> = Vec::new();
-    let mut runs = false;
-    for w in list {
-        let inner = (runs && !w.part && w.text.contains(char::is_whitespace))
-            .then(|| with_inner_commands(words(&format!(";{};", w.text))));
-        if !w.part {
-            runs = w.text == "eval" || w.text.starts_with('-') && w.text.ends_with('c');
-        }
-        out.push(w);
-        out.extend(inner.into_iter().flatten());
-    }
-    out
+/// Whether `t` is one or more short options, as `-c` and `-lc` are.
+fn is_short(t: &str) -> bool {
+    t.starts_with('-') && !t.starts_with("--") && t.len() > 1
 }
 
 /// The words with a leading `~`, and each variable that the command or the environment sets, replaced by its value.
@@ -527,68 +574,190 @@ fn resolve(mut words: Vec<Word>) -> Vec<Word> {
     words
 }
 
-/// The words in the place of a file whose name holds a variable or a `{1..3}` that the scan does not follow.
-// shortcut: it knows the options and commands below; add the others that send a file when such commands matter.
-fn unknown_files(words: &[Word]) -> Vec<&str> {
-    let mut before = ";";
-    // What the current command is: `cat` or alike, `grep`, whose `-F` takes no file, or one that uploads the files it
-    // names, with how many names come before the first file.
-    let (mut reads, mut greps, mut uploads) = (false, false, None);
-    let mut out = Vec::new();
-    for w in words.iter().filter(|w| !w.part) {
-        let t = w.text.as_str();
-        if ["|", ";", "&", "(", ")", "`"].contains(&t) {
-            (reads, greps) = (false, false);
-            if ["|", ";", "&"].contains(&t) {
-                uploads = None;
+/// A command while `unknown_files` reads its words.
+#[derive(Default)]
+struct Reading<'a> {
+    /// Its name and the words that are neither an option nor the value of one.
+    args: Vec<&'a str>,
+    /// The option whose value is the next word.
+    option: Option<&'a str>,
+    /// The `<`, `>` or `<<<` before the next word.
+    redirect: Option<&'a str>,
+}
+
+impl Reading<'_> {
+    /// The words after `gh`.
+    fn gh(&self) -> Option<&[&str]> {
+        let at = self
+            .args
+            .iter()
+            .position(|a| *a == "gh" || a.ends_with("/gh"))?;
+        Some(&self.args[at + 1..])
+    }
+
+    /// Whether the command is one of those that print a file.
+    fn reads(&self) -> bool {
+        let before = ["then", "do", "else", "if", "while", "!", "{", "sudo"];
+        let name = self.args.iter().find(|a| !before.contains(a));
+        name.is_some_and(|n| ["cat", "head", "tail"].contains(n))
+    }
+
+    /// Whether the next word that is no option names a file.
+    fn next_is_file(&self) -> bool {
+        match self.gh() {
+            Some(["gist", "create" | "new", ..]) => true,
+            Some(["gist", "edit", _, ..] | ["release", "create" | "new" | "upload", _, ..]) => true,
+            Some(_) => false,
+            None => self.reads(),
+        }
+    }
+
+    /// Whether the option `flag` takes a value, as far as that tells a file from a value.
+    fn takes_value(&self, flag: &str) -> bool {
+        let values = [
+            "-R",
+            "--repo",
+            "--hostname",
+            "-d",
+            "--desc",
+            "-f",
+            "--filename",
+            "-r",
+            "--remove",
+            "--discussion-category",
+            "-n",
+            "--notes",
+            "--notes-start-tag",
+            "--target",
+            "-t",
+            "--title",
+        ];
+        match self.gh() {
+            // `-d` is `--draft` here.
+            Some(["release", ..]) if flag == "-d" => false,
+            Some(_) => values.contains(&flag) || self.file_in(flag, "@").is_some(),
+            None => self.reads() && ["-n", "-c"].contains(&flag),
+        }
+    }
+
+    /// The file that `value` names as the value of the option `flag`.
+    fn file_in<'v>(&self, flag: &str, value: &'v str) -> Option<&'v str> {
+        let args = self.gh()?;
+        let fields = matches!(args, ["api" | "workflow", ..]);
+        match flag {
+            "-F" | "--field" if fields => {
+                let value = value.split_once('=').map_or(value, |(_, v)| v);
+                value.strip_prefix('@')
             }
-            before = t;
-            continue;
+            "-F" | "--body-file" | "--notes-file" | "--input" | "--add" => Some(value),
+            "-a" if matches!(args, ["gist", "edit", ..]) => Some(value),
+            _ => None,
         }
-        if ["|", ";", "&", "(", "`"].contains(&before) {
-            reads = ["cat", "head", "tail"].contains(&t);
-            greps = t == "grep";
-        }
-        // The value of an option is no file, except for the options below.
-        let named = !t.starts_with('-')
-            && before != ">"
-            && (!before.starts_with('-')
-                || before.contains('=')
-                || before[1..].bytes().all(|b| b.is_ascii_digit())
-                || [
-                    "--",
-                    "--public",
-                    "-p",
-                    "--draft",
-                    "--prerelease",
-                    "--latest",
-                    "--clobber",
-                ]
-                .contains(&before));
-        let (flag, arg) = match t.strip_prefix("-F") {
-            Some(arg) if !arg.is_empty() => ("-F", arg),
-            _ => (before, t),
+    }
+}
+
+/// The words in the place of a file that the scan cannot find, such as one with a variable it does not know. A file
+/// that the command writes with `>` or `tee` is left out.
+// shortcut: it knows the options and commands in `Reading`; add the others that send a file when such commands matter.
+fn unknown_files<'a>(dirs: &[PathBuf], words: &'a [Word]) -> Vec<&'a str> {
+    let words: Vec<&Word> = words.iter().filter(|w| !w.part).collect();
+    let plain = |t: &'a str| t.strip_prefix("./").unwrap_or(t);
+    let written: Vec<&str> = words
+        .windows(2)
+        .filter(|w| [">", "tee"].contains(&w[0].text.as_str()) && !w[1].text.ends_with('$'))
+        .map(|w| plain(&w[1].text))
+        .collect();
+    // After a `cd` to a directory that the scan cannot tell, a relative path can be any file.
+    let lost = dirs.iter().any(|d| d.to_string_lossy().contains('$'));
+    let found = |w: &Word, file: &str| {
+        let texts = if w.glob {
+            braces(file)
+        } else {
+            vec![file.into()]
         };
-        let (option, value) = arg.split_once('=').unwrap_or((flag, arg));
-        let mut file = ["--body-file", "--notes-file", "--input", "--add", "<"].contains(&option)
-            || option == "-F" && !greps
-            || ["-F", "--field"].contains(&flag) && value.starts_with('@')
-            || reads && named;
-        match &mut uploads {
-            Some(0) => file |= named,
-            Some(skip) if named => *skip -= 1,
-            _ => {}
-        }
-        match (before, t) {
-            ("gist", "create") => uploads = Some(0),
-            ("release", "create" | "upload") => uploads = Some(1),
-            _ => {}
-        }
-        let range = w.glob && value.contains('{') && value.contains("..");
-        if file && (w.var && value.contains('$') || range) {
+        let known = |t: &String| {
+            !(w.var && t.contains('$'))
+                && !(lost && !t.starts_with('/'))
+                && dirs
+                    .iter()
+                    .any(|d| expand(d, t, w.glob).iter().any(|p| p.exists()))
+        };
+        texts.iter().all(known)
+    };
+    // Whether `gh` can get what a `cat` outside brackets prints.
+    let piped = words
+        .windows(2)
+        .any(|w| w[0].text == "|" && w[1].text == "gh");
+    let mut out = Vec::new();
+    // The current command, and the commands around the brackets it is in.
+    let (mut cmd, mut outer) = (Reading::default(), Vec::new());
+    for (i, w) in words.iter().enumerate() {
+        let t = w.text.as_str();
+        let file = match t {
+            // As in `2>&1`.
+            "&" if cmd.redirect.is_some() => continue,
+            ";" | "|" | "&" => {
+                cmd = Reading::default();
+                continue;
+            }
+            "(" => {
+                // A `<(...)` is itself the value of an option.
+                if cmd.redirect.take().is_some() {
+                    cmd.option = None;
+                }
+                outer.push(std::mem::take(&mut cmd));
+                continue;
+            }
+            ")" => {
+                cmd = outer.pop().unwrap_or_default();
+                continue;
+            }
+            "<" | ">" | "<<<" => {
+                cmd.redirect = Some(t);
+                continue;
+            }
+            "<<" => continue,
+            _ if w.joined => continue,
+            _ => {
+                let digits = t.bytes().all(|b| b.is_ascii_digit());
+                let redirects = words
+                    .get(i + 1)
+                    .is_some_and(|n| ["<", ">"].contains(&n.text.as_str()));
+                if let Some(redirect) = cmd.redirect.take() {
+                    (redirect == "<").then_some(t)
+                } else if let Some(flag) = cmd.option.take() {
+                    cmd.file_in(flag, t)
+                } else if digits && redirects {
+                    // As in `2>/dev/null`.
+                    None
+                } else if t.starts_with('-') && t != "-" {
+                    let short = is_short(t).then(|| t.char_indices().nth(2)).flatten();
+                    let (flag, value) = match (t.split_once('='), short) {
+                        (_, Some((at, _))) => (&t[..at], Some(t[at..].trim_start_matches('='))),
+                        (Some((flag, value)), _) => (flag, Some(value)),
+                        _ => (t, None),
+                    };
+                    if value.is_none() && cmd.takes_value(flag) {
+                        cmd.option = Some(flag);
+                    }
+                    value.and_then(|v| cmd.file_in(flag, v))
+                } else {
+                    let sent = cmd.gh().is_some() || piped || !outer.is_empty();
+                    let file = sent && cmd.next_is_file();
+                    // An assignment before the command is not its name.
+                    if !cmd.args.is_empty() || !t.contains('=') {
+                        cmd.args.push(t);
+                    }
+                    // `gh release` takes a label after the name of a file.
+                    let label = matches!(cmd.gh(), Some(["release", ..]));
+                    let name = t.split_once('#').filter(|_| label).map_or(t, |(n, _)| n);
+                    file.then_some(name)
+                }
+            }
+        };
+        if file.is_some_and(|f| f != "-" && !written.contains(&plain(f)) && !found(w, f)) {
             out.push(t);
         }
-        before = t;
     }
     out
 }
@@ -608,7 +777,7 @@ fn dirs(cwd: &Path, words: &[String]) -> Vec<PathBuf> {
         }
         let target = words[i + 1..].iter().find(|a| !a.starts_with('-'));
         let next = match target.map(String::as_str) {
-            None | Some("~" | "|" | ";" | "&" | "(" | ")" | "<" | ">" | "`") => home.clone(),
+            None | Some("~" | "|" | ";" | "&" | "(" | ")" | "<" | ">") => home.clone(),
             Some(t) => match t.strip_prefix("~/") {
                 Some(rest) => home.join(rest),
                 None => here.join(t),
@@ -635,7 +804,13 @@ fn files(dir: &Path, words: &[Word]) -> Vec<PathBuf> {
             };
             texts.into_iter().flat_map(|t| {
                 let value = t.rsplit(['=', '@']).next().unwrap_or_default();
-                [expand(dir, &t, w.glob), expand(dir, value, w.glob)].concat()
+                // As `-Fbody.md` and, in `gh release`, `body.md#label`.
+                let attached = t.strip_prefix("-F").unwrap_or(value);
+                let name = t.split('#').next().unwrap_or_default();
+                [t.as_str(), value, attached, name]
+                    .iter()
+                    .flat_map(|t| expand(dir, t, w.glob))
+                    .collect::<Vec<_>>()
             })
         })
         .filter(|f| fs::metadata(f).is_ok_and(|m| m.is_file()))
@@ -749,7 +924,7 @@ fn one(pat: &[u8], c: u8) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
-    use super::{dirs, files, matches, words};
+    use super::{dirs, files, matches, parse, unknown_files, words};
     use std::path::Path;
 
     #[test]
@@ -761,13 +936,16 @@ mod tests {
         }
         let c = r#"gh pr create --title "$(cat d/title.txt)" --body-file=d/body.md && gh api -F body=@d/status.md missing.md"#;
         assert_eq!(
-            files(&dir, &words(c)),
+            files(&dir, &words(c, &mut true)),
             ["d/body.md", "d/status.md", "d/title.txt"].map(|f| dir.join(f))
         );
         assert_eq!(
             files(
                 &dir,
-                &words("gh api -F body=@d/s*.md --body-file d/[a-c]o?y.md --body 'd/t*'")
+                &words(
+                    "gh api -F body=@d/s*.md --body-file d/[a-c]o?y.md --body 'd/t*'",
+                    &mut true
+                )
             ),
             ["d/body.md", "d/status.md"].map(|f| dir.join(f))
         );
@@ -775,11 +953,115 @@ mod tests {
     }
 
     #[test]
+    fn finds_a_file_as_the_shell_does() {
+        let dir = std::env::temp_dir().join(format!("s10x-guard-names-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("my dir")).unwrap();
+        for f in ["body.md", "my body.md", "my dir/sub.md", "hi.md"] {
+            std::fs::write(dir.join(f), "x").unwrap();
+        }
+        let read = |command: &str| {
+            let (parsed, whole) = parse(command);
+            assert!(whole, "{command}");
+            let texts: Vec<String> = parsed.iter().map(|w| w.text.clone()).collect();
+            let dirs = dirs(&dir, &texts);
+            let found: Vec<_> = dirs.iter().flat_map(|d| files(d, &parsed)).collect();
+            let unknown = unknown_files(&dirs, &parsed).join(" ");
+            (found, unknown)
+        };
+        for command in [
+            "D=.; gh gist create \"$D/body.md\"",
+            "gh gist create \"$PWD/body.md\"",
+            "gh gist create {other,body}.md",
+            "gh gist create \"my body.md\"",
+            "F='my body.md'; gh pr create --title x --body-file=\"$F\"",
+            "sh -c 'gh gist create body.md'",
+            "bash -lc 'cd . && gh gist create b?dy.md'",
+            "sh -c 'gh gist create \"my body.md\"'",
+            "eval 'gh gist create {other,body}.md'",
+            "eval gh gist create 'b?dy.md'",
+            "bash -ce 'gh gist create b?dy.md'",
+            "bash -c -- 'gh gist create b?dy.md'",
+            "# Don't post twice\ngh gist create \"my body.md\"",
+            "wc -c <<< hi\ngh gist create \"my body.md\"",
+            "gh gist create -d $'it\\'s' \\\n  b?dy.md",
+            "gh pr create --title x -Fbody.md",
+            "gh release create v1 'my body.md#Notes'",
+            "gh pr create --title x --body-file - <<EOF\nIt's $(cat b?dy.md)\nEOF",
+            "cd 'my dir' && gh gist create ../body.md",
+            "gh gist create m*/s?b.md",
+        ] {
+            let found = read(command).0;
+            let named = |f: &std::path::PathBuf| {
+                ["body.md", "my body.md", "sub.md"]
+                    .iter()
+                    .any(|n| f.ends_with(n))
+            };
+            assert!(found.iter().any(named), "{command}: {found:?}");
+        }
+        for command in [
+            "D=$(mktemp -d); gh pr create --body-file \"$D/body.md\"",
+            "gh pr create --body-file=$S10X_NOT_SET",
+            "gh pr create --body \"$(cat $S10X_NOT_SET/body.md)\"",
+            "gh api x -F body=@$S10X_NOT_SET",
+            "gh issue comment 7 --body-file - < $S10X_NOT_SET",
+            "for f in a b; do gh gist create $f; done",
+            "gh pr create --body-file \"$(git rev-parse --show-toplevel)/body.md\"",
+            "gh pr create --body-file \"my $S10X_NOT_SET.md\"",
+            "gh pr create -F$S10X_NOT_SET/body.md",
+            "gh release create v1 --title \"$T\" $S10X_NOT_SET/a.md",
+            "gh issue comment 7 --body \"$(head -5 $S10X_NOT_SET)\"",
+            "gh gist create body{1..2}.md",
+            "gh gist create --web $S10X_NOT_SET/body.md",
+            "cat $S10X_NOT_SET | gh gist create -",
+            "gh release create v1 --generate-notes $S10X_NOT_SET/body.md",
+            "D=sub; D=$D/x; gh gist create $D/../hi.md",
+            "cd \"$(git rev-parse --show-toplevel)\" && gh gist create hi.md",
+            "cd `git rev-parse --show-toplevel` && gh gist create hi.md",
+            "cd $S10X_NOT_SET && gh pr create --body-file=hi.md",
+            "gh gist create `pwd`/hi.md",
+            "gh api x --field=body=@$S10X_NOT_SET",
+            "make 2>&1; gh gist create 2>&1 none.md",
+            "gh pr create --body-file - <<EOF\n$(cat $S10X_NOT_SET)\nEOF",
+            "sh -c 'gh pr create --body-file $S10X_NOT_SET/body.md'",
+        ] {
+            assert_ne!(read(command).1, "", "{command}");
+        }
+        for command in [
+            "gh api repos/$O/$R/issues -F number=$N",
+            "gh pr create --title x --body \"$(cat <<'EOF'\nRun cat $FILE\nEOF\n)\"",
+            "gh issue comment 7 --body 'Run cat $FILE'",
+            "TAG=$(git describe); gh release upload \"$TAG\" hi.md",
+            "gh release create \"$TAG\" --title \"$TAG\" --notes \"cat $x\"",
+            "gh gist list --limit $N",
+            "cat $(git rev-parse --git-dir)/config | tail -5; gh pr list",
+            "gh pr diff 5 | grep -F $UNK",
+            "gh pr list --json title | grep -c 'cat $FILE'",
+            "# Don't stop\ngh pr list # it's fine",
+            "gh gist create --public --desc \"$(date) at noon\" hi.md 2>/dev/null",
+            "gh release create v1 -d -t \"It's $(date)\" 'hi.md#Say hi' > out.txt 2>&1",
+            "D=$(mktemp -d); echo hi > $D/a.md; gh pr create --body-file $D/a.md",
+            "cd \"$(git rev-parse --show-toplevel)\" && gh pr list",
+            "gh pr create --body-file <(echo hi) --title 'a b'",
+            "gh gist create -d $'it\\'s' \\\n  hi.md",
+            "cat hi.md 2>/dev/null | head -n 5 | gh issue comment 7 --body-file -",
+            "gh gist create hi.md --desc \"@bob costs $x\"",
+            "cat > $S10X_NOT_SET/body.md <<'EOF'\nx\nEOF\ngh gist list >> $S10X_NOT_SET/list",
+            "gh issue comment 7 --body \"$S10X_NOT_SET: cat $FILE\"",
+        ] {
+            assert_eq!(read(command).1, "", "{command}");
+        }
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
     fn follows_each_cd_in_the_command() {
-        let w: Vec<String> = words("cd a && gh x; pushd -q /b && cd ../c; git -C d push; cd e")
-            .into_iter()
-            .map(|w| w.text)
-            .collect();
+        let w: Vec<String> = words(
+            "cd a && gh x; pushd -q /b && cd ../c; git -C d push; cd e",
+            &mut true,
+        )
+        .into_iter()
+        .map(|w| w.text)
+        .collect();
         assert_eq!(
             dirs(Path::new("/w"), &w),
             ["/w", "/w/a", "/b", "/b/../c", "/b/../c/d", "/b/../c/e"].map(std::path::PathBuf::from)
