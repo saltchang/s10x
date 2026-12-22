@@ -158,8 +158,7 @@ fn main() {
         }
     }
 
-    // An empty PR_TITLE means there is no PR title to check.
-    if let Some(title) = env::var("PR_TITLE").ok().filter(|t| !t.is_empty()) {
+    if let Ok(title) = env::var("PR_TITLE") {
         if !rules.title.is_match(&title) {
             let message = format!(
                 "\"{title}\" is not a Conventional Commit: <type>[(<scope>)][!]: <description>"

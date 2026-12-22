@@ -34,7 +34,7 @@ Before you open a pull request, run `git fetch origin`, then every check from th
 scripts/check.sh
 ```
 
-Install Rust through rustup, which then installs the version in `rust-toolchain.toml`. Also install [ShellCheck](https://github.com/koalaman/shellcheck) 0.10.0, [gitleaks](https://github.com/gitleaks/gitleaks) 8.30.1 and [rumdl](https://github.com/rvben/rumdl) 0.3.10. The tests in `checks/` also need [jq](https://jqlang.org). When a tool is missing, the script fails.
+Install Rust through rustup, which then installs the version in `rust-toolchain.toml`. Also install [ShellCheck](https://github.com/koalaman/shellcheck) 0.10.0, [gitleaks](https://github.com/gitleaks/gitleaks) 8.30.1, [rumdl](https://github.com/rvben/rumdl) 0.3.10 and [jq](https://jqlang.org). When a tool is missing, the script fails.
 
 ## Test a skill
 

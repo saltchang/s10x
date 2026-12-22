@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.." || exit 1
 base=${BASE:-origin/main}
 
 missing=
-for tool in git cargo rumdl shellcheck gitleaks; do
+for tool in git cargo rumdl shellcheck gitleaks jq; do
   command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"
 done
 if [ -n "$missing" ]; then

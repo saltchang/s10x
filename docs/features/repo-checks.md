@@ -1,10 +1,10 @@
 # Repo checks
 
-A contributor to s10x runs `scripts/check.sh` to check a change before pushing it. CI runs the same script on each push to a pull request or to `main`. It runs the tests and linters of the two Rust crates, and the Markdown and shell linters. It also scans for secrets and checks the repo rules that a machine can judge. After an edit of a pull request's title or description, CI checks only those two texts.
+A contributor to s10x runs `scripts/check.sh` to check a change before pushing it. CI runs the same script on each push to a pull request or to `main`. It runs the tests and linters of the two Rust crates, and the Markdown and shell linters. It also scans for secrets and checks the repo rules that a machine can judge.
 
 ## Sub-features
 
-- `check-tools`: when `git`, `cargo`, `rumdl`, `shellcheck` or `gitleaks` is missing, prints `missing tools:` with the missing ones, then stops.
+- `check-tools`: when `git`, `cargo`, `rumdl`, `shellcheck`, `gitleaks` or `jq` is missing, prints `missing tools:` with the missing ones, then stops.
 - `check-run`: prints `== <name>` before each check. When all pass, it ends with `all checks passed`. When a check fails, it ends with `failed:` and the names of the failed checks, and the exit code is `1`.
 - `rules-skills`: checks these points for each skill:
   - the name in the frontmatter matches the directory name, and there is a description;
@@ -24,7 +24,7 @@ A contributor to s10x runs `scripts/check.sh` to check a change before pushing i
 Preconditions:
 
 - A checkout of this repo, with `origin/main` fetched.
-- All five tools are installed.
+- All six tools are installed.
 
 Scenarios:
 
@@ -32,7 +32,7 @@ Scenarios:
 - **Skill that does not exist.** Follow "The repo checks" in `verify-s10x`. Standard error has `s10x:nope has no skills/nope/SKILL.md`, and the exit code is `1`.
 - **PR title.** Run `PR_TITLE='Add stuff' cargo run --quiet --manifest-path checks/Cargo.toml -- origin/main`. Standard error has `PR title: "Add stuff" is not a Conventional Commit: <type>[(<scope>)][!]: <description>`, and the exit code is `1`.
 - **Closing keyword.** Run the same command with `PR_BODY='Closes #1'` instead. Standard error has `PR body:1: keyword that closes an issue; use Refs #<n>`.
-- **Missing tools.** Link only `git` and `dirname` into `$run/bin`, then run `env PATH="$run/bin" /bin/sh scripts/check.sh`. Standard error is `missing tools: cargo rumdl shellcheck gitleaks`, and the exit code is `1`.
+- **Missing tools.** Link only `git` and `dirname` into `$run/bin`, then run `env PATH="$run/bin" /bin/sh scripts/check.sh`. Standard error is `missing tools: cargo rumdl shellcheck gitleaks jq`, and the exit code is `1`.
 - **CI.** On a pull request, `gh pr checks <pr>` lists `checks` and `pr-text` as passed.
 - **Edit during a full run.** Push to a pull request, then change its description while `checks` runs. A new `pr-text` run starts, no new `checks` run starts, and the `checks` run in progress ends without being cancelled.
 - **Edit after a failed run.** On a test pull request whose `checks` failed, change the title. `pr-text` passes, and `gh pr checks <pr>` still lists `checks` as failed.

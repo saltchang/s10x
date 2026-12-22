@@ -225,15 +225,6 @@ fn accepts_conventional_commit_pr_titles() {
 }
 
 #[test]
-fn skips_the_pr_title_check_when_the_title_is_empty() {
-    let (status, out) = run(Case {
-        env: &[("PR_TITLE", ""), ("PR_BODY", "")],
-        ..Case::default()
-    });
-    assert_eq!(status, 0, "{out}");
-}
-
-#[test]
 fn checks_only_the_pr_title_and_body_without_a_base() {
     let files = [("skills/a/notes.md", "Run the `s10x:nope` skill.\n")];
     for (title, expected) in [("feat: x", 0), ("Add x", 1)] {
