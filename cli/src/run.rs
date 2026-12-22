@@ -666,7 +666,7 @@ impl Run {
     fn events(&self, running: &R<Vec<Running>>) -> Vec<Event> {
         let over = (
             None,
-            "the run is over: end it with s10x _run end".to_string(),
+            "the run is over | next: follow the section \"End\"".to_string(),
         );
         if self.stopped {
             return vec![over];
@@ -675,32 +675,38 @@ impl Run {
             .added
             .iter()
             .map(|c| {
-                let line = format!("the requester commented on the board: {}", c.url);
+                let line = format!(
+                    "the requester commented on the board: {} | next: read the comment in s10x board; when it changes which issues the goal covers, record the new list with s10x _run list",
+                    c.url
+                );
                 (Some(format!("comment {}", c.id)), line)
             })
             .collect();
         for n in self.list() {
             let once = |key: String, line: String| (Some(key), format!("#{n}: {line}"));
             match self.state(*n) {
-                State::Shipped => v.push(once(format!("shipped {n}"), "shipped".into())),
-                State::Closed => v.push(once(format!("closed {n}"), "closed".into())),
+                State::Shipped => v.push(once(format!("shipped {n}"), format!("shipped | {START}"))),
+                State::Closed => v.push(once(format!("closed {n}"), format!("closed | {START}"))),
                 State::Waiting(why) => v.push(once(
                     format!("waiting {n} {why}"),
-                    format!("waits for the requester: {why}"),
+                    format!("waits for the requester: {why} | next: nothing; the run stays open"),
                 )),
                 State::Judge(c) => v.push((
                     None,
                     match &c.handled {
                         Handled::Interrupted(r) => format!(
-                            "#{n}: send again the recorded reply `{r}` to the {} card {}",
+                            "#{n}: send again the recorded reply `{r}` to the {} card {} | next: leave the card when the section \"Cards\" says so; otherwise write the grounds again and send the same reply as that section says",
                             c.kind, c.url
                         ),
-                        _ => format!("#{n}: judge the {} card {}", c.kind, c.url),
+                        _ => format!(
+                            "#{n}: judge the {} card {} | next: follow the section \"Cards\"",
+                            c.kind, c.url
+                        ),
                     },
                 )),
                 State::Working { .. } => {
                     if let Some(why) = self.issue(*n).ok().and_then(|i| self.stuck(i)) {
-                        v.push((None, format!("#{n}: {why}")));
+                        v.push((None, format!("#{n}: {why} | {STEP_IN}")));
                     }
                 }
                 State::NotStarted(None) => v.extend(self.unstarted(*n, running)),
@@ -711,7 +717,7 @@ impl Run {
             let listed = s.dir == self.dir && self.list().contains(&s.n);
             if matches!(s.doing, Doing::Closed) && !listed {
                 let line = format!(
-                    "{} is closed and not on the list, and its session {} still runs",
+                    "{} is closed and not on the list, and its session {} still runs | next: nothing; never end that session, which takes no slot",
                     s.issue, s.session
                 );
                 v.push((Some(format!("left {} {}", s.issue, s.session)), line));
@@ -734,7 +740,9 @@ impl Run {
         let (full, slots) = slots(running);
         let key = format!("unstarted {n} {}", if full { "full" } else { "free" });
         let minutes = waited / 60;
-        let line = format!("#{n}: can start but did not start for {minutes} minutes; {slots}");
+        let line = format!(
+            "#{n}: can start but did not start for {minutes} minutes; {slots} | next: start the issue when a slot is free; do nothing when each session named here works normally; otherwise follow the section \"Step in\""
+        );
         Some((Some(key), line))
     }
 
@@ -752,7 +760,7 @@ impl Run {
         let minutes = (self.now - last) / 60;
         (minutes >= QUIET / 60).then(|| {
             let line = format!(
-                "no issue of the run changed for {minutes} minutes; {}",
+                "no issue of the run changed for {minutes} minutes; {} | next: follow the section \"Step in\" for each issue that is in progress and makes no progress",
                 slots(running).1
             );
             (Some(format!("quiet {last}")), line)
@@ -1303,7 +1311,14 @@ const QUIET: i64 = 30 * 60;
 /// How long, in seconds, a new session of a run may take to receive its first prompt.
 const PROMPT_LIMIT: u64 = 3 * 60;
 
+/// What the orchestrator does next after an issue closed.
+const START: &str = "next: start each issue that can start now";
+
+/// What the orchestrator does next for an issue that makes no progress.
+const STEP_IN: &str = "next: follow the section \"Step in\"";
+
 /// A line `s10x _run wait` prints, with a key when it is reported once only.
+/// The line ends with `| next:` and what the orchestrator does next. A section it names is one of the `s10x:run` skill.
 type Event = (Option<String>, String);
 
 /// Whether the slots are full, and the limit with the sessions that take a slot, on one line.

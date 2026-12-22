@@ -885,7 +885,7 @@ fn the_stop_hook_keeps_a_session_of_a_run_going_once_then_wakes_the_orchestrator
 
     assert_eq!(h.stop(12, pid, ended(true)), "");
     let idle =
-        "#12: the session ended its turn twice without a card, a handoff or a finished stage\n";
+        "#12: the session ended its turn twice without a card, a handoff or a finished stage | next: follow the section \"Step in\"\n";
     assert_eq!(h.wait(), idle);
     // A new session, as any progress, ends the report.
     let (ok, out) = h.s10x(&["_run", "restart", "12"]);
@@ -972,7 +972,8 @@ fn wait_ends_the_sessions_of_a_closed_issue_and_reports_it_once() {
     let out = h.wait();
     assert!(out.contains("ended session r-12-x: #12 is closed"), "{out}");
     assert!(
-        out.contains("#12: closed\n") && out.contains("#13: shipped\n"),
+        out.contains("#12: closed | next: start each issue that can start now\n")
+            && out.contains("#13: shipped | next: start each issue that can start now\n"),
         "{out}"
     );
     assert!(
@@ -980,7 +981,7 @@ fn wait_ends_the_sessions_of_a_closed_issue_and_reports_it_once() {
         "the session runs"
     );
     assert!(
-        out.contains("#13: shipped\nthe run is over: end it with s10x _run end\n"),
+        out.contains("#13: shipped | next: start each issue that can start now\nthe run is over | next: follow the section \"End\"\n"),
         "{out}"
     );
     // Each closed issue is not reported again.
@@ -1199,7 +1200,7 @@ fn wait_reports_an_issue_that_can_start_and_does_not() {
     listed_ago(&mut h, 11);
     assert_eq!(
         h.wait(),
-        "#13: can start but did not start for 11 minutes; max_sessions is 1, and these sessions take a slot: o/q#70 session q-70-x: building\n"
+        "#13: can start but did not start for 11 minutes; max_sessions is 1, and these sessions take a slot: o/q#70 session q-70-x: building | next: start the issue when a slot is free; do nothing when each session named here works normally; otherwise follow the section \"Step in\"\n"
     );
     assert_eq!(h.wait(), "", "reported once");
     // The time counts from the close of the issue that blocked it.
@@ -1217,7 +1218,7 @@ fn wait_reports_a_slot_each_time_it_becomes_free() {
     h.add(issue(13, "Thirteen", "o", &[]));
     h.start(&[], &[13]);
     listed_ago(&mut h, 11);
-    let free = "#13: can start but did not start for 11 minutes; max_sessions is 1, and no session takes a slot\n";
+    let free = "#13: can start but did not start for 11 minutes; max_sessions is 1, and no session takes a slot | next: start the issue when a slot is free; do nothing when each session named here works normally; otherwise follow the section \"Step in\"\n";
     assert_eq!(h.wait(), free);
     // Another repo takes the slot before the orchestrator starts the issue.
     other_repo(&mut h, 70);
@@ -1272,7 +1273,7 @@ fn wait_reports_a_run_in_which_nothing_changes() {
     session_at(&h, 12, now - 31 * 60);
     assert_eq!(
         h.wait(),
-        "no issue of the run changed for 31 minutes; max_sessions is 2, and these sessions take a slot: o/r#12 session r-12-x: no stage label\n"
+        "no issue of the run changed for 31 minutes; max_sessions is 2, and these sessions take a slot: o/r#12 session r-12-x: no stage label | next: follow the section \"Step in\" for each issue that is in progress and makes no progress\n"
     );
     assert_eq!(h.wait(), "", "reported once");
     // A change starts a new period.
@@ -1299,7 +1300,7 @@ fn wait_reports_the_session_of_a_closed_issue_off_the_list_and_keeps_it() {
     h.t.gh("view_70", "CLOSED o stage:shipped");
     assert_eq!(
         h.wait(),
-        "o/q#70 is closed and not on the list, and its session q-70-x still runs\n"
+        "o/q#70 is closed and not on the list, and its session q-70-x still runs | next: nothing; never end that session, which takes no slot\n"
     );
     assert_eq!(h.wait(), "", "reported once");
     assert!(
@@ -1371,7 +1372,7 @@ fn a_comment_of_the_requester_on_the_board_adds_to_the_goal_and_is_reported_once
     );
     assert_eq!(
         h.wait(),
-        "the requester commented on the board: https://github.com/o/r/issues/1#issuecomment-5\n"
+        "the requester commented on the board: https://github.com/o/r/issues/1#issuecomment-5 | next: read the comment in s10x board; when it changes which issues the goal covers, record the new list with s10x _run list\n"
     );
     assert_eq!(h.wait(), "");
 }
@@ -1407,7 +1408,10 @@ fn a_session_that_stopped_at_a_rate_limit_is_reported_as_such() {
     assert!(ok, "{out}");
     assert!(h.t.repo.join(".worktrees/s10x/12.limited").exists());
     let out = h.wait();
-    assert_eq!(out, "#12: the session stopped at a rate limit\n");
+    assert_eq!(
+        out,
+        "#12: the session stopped at a rate limit | next: follow the section \"Step in\"\n"
+    );
 }
 
 #[test]
@@ -1447,7 +1451,7 @@ fn without_an_authorization_every_card_waits_for_the_requester_and_the_run_stays
     h.start(&[], &[12]);
     assert_eq!(
         h.wait(),
-        "#12: waits for the requester: gate card https://github.com/o/r/issues/1#issuecomment-7, outside the authorization\n"
+        "#12: waits for the requester: gate card https://github.com/o/r/issues/1#issuecomment-7, outside the authorization | next: nothing; the run stays open\n"
     );
     assert_eq!(h.wait(), "", "reported once");
     let (_, out) = h.s10x(&["board"]);
@@ -1470,7 +1474,7 @@ fn replies_to_a_card_within_the_authorization_and_records_the_grounds_on_the_iss
     h.t.gh("view_12", "OPEN o stage:building,needs:human");
     h.forget_launches();
 
-    let judge = "#12: judge the gate card https://github.com/o/r/issues/1#issuecomment-7\n";
+    let judge = "#12: judge the gate card https://github.com/o/r/issues/1#issuecomment-7 | next: follow the section \"Cards\"\n";
     assert_eq!(h.wait(), judge);
     // A card to judge is reported until the orchestrator records what it did.
     assert_eq!(h.wait(), judge);
@@ -1631,7 +1635,7 @@ fn a_stopping_run_starts_no_issue_and_replies_to_no_card() {
     h.forget_launches();
     assert!(h
         .wait()
-        .contains("the run is over: end it with s10x _run end"));
+        .contains("the run is over | next: follow the section \"End\""));
     let (ok, out) = h.s10x(&["_run", "start", "13"]);
     assert!(!ok && out.contains("is stopping"), "{out}");
     assert!(h.launched().is_empty());
@@ -1988,7 +1992,7 @@ fn an_interrupted_reply_is_reported_until_it_is_sent_and_is_sent_once() {
     comment(i, 9, "o", NEW, RECORDED);
     let auth = h.file("auth.toml", "reply = [\"gate\"]\n");
     h.start(&["--authorization", &auth], &[12]);
-    let again = "#12: send again the recorded reply `approve` to the gate card https://github.com/o/r/issues/1#issuecomment-7\n";
+    let again = "#12: send again the recorded reply `approve` to the gate card https://github.com/o/r/issues/1#issuecomment-7 | next: leave the card when the section \"Cards\" says so; otherwise write the grounds again and send the same reply as that section says\n";
     assert_eq!(h.wait(), again);
     assert_eq!(h.wait(), again);
     h.t.gh("view_12", "OPEN o stage:building,needs:human");
