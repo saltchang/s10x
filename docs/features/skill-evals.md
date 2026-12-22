@@ -33,5 +33,5 @@ Scenarios:
 ## Gotchas
 
 - A real agent calls a model, so its results differ between runs. A failed case is not a broken runner. Read `check.txt` in the results of that run for the reason.
-- When the agent exits with an error, the run counts as failed and the exit code is `1`. `errors.txt` has what the agent printed.
+- When the agent exits with an error, `errors.txt` has what it printed.
 - An agent whose shell changes `PATH` at startup can find the real `gh` and `s10x` before the made-up ones. They cannot sign in, so the `review` case then lacks its data.

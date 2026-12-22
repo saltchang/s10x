@@ -51,13 +51,15 @@ Close issues opened for testing as not planned. Record the test issues and their
 
 ## Run the skill evals
 
-The evals in `evals/` measure how well an agent works with the skills. They work with any coding agent and write nothing to GitHub. Each run calls a model, so CI only tests the runner, with a fake agent.
+The evals in `evals/` measure how well an agent works with the skills. They work with any coding agent and write nothing to GitHub: the GitHub data is made up, and the runner hides your `gh` and git logins from the agent. Each run calls a model, so CI only tests the runner, with a fake agent.
 
 1. Set the command that starts your agent. The command gets the prompt on standard input, works in the current directory and prints its answer. It must be able to run commands and change files without asking. For Claude Code:
 
    ```sh
    git config s10x.evalAgent 'CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 claude -p --setting-sources project,local --permission-mode bypassPermissions'
    ```
+
+   The runner replaces `GH_TOKEN` and removes `GITHUB_TOKEN`. When your agent signs in to its model with one of them, set it in this command from a file. An agent that restores a GitHub login on purpose can still write to GitHub.
 
 2. Run the cases from the repo root. Each case runs three times, and the command prints how many runs passed:
 

@@ -33,6 +33,7 @@ fi
 versions=
 for commit in "$@"; do
   sha=$(git rev-parse --verify --quiet --short "$commit^{commit}") || die "no commit $commit"
+  [ "$versions" != " $sha" ] || die "both commits are $sha"
   versions="$versions $sha"
 done
 versions=${versions:-working-tree}

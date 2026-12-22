@@ -173,7 +173,7 @@ fn the_agent_sees_nothing_that_names_the_evals() {
     ));
     let (status, out) = sh(
         &repo.0 .0,
-        "GH_TOKEN=real GITHUB_TOKEN=real S10X_ISSUE=1 PR_BODY='This adds
+        "env -i PATH=\"$PATH\" HOME=\"$HOME\" GH_TOKEN=real GITHUB_TOKEN=real S10X_ISSUE=1 PR_BODY='This adds
  evals' KEEP=this evals/run.sh --runs 1",
     );
     assert_eq!(status, 0, "{out}");
@@ -209,6 +209,7 @@ fn stops_with_a_reason_when_it_cannot_run() {
         ("--case nope", "no case named nope"),
         ("--runs 0", "at least 1"),
         ("nope", "no commit nope"),
+        ("HEAD HEAD", "both commits are"),
     ] {
         let (status, out) = repo.run(args);
         assert_eq!(status, 2, "{out}");

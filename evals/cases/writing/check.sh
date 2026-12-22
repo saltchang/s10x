@@ -1,13 +1,31 @@
 #!/bin/sh
-# Passes when the doc keeps every fact of the notes, and has none of the machine details, symbols and stock words
-# that the writing skill rules out.
+# Passes when the agent changed only the doc, the doc has the facts of the notes, and the doc has none of the
+# machine details, symbols and stock words that the writing skill rules out.
+# shortcut: finds facts by words, so it misses most reversed meanings; let a second agent compare them if that matters.
 set -eu
 doc=docs/sync-retries.md
 [ -f "$doc" ] || { echo "no $doc"; exit 1; }
-for fact in 'config/retry\.toml' attempts wait_seconds '\b30\b' '\b75\b' 'outbox/' '4xx' 'march\.csv' 'attempt 2 of 3'; do
-  grep -Eqi "$fact" "$doc" || { echo "lacks the fact $fact"; exit 1; }
-done
-if grep -Ein '/home/|~/src|mira|build-03|10\.20\.4\.17|≥|->|→|\bw/|leverag|robust|seamless|massive' "$doc"; then
-  echo "has the text above, which the writing skill rules out"
+others=$(git status --porcelain --untracked-files=all | grep -v " $doc\$" || true)
+[ -z "$others" ] || { echo "changed other files: $others"; exit 1; }
+
+# The doc without the lines of the example run, one sentence per line.
+text=$(grep -Ev '^ *([$]|upload )' "$doc" | tr -d '\`' | tr '\n' ' ' | sed 's/\. /.\
+/g')
+has() { printf '%s\n' "$text" | grep -Eqi "$1" || { echo "the doc lacks $2"; exit 1; }; }
+has 'config/retry\.toml' 'the settings file'
+has '\battempts\b' 'the setting attempts'
+has 'wait_seconds' 'the setting wait_seconds'
+has 'time(d|s)?[ -]?out' 'the retry after a timeout'
+has '5xx' 'the retry after a 5xx'
+has '\b(3|three)\b' 'the 3 attempts'
+has '\b30( ?s|\b)' 'the wait of 30 seconds'
+has 'at least (1|one)\b|minimum|\b(1|one) or (more|greater|higher|above)|(less|lower|smaller|fewer) than (1|one)\b|below (1|one)\b|(greater|more|higher) than (0|zero)\b' 'the minimum of 1 attempt'
+has "4xx.*(never|not|n't|no )|(never|not|n't|no ).*4xx" 'that a 4xx is not retried'
+has '\b75\b' 'the exit code 75'
+has '(keep|kept|stay|remain|leave|left|still).*outbox/|outbox/.*(keep|kept|stay|remain|leave|left|still)' 'that the file stays in outbox/'
+grep -q 'attempt 2 of 3' "$doc" || { echo "lacks the example"; exit 1; }
+
+if grep -Ein '/home/|~/src|mira|build-03|10\.20\.4\.17|≥|->|→|\bw/|leverag|robust|seamless|massive|30 min' "$doc"; then
+  echo "has the text above, which is wrong or which the writing skill rules out"
   exit 1
 fi
