@@ -11,6 +11,7 @@ The v1 scope in `docs/ai-dev-workflow.md` is done. s10x is in early development,
 - `cli/`: the `s10x` CLI, in Rust.
 - The repo root is a Claude Code plugin (`.claude-plugin/plugin.json`). Each skill is `skills/<name>/SKILL.md`. The plugin's hooks are in `hooks/hooks.json`.
 - The s10x issue format lives only in `skills/create-issue/SKILL.md`. The repo has no GitHub issue template.
+- `evals/`: cases that measure how well any coding agent works with the skills, and `evals/run.sh`, which runs them.
 - `docs/features/`: one file per feature a user sees, with its acceptance scenarios. Update it only when that behaviour changes.
 
 ## Testing a skill
