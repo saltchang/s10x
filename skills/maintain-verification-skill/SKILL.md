@@ -15,7 +15,7 @@ Change only the directory of a verification skill, `.claude/skills/verify-<app>/
 
 ## Steps
 
-1. With `--unattended`, run `git fetch origin` and work in a new worktree under `.worktrees/` of the main working tree. `<default>` is the repo's default branch. Start from `origin/<default>`. When a PR from an earlier run is open, start from its branch instead and merge `origin/<default>`. Such a PR's branch name starts with `maintain-verification-skill-`.
+1. With `--unattended`, run `git fetch origin` and work in a new worktree under `.worktrees/` of the main working tree. `<default>` is the repo's default branch. Start from `origin/<default>`. When a PR from an earlier run is open, start from its branch instead and merge `origin/<default>`. Such a PR is in the output of `gh pr list --author @me --state open`, and its branch name starts with `maintain-verification-skill-`.
 2. Find the verification skill under `.claude/skills/verify-*/`. When there are several, check each one with the feature files whose `Driving it with` heading names it. When there is none, the outcome is blocked. Point to the `s10x:create-verification-skill` skill, do step 3, then go to the end.
 3. Compare the list of feature files in `docs/features/` with the code. Start from what a user can reach, such as commands, pages and API routes. Record each feature that no feature file covers, with the path of its code. A feature is as the `s10x:feature-files` skill defines it. Read that definition without running the skill.
 4. Launch the app and run the health check as the verification skill says. With `--unattended`, name `.s10x/evidence/maintain-verification-skill/` in the main working tree as the evidence directory.
@@ -39,7 +39,7 @@ The findings are the scenarios where the app differed from the feature file, and
 
 With `--unattended`, also do these steps:
 
-1. When there is at least one finding, record the findings on one issue, as the next section says. Otherwise open and change no issue.
+1. Record the findings on one issue, as the next section says.
 2. Remove the worktree and the local branch of step 1 under Steps.
 
 ## Record the findings on one issue
@@ -50,7 +50,8 @@ Run the `s10x:post` skill and follow it. Look for the open issue of an earlier r
 gh issue list --author @me --state open --limit 1000 --json number,body --jq '.[] | select(.body | startswith("<!-- s10x-maintain-verification-skill -->")) | .number'
 ```
 
-- No such issue: open one with the label `s10x-hold`. Write the body as the template of the `s10x:create-issue` skill says, without running that skill. Write only `Goal` and `Completion conditions`, and name no single finding in the title or `Goal`. The body's first line is `<!-- s10x-maintain-verification-skill -->`. Each finding is one completion condition, with what you observed or the path of the code.
-- Such an issue exists: read it with `s10x _issue <n>` and update its body. Keep the first line. Add each new finding as a completion condition, and remove each one that this run found solved. Keep everything else in the body, and leave the labels as they are. Never open a second issue.
+- No such issue, and no finding: open no issue.
+- No such issue, and at least one finding: open one with the label `s10x-hold`. Write the body as the template of the `s10x:create-issue` skill says, without running that skill. Write only `Goal` and `Completion conditions`, and name no single finding in the title or `Goal`. The body's first line is `<!-- s10x-maintain-verification-skill -->`. Each finding is one completion condition, with what you observed or the path of the code.
+- Such an issue exists: read it with `s10x _issue <n>` and update its body. That output leaves out the body's first line, so write the line back. Add each new finding as a completion condition, and remove each one that this run found solved. Keep everything else in the body, and leave the labels as they are. When no completion condition is left and the issue has no `stage:` label, close it with a comment that says so.
 
-Print the issue URL.
+When there is an issue, print its URL.

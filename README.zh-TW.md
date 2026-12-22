@@ -44,14 +44,14 @@ session 變亂時，執行 `/s10x:handoff <issue 編號>`。它 commit 並 push 
 
 需要時，自己執行這些 skill。`/s10x:create-verification-skill` 寫出專案 skill，讓 `review` 照著在執行中的應用程式上驗證變更。`/s10x:maintain-verification-skill` 檢查這個 skill 還能用，並列出在 `docs/features/` 下沒有 feature file 的功能。`/s10x:correct` 把一再發生的錯誤改成會自動失敗的檢查。`/s10x:create-pr <issue 編號>` 開這張 issue 的 draft PR，`/s10x:delivery-report <issue 編號>` 寫 PR 說明。build 也會執行這兩個 skill。
 
-要排程執行 `/s10x:maintain-verification-skill` 時，加上 `--unattended`。這樣執行時不會問任何問題。應用程式與 feature file 不一致，或某個功能沒有 feature file 時，它把發現記在一張帶有 `s10x-hold` label 的 issue 上。這張 issue 還開著時，之後的執行會更新它。驗證 skill 本身過時時，它開一個 PR 修正。`s10x init` 不設定排程，由你自己在一台機器上加。例如，這份 crontab 在每週一 06:00 執行：
+要排程執行 `/s10x:maintain-verification-skill` 時，加上 `--unattended`。應用程式與 feature file 不一致，或某個功能沒有 feature file 時，它把發現記在一張帶有 `s10x-hold` label 的 issue 上。這張 issue 還開著時，之後的執行會更新它，並在每項發現都解決後關閉它。驗證 skill 本身過時時，它開一個 PR 修正。`s10x init` 不設定排程，由你自己在一台機器上加。例如，這份 crontab 在每週一 06:00 執行：
 
 ```crontab
 PATH=/usr/local/bin:/usr/bin:/bin:<claude 與 s10x 所在的目錄>
 0 6 * * 1 cd <你的 clone 的路徑> && claude -p "/s10x:maintain-verification-skill --unattended" --permission-mode bypassPermissions >> "$HOME/maintain-verification-skill.log" 2>&1
 ```
 
-沒有人在場回答，所以 `bypassPermissions` 讓 session 執行每個指令時都不詢問。log 記錄每次執行的結果。執行被擋住且沒有任何發現時，只有 log 會顯示。
+`gh` 登入的帳號必須是核准者。沒有人在場回答，所以執行時不問任何問題。因此 `bypassPermissions` 讓 session 不經你同意就執行指令。log 記錄每次執行的結果。執行被擋住且沒有任何發現時，只有 log 會顯示。
 
 ## s10x CLI
 

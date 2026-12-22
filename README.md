@@ -44,14 +44,14 @@ When a session gets messy, run `/s10x:handoff <issue number>`. It commits and pu
 
 When needed, run these yourself. `/s10x:create-verification-skill` writes the project skill that `review` follows to verify changes on the running app. `/s10x:maintain-verification-skill` checks that this skill still works and lists the features that have no feature file under `docs/features/`. `/s10x:correct` turns mistakes that keep recurring into checks that fail automatically. `/s10x:create-pr <issue number>` opens the issue's draft PR, and `/s10x:delivery-report <issue number>` writes its description. Build runs both too.
 
-To run `/s10x:maintain-verification-skill` on a schedule, add `--unattended`. The run then asks nothing. When the app differs from a feature file, or a feature has no file, the run records the findings on one issue with the label `s10x-hold`. While that issue is open, later runs update it. When the verification skill itself is out of date, the run opens a pull request that fixes it. `s10x init` sets up no schedule. Add it yourself on one machine. For example, this crontab runs it every Monday at 06:00:
+To run `/s10x:maintain-verification-skill` on a schedule, add `--unattended`. When the app differs from a feature file, or a feature has no file, the run records the findings on one issue with the label `s10x-hold`. While that issue is open, later runs update it, and close it once every finding is solved. When the verification skill itself is out of date, the run opens a pull request that fixes it. `s10x init` sets up no schedule. Add it yourself on one machine. For example, this crontab runs it every Monday at 06:00:
 
 ```crontab
 PATH=/usr/local/bin:/usr/bin:/bin:<directory of claude and s10x>
 0 6 * * 1 cd <path to your clone> && claude -p "/s10x:maintain-verification-skill --unattended" --permission-mode bypassPermissions >> "$HOME/maintain-verification-skill.log" 2>&1
 ```
 
-`bypassPermissions` lets the session run every command without asking, because nobody is there to answer. The log holds the outcome of each run. A run that is blocked and has no finding shows only there.
+The account `gh` is logged in as must be an approver. The run asks nothing, because nobody is there to answer. `bypassPermissions` therefore lets the session run commands without your approval. The log holds the outcome of each run. A run that is blocked and has no finding shows only there.
 
 ## s10x CLI
 
