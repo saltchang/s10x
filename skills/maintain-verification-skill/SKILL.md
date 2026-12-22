@@ -50,7 +50,7 @@ Run the `s10x:post` skill and follow it. Look for the open issue of an earlier r
 gh issue list --author @me --state open --limit 1000 --json number,body --jq '.[] | select(.body | startswith("<!-- s10x-maintain-verification-skill -->")) | .number'
 ```
 
-- No such issue: open one with the label `s10x-hold`. Write the body as the template of the `s10x:create-issue` skill says, without running that skill. The body's first line is `<!-- s10x-maintain-verification-skill -->`. Each finding is one completion condition, with what you observed or the path of the code.
+- No such issue: open one with the label `s10x-hold`. Write the body as the template of the `s10x:create-issue` skill says, without running that skill. Write only `Goal` and `Completion conditions`, and name no single finding in the title or `Goal`. The body's first line is `<!-- s10x-maintain-verification-skill -->`. Each finding is one completion condition, with what you observed or the path of the code.
 - Such an issue exists: read it with `s10x _issue <n>` and update its body. Keep the first line. Add each new finding as a completion condition, and remove each one that this run found solved. Keep everything else in the body, and leave the labels as they are. Never open a second issue.
 
 Print the issue URL.
