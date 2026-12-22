@@ -1,6 +1,6 @@
 # Repo checks
 
-A contributor to s10x runs `scripts/check.sh` to check a change before pushing it. CI runs the same script on each push to a pull request or to `main`. CI also checks a pull request's title and description after each edit. It runs the tests and linters of the two Rust crates, and the Markdown and shell linters. It also scans for secrets and checks the repo rules that a machine can judge.
+A contributor to s10x runs `scripts/check.sh` to check a change before pushing it. CI runs the same script on each push to a pull request or to `main`. It runs the tests and linters of the two Rust crates, and the Markdown and shell linters. It also scans for secrets and checks the repo rules that a machine can judge. After an edit of a pull request's title or description, CI checks only those two texts.
 
 ## Sub-features
 
@@ -17,8 +17,7 @@ A contributor to s10x runs `scripts/check.sh` to check a change before pushing i
 ## How to get to it (user POV)
 
 - Run `scripts/check.sh` in a checkout.
-- Open a pull request or push to it. The `checks` workflow runs the script, and the `pr-text` workflow checks the title and the description.
-- Edit the title or the description of a pull request. Only the `pr-text` workflow runs.
+- Open a pull request, push to it, or edit its title or description.
 
 ## Driving it with verify-s10x
 

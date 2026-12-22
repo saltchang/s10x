@@ -125,6 +125,13 @@ fn unquote(value: &str) -> &str {
 }
 
 fn main() {
+    let base = env::args().nth(1);
+    if base.is_none() && env::var_os("PR_TITLE").is_none() && env::var_os("PR_BODY").is_none() {
+        eprintln!(
+            "usage: s10x-checks [<base>], with PR_TITLE or PR_BODY set when there is no <base>"
+        );
+        std::process::exit(2);
+    }
     let re = |p: &str| Regex::new(p).unwrap();
     let mut rules = Rules {
         closing: re(
@@ -137,7 +144,7 @@ fn main() {
         problems: Vec::new(),
     };
 
-    if let Some(base) = env::args().nth(1) {
+    if let Some(base) = base {
         for file in listed("skills") {
             if let Some(text) = read(&file) {
                 rules.skill_file(&file, &text);

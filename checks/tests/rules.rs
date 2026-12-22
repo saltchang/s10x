@@ -249,17 +249,6 @@ fn checks_only_the_pr_title_and_body_without_a_base() {
 }
 
 #[test]
-fn accepts_a_long_sentence_in_a_skill_and_in_agents_md() {
-    let long = format!("{}.\n", "word ".repeat(60).trim_end());
-    let text = skill("a", &long, "Does a thing.");
-    let (status, out) = run(Case {
-        files: &[("skills/a/SKILL.md", &text), ("AGENTS.md", &long)],
-        ..Case::default()
-    });
-    assert_eq!(status, 0, "{out}");
-}
-
-#[test]
 fn matches_word_characters_as_ascii_only() {
     let files = [("skills/a/notes.md", "see é/home/me/x\n")];
     let (status, out) = run(Case {

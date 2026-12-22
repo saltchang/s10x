@@ -34,7 +34,7 @@ cargo test --manifest-path checks/Cargo.toml
 scripts/check.sh
 ```
 
-用 rustup 安裝 Rust，rustup 會安裝 `rust-toolchain.toml` 指定的版本。另外安裝 [ShellCheck](https://github.com/koalaman/shellcheck) 0.10.0、[gitleaks](https://github.com/gitleaks/gitleaks) 8.30.1 與 [rumdl](https://github.com/rvben/rumdl) 0.3.10。缺少任一個工具時，腳本會失敗。
+用 rustup 安裝 Rust，rustup 會安裝 `rust-toolchain.toml` 指定的版本。另外安裝 [ShellCheck](https://github.com/koalaman/shellcheck) 0.10.0、[gitleaks](https://github.com/gitleaks/gitleaks) 8.30.1 與 [rumdl](https://github.com/rvben/rumdl) 0.3.10。`checks/` 的測試也需要 [jq](https://jqlang.org)。缺少任一個工具時，腳本會失敗。
 
 ## 測試 skill
 
