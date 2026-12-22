@@ -81,13 +81,15 @@ pub fn guard() -> R<()> {
                 "cannot read the command, because a quote, a bracket or a here-document in it has no end".into(),
             );
         }
-        let (mut found, unknown) = sent_files(&reached, &parsed);
+        let (mut found, unknown, reach) = sent_files(&reached, &parsed);
         for w in unknown {
             problems.push(format!(
                 "cannot tell which file {w} is, so write the file in an earlier command and give its full path without a variable"
             ));
         }
         let mut text = command.as_bytes().to_vec();
+        found.extend(dirs.iter().flat_map(|d| files(d, reach.iter().copied())));
+        let sent: HashSet<PathBuf> = found.iter().cloned().collect();
         found.extend(dirs.iter().flat_map(|d| files(d, &parsed)));
         found.sort();
         found.dedup();
@@ -97,6 +99,8 @@ pub fn guard() -> R<()> {
                     text.push(b'\n');
                     text.extend(bytes);
                 }
+                // As in `./app --version; gh pr list`, where `gh` does not get the file.
+                Err(_) if !sent.contains(&f) => {}
                 Err(e) => problems.push(format!("cannot scan {}: {e}", f.display())),
             }
         }
@@ -874,16 +878,23 @@ fn has_variable(text: &str, name: &str) -> bool {
     })
 }
 
-/// The files that `gh` sends, and the words in the place of a file that the scan cannot find, such as one with a variable
-/// it does not know. A file that the command writes with `>` or `tee` can be missing.
+/// The files that `gh` sends, the words in the place of a file that the scan cannot find, such as one with a variable it
+/// does not know, and the words whose text or file `gh` can get. A file that the command writes with `>` or `tee` can be
+/// missing.
 // shortcut: it knows the options and commands in `Reading`; add the others that send a file when such commands matter.
-fn sent_files<'a>(dirs: &[PathBuf], words: &'a [Word]) -> (Vec<PathBuf>, Vec<&'a str>) {
+fn sent_files<'a>(
+    dirs: &[PathBuf],
+    words: &'a [Word],
+) -> (Vec<PathBuf>, Vec<&'a str>, Vec<&'a Word>) {
     // The words whose variables `gh` can get, first those in the text of a here-document.
     let mut used: Vec<&str> = words
         .iter()
         .filter(|w| w.part && !w.var)
         .map(|w| w.text.as_str())
         .collect();
+    // A part of a quoted text can be a command for a program that the scan does not know.
+    let parts = words.iter().filter(|w| w.part);
+    let mut reach: Vec<(&Word, Vec<String>)> = parts.map(|w| (w, Vec::new())).collect();
     let words: Vec<&Word> = words.iter().filter(|w| !w.part).collect();
     let plain = |t: &'a str| t.strip_prefix("./").unwrap_or(t);
     let written: Vec<&str> = words
@@ -916,10 +927,19 @@ fn sent_files<'a>(dirs: &[PathBuf], words: &'a [Word]) -> (Vec<PathBuf>, Vec<&'a
     // Whether `gh` can get what any command prints: by a pipe, or by a function, whose use the scan does not follow.
     let texts: Vec<&str> = words.iter().map(|w| w.text.as_str()).collect();
     let anywhere = pipes_to_gh(&texts)
-        || texts.contains(&"function")
+        || texts.first() == Some(&"function")
+        || texts
+            .windows(2)
+            .any(|w| separates(w[0]) && w[1] == "function")
         || texts.windows(2).any(|w| w == ["(", ")"]);
     // Each word that the scan cannot find, and, when `gh` gets its text only by a variable, the variables.
     let mut unknown: Vec<(&str, Vec<String>)> = Vec::new();
+    // Whether a `gh` comes later in the same command, as in `xargs -a list.txt gh`.
+    let mut before_gh = vec![false; words.len()];
+    for i in (1..words.len()).rev() {
+        let gh = texts[i] == "gh" || texts[i].ends_with("/gh");
+        before_gh[i - 1] = gh || before_gh[i] && !separates(texts[i]);
+    }
     // The current command, and the commands around the brackets it is in.
     let mut cmd = Reading::default();
     let mut outer: Vec<(Reading, Output)> = Vec::new();
@@ -953,6 +973,11 @@ fn sent_files<'a>(dirs: &[PathBuf], words: &'a [Word]) -> (Vec<PathBuf>, Vec<&'a
             || cmd.args.iter().any(|a| passes.contains(a))
         {
             used.push(t);
+        }
+        if direct || before_gh[i] || cmd.redirect == Some("<") {
+            reach.push((w, Vec::new()));
+        } else if !variables.is_empty() {
+            reach.push((w, variables.clone()));
         }
         let file = match t {
             // As in `2>&1`.
@@ -1038,7 +1063,12 @@ fn sent_files<'a>(dirs: &[PathBuf], words: &'a [Word]) -> (Vec<PathBuf>, Vec<&'a
                 .any(|n| used.iter().any(|t| has_variable(t, n)))
     };
     let unknown = unknown.into_iter().filter(|(_, names)| sent(names));
-    (found, unknown.map(|(t, _)| t).collect())
+    let reach = reach.into_iter().filter(|(_, names)| sent(names));
+    (
+        found,
+        unknown.map(|(t, _)| t).collect(),
+        reach.map(|(w, _)| w).collect(),
+    )
 }
 
 /// The directories that the commands the scan can read change to, without the parts of a quoted text, because a part keeps
@@ -1079,9 +1109,9 @@ fn dirs(cwd: &Path, words: &[String]) -> Vec<PathBuf> {
 
 /// The regular files under `dir` that the words name, also as the value of `--flag=file`, `field=@file` or `@file`,
 /// and the files that a glob outside quotes matches.
-fn files(dir: &Path, words: &[Word]) -> Vec<PathBuf> {
+fn files<'a>(dir: &Path, words: impl IntoIterator<Item = &'a Word>) -> Vec<PathBuf> {
     let mut found: Vec<PathBuf> = words
-        .iter()
+        .into_iter()
         .flat_map(|w| {
             let texts = if w.glob {
                 braces(&w.text)
@@ -1250,7 +1280,7 @@ mod tests {
             let (parsed, whole) = parse(command);
             assert!(whole, "{command}");
             let dirs = reached(&dir, &parsed);
-            let (mut found, unknown) = sent_files(&dirs, &parsed);
+            let (mut found, unknown, _) = sent_files(&dirs, &parsed);
             let unknown = unknown.join(" ");
             found.extend(dirs.iter().flat_map(|d| files(d, &parsed)));
             (found, unknown)
@@ -1433,6 +1463,37 @@ mod tests {
             assert_eq!(read(command).1, "", "{command}");
         }
         std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn knows_which_words_reach_gh() {
+        let reaches = |command: &str| {
+            let (parsed, _) = parse(command);
+            let (_, _, reach) = sent_files(&[Path::new("/none").into()], &parsed);
+            reach.iter().any(|w| w.text.contains("app"))
+        };
+        for command in [
+            "gh gist create app",
+            "sed p app | gh gist create -",
+            "sed p < app | tr a b | gh gist create -",
+            "xargs -a app gh issue comment 5 --body",
+            "B=$(sed p app); gh issue comment 5 --body \"$B\"",
+            "while read -r l; do gh issue comment 5 --body \"$l\"; done < app",
+            "watch 'gh gist create app'",
+            "post() { gh gist create \"$1\"; }; post app",
+            "function post { gh gist create \"$1\"; }; post app",
+        ] {
+            assert!(reaches(command), "{command}");
+        }
+        for command in [
+            "cp app x; gh pr list",
+            "./app --version && gh pr list",
+            "ls -la app | wc -l; gh pr list",
+            "V=$(./app --version); echo \"$V\"; gh pr list",
+            "grep -c function app; gh pr list",
+        ] {
+            assert!(!reaches(command), "{command}");
+        }
     }
 
     #[test]

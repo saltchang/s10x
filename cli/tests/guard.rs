@@ -245,6 +245,8 @@ fn blocks_a_file_it_cannot_scan() {
     f.set_len((10 << 20) + 1).unwrap();
     let out = guard(&t, "gh gist create big.txt");
     assert!(denied(&out) && out.contains("larger than 10 MB"), "{out}");
+    // `gh` does not get the file here.
+    assert_eq!(guard(&t, "wc -c big.txt; gh pr list"), "");
 }
 
 #[test]
