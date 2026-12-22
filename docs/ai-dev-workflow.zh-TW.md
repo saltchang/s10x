@@ -567,7 +567,7 @@ v1 只做 GitHub（`gh`）。GitLab（`glab`）在 v1 之後。PR、MR 和 commi
 | 交付報告 | `delivery-report`：開發做完時寫交付報告，當作 PR 說明的主體。報告的讀者是沒參與開發的工程師，主文要能在兩分鐘內讀完。報告的段落寫在 `skills/delivery-report/SKILL.md` |
 | Prototype | prototype 在 PR branch 之外製作，不 commit。AI 把觀察到的結果寫進執行那個決定的 commit 訊息 |
 | 控制實作範圍 | `build` 以最少的改動完成需求。實作後，`tidy` 清除這次改動裡的粗糙寫法與多餘註解，不改變行為。程式碼裡的 `shortcut:` 註解標出刻意簡化、之後可能要補的地方。這些地方列在交付報告的 Followups |
-| 在應用程式上驗證 | `create-verification-skill` 在目標 repo 產生驗證 skill。repo 還沒有 feature file 時，它也寫出索引，並為每個主要功能寫一個 feature file。交付前，驗證 skill 要完整執行一次。`build` 找不到驗證 skill 時，貼例外卡問你要不要先執行 `create-verification-skill`，你同意後才執行。驗證 skill 是必要的，`build` 不只靠測試交付。`maintain-verification-skill` 依 `docs/features/` 的情境檢查驗證 skill 是否仍可用 |
+| 在應用程式上驗證 | `create-verification-skill` 在目標 repo 產生驗證 skill。repo 還沒有 feature file 時，它也寫出索引，並為每個主要功能寫一個 feature file。交付前，驗證 skill 要完整執行一次。`build` 找不到驗證 skill 時，貼例外卡問你要不要先執行 `create-verification-skill`，你同意後才執行。驗證 skill 是必要的，`build` 不只靠測試交付。`maintain-verification-skill` 依 `docs/features/` 的情境檢查驗證 skill 是否仍可用，並回報沒有 feature file 的功能 |
 | 防止重複的錯誤 | `correct`：把重複發生的錯誤改成能自動擋下的檢查 |
 | 獨立 review | 啟動一個沒有開發過程的 subagent 當 reviewer。reviewer 從 diff 和 issue 開始看，可以讀相關的程式、呼叫端和測試。reviewer 回報三份清單：blocking 問題、其他問題，以及可刪除、合併或精簡的內容。在開發階段，reviewer 看在應用程式上的驗證結果，不看 PR 說明。reviewer 只回報，作者決定改不改。作者只在修了 blocking 問題時再 review 一次，reviewer 回報上一輪的問題哪些還沒修好，以及有沒有新問題 |
 | 寫給人看的文字 | `writing`：共用的寫作要求。寫給人讀的文字，例如 issue、PR 說明、卡片，都照它寫。各 skill 引用它，不各自抄寫。文字潤飾的規則也在其中 |
@@ -620,7 +620,8 @@ AI 和 launcher 還會呼叫一些 s10x 指令，你不會直接用到：交接�
 - `setup` 由 `s10x init` 的 setup agent 呼叫，你也可以直接呼叫。
 - `run` 只由 `s10x run` 啟動的 orchestrator session 呼叫。
 - `create-verification-skill` 由你呼叫。`build` 找不到驗證 skill 時，在你從例外卡同意後也會呼叫它。
-- `maintain-verification-skill` 與 `correct` 只由你呼叫。
+- `maintain-verification-skill` 只由你或你設定的排程呼叫。加上 `--unattended` 時，它不問任何問題，並把發現記在一張帶有 `s10x-hold` 的 issue 上。
+- `correct` 只由你呼叫。
 - `tidy`、`create-pr` 與 `delivery-report` 由 `build` 呼叫，你也可以直接呼叫。
 - 階段 skill 你可以用 `/s10x:<skill>` 直接呼叫。next 和讀回覆的規則也會讓 AI 呼叫階段 skill。
 - 其他 skill 由 skill 呼叫，不出現在 `/` 選單。
