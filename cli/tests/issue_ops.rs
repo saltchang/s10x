@@ -19,7 +19,7 @@ case "$1 $2" in
 "issue view") cat "$FAKE/labels" ;;
 "label list") cat "$FAKE/repo_labels" 2>/dev/null; true ;;
 "label create") ;;
-"issue edit") [ ! -f "$FAKE/fail_edit" ] || { echo "cannot edit" >&2; exit 1; } ;;
+"issue edit") [ ! -f "$FAKE/fail$4" ] || { echo "cannot undo" >&2; exit 1; }; [ ! -f "$FAKE/fail_edit" ] || { echo "cannot edit" >&2; exit 1; } ;;
 "api --paginate") cat "$FAKE/comments" 2>/dev/null; true ;;
 "issue comment") [ ! -f "$FAKE/fail_comment" ] || { echo "cannot comment" >&2; exit 1; }; cat "$5" > "$FAKE/posted"; echo posted >> "$FAKE/posts"; echo "https://github.com/o/r/issues/7#issuecomment-9" ;;
 "api graphql") [ ! -f "$FAKE/fail_hide" ] || { echo "cannot hide" >&2; exit 1; }; cat "$FAKE/releases" 2>/dev/null; true ;;
@@ -324,6 +324,20 @@ fn a_card_that_cannot_be_posted_leaves_the_labels_as_they_were() {
         let undone = last == Some("gh issue edit 7 --remove-label needs:human");
         assert_eq!(undone, removed, "{labels}: {edits:?}");
     }
+}
+
+#[test]
+fn a_card_that_cannot_undo_its_label_says_so() {
+    let t = T::new();
+    t.repo("", "o");
+    t.set("labels", "stage:building");
+    t.set("fail_comment", "");
+    t.set("fail--remove-label", "");
+    let f = t.card("🟡 Gate\n");
+    let (ok, out) = t.s10x(&["_card", "7", "build", &f]);
+    assert!(!ok && out.contains("cannot comment"), "{out}");
+    let undo = "needs:human was not removed from #7 again: cannot undo";
+    assert!(out.contains(undo), "{out}");
 }
 
 #[test]

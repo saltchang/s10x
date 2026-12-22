@@ -695,7 +695,7 @@ impl Run {
                     None,
                     match &c.handled {
                         Handled::Interrupted(r) => format!(
-                            "#{n}: send again the recorded reply `{r}` to the {} card {} | next: leave the card when the section \"Cards\" says so; otherwise write the grounds again and send the same reply as that section says",
+                            "#{n}: send again the recorded reply `{r}` to the {} card {} | next: follow the section \"Cards\", and send the same reply unless you leave the card",
                             c.kind, c.url
                         ),
                         _ => format!(
@@ -740,8 +740,13 @@ impl Run {
         let (full, slots) = slots(running);
         let key = format!("unstarted {n} {}", if full { "full" } else { "free" });
         let minutes = waited / 60;
+        let next = if full {
+            "do nothing when each session named here works normally; otherwise follow the section \"Step in\""
+        } else {
+            "start the issue"
+        };
         let line = format!(
-            "#{n}: can start but did not start for {minutes} minutes; {slots} | next: start the issue when a slot is free; do nothing when each session named here works normally; otherwise follow the section \"Step in\""
+            "#{n}: can start but did not start for {minutes} minutes; {slots} | next: {next}"
         );
         Some((Some(key), line))
     }
@@ -812,7 +817,10 @@ impl Run {
         for i in self.issues.iter().filter(ended) {
             for (pid, session, alive) in crate::session::sessions(&self.dir, &i.n.to_string()) {
                 if alive && run(&self.dir, "kill", &[&pid]).is_ok() {
-                    eprintln!("ended session {session}: #{} is closed", i.n);
+                    eprintln!(
+                        "ended session {session}: #{} is closed | next: nothing",
+                        i.n
+                    );
                 }
             }
         }

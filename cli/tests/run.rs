@@ -971,6 +971,7 @@ fn wait_ends_the_sessions_of_a_closed_issue_and_reports_it_once() {
     h.running(12);
     let out = h.wait();
     assert!(out.contains("ended session r-12-x: #12 is closed"), "{out}");
+    assert!(out.lines().all(|l| l.contains(" | next: ")), "{out}");
     assert!(
         out.contains("#12: closed | next: start each issue that can start now\n")
             && out.contains("#13: shipped | next: start each issue that can start now\n"),
@@ -1200,7 +1201,7 @@ fn wait_reports_an_issue_that_can_start_and_does_not() {
     listed_ago(&mut h, 11);
     assert_eq!(
         h.wait(),
-        "#13: can start but did not start for 11 minutes; max_sessions is 1, and these sessions take a slot: o/q#70 session q-70-x: building | next: start the issue when a slot is free; do nothing when each session named here works normally; otherwise follow the section \"Step in\"\n"
+        "#13: can start but did not start for 11 minutes; max_sessions is 1, and these sessions take a slot: o/q#70 session q-70-x: building | next: do nothing when each session named here works normally; otherwise follow the section \"Step in\"\n"
     );
     assert_eq!(h.wait(), "", "reported once");
     // The time counts from the close of the issue that blocked it.
@@ -1218,7 +1219,7 @@ fn wait_reports_a_slot_each_time_it_becomes_free() {
     h.add(issue(13, "Thirteen", "o", &[]));
     h.start(&[], &[13]);
     listed_ago(&mut h, 11);
-    let free = "#13: can start but did not start for 11 minutes; max_sessions is 1, and no session takes a slot | next: start the issue when a slot is free; do nothing when each session named here works normally; otherwise follow the section \"Step in\"\n";
+    let free = "#13: can start but did not start for 11 minutes; max_sessions is 1, and no session takes a slot | next: start the issue\n";
     assert_eq!(h.wait(), free);
     // Another repo takes the slot before the orchestrator starts the issue.
     other_repo(&mut h, 70);
@@ -1992,7 +1993,7 @@ fn an_interrupted_reply_is_reported_until_it_is_sent_and_is_sent_once() {
     comment(i, 9, "o", NEW, RECORDED);
     let auth = h.file("auth.toml", "reply = [\"gate\"]\n");
     h.start(&["--authorization", &auth], &[12]);
-    let again = "#12: send again the recorded reply `approve` to the gate card https://github.com/o/r/issues/1#issuecomment-7 | next: leave the card when the section \"Cards\" says so; otherwise write the grounds again and send the same reply as that section says\n";
+    let again = "#12: send again the recorded reply `approve` to the gate card https://github.com/o/r/issues/1#issuecomment-7 | next: follow the section \"Cards\", and send the same reply unless you leave the card\n";
     assert_eq!(h.wait(), again);
     assert_eq!(h.wait(), again);
     h.t.gh("view_12", "OPEN o stage:building,needs:human");
