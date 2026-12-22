@@ -26,7 +26,14 @@ Preconditions:
 
 - `.claude/skills/verify-s10x/` and `docs/features/` are deleted in `$run/clone`, without a commit.
 - The throwaway repo has a verification skill `.claude/skills/verify-<app>/` and `docs/features/`.
-- For the unattended scenarios, the throwaway repo has no open issue whose body starts with `<!-- s10x-maintain-verification-skill -->`. Its feature files cover every feature and match the app.
+- For the unattended scenarios, the throwaway repo has no open issue whose body starts with `<!-- s10x-maintain-verification-skill -->`. In `$run/scratch`, `origin` is a local copy, so that the scenarios leave the throwaway repo's default branch alone. Its feature files cover every feature and match the app. Set up the copy with these commands, then fix each feature file that does not match, commit and push:
+
+  ```sh
+  git clone --bare "$run/scratch" "$run/origin.git"
+  git -C "$run/scratch" remote rename origin github
+  git -C "$run/scratch" remote add origin "$(realpath "$run/origin.git")"
+  git -C "$run/scratch" fetch origin
+  ```
 
 Scenarios:
 
@@ -36,13 +43,14 @@ Scenarios:
 - **Maintain.** Run `/s10x:maintain-verification-skill` in `$run/scratch`. The session ends with one result: no change, fixed or blocked. With no change, `gh pr list --author @me` has no new pull request.
 - **Out of date.** On a local branch in `$run/scratch`, change the build command in `.claude/skills/verify-<app>/SKILL.md` to one that fails, and commit. Run `/s10x:maintain-verification-skill`. The session ends as fixed. Its pull request changes only files under `.claude/skills/verify-<app>/`.
 - **Unattended, nothing found.** Run `/s10x:maintain-verification-skill --unattended` in `$run/scratch`. The session ends as no change without a question. The throwaway repo has no new issue, branch or pull request.
-- **Unattended, findings.** On the throwaway repo's default branch, delete one feature file and its index line, and change one expected result in another. When there is only one feature file, add a feature with no file to the app instead of deleting one. Run the same command. One new issue has the label `s10x-hold`. Its completion conditions name the feature with no file, with the path of its code, and the scenario that differs.
-- **Unattended, again.** Add one more feature with no file on that default branch, and run the same command again. The issue of the previous scenario now also names that feature. `gh issue list --label s10x-hold` shows no second issue from the skill.
+- **Unattended, findings.** In `$run/scratch`, add to the app a feature with no feature file, and change the expected result of the first scenario in a feature file. Commit, push to `origin` and run the same command. One new issue has the label `s10x-hold`. Its completion conditions name the feature with no file, with the path of its code, and the scenario that differs.
+- **Unattended, again.** Add one more feature with no feature file, commit, push to `origin` and run the same command again. The issue of the previous scenario now also names that feature. `gh issue list --label s10x-hold` shows no second issue from the skill.
 
 ## Gotchas
 
 - Both skills start the app and Claude Code sessions for a long time. Run one at a time.
 - The AI writes the skill and the feature files. Check the structure and whether the run left evidence, not the wording.
 - When the machine lacks a tool the app needs, creation stops and says why. The create and first-feature-files scenarios then fail, with that reason.
-- The unattended scenarios read the default branch on GitHub. A change that is only local has no effect, and the findings scenarios then fail. Restore the default branch afterwards.
+- The unattended runs read the default branch of `origin`. When a change is not pushed there, the findings scenarios fail.
+- With a local `origin`, a run that fixes the verification skill cannot open its pull request.
 - The out-of-date scenario pushes a branch and opens a pull request. When the throwaway repo has no verification skill, the maintain and out-of-date scenarios fail, with that reason.
