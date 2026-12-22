@@ -1,11 +1,6 @@
-//! Internal commands for the delivery report:
-//! `s10x _test-changes <base>` counts deleted tests, new skips and changed assertions in this branch's own diff.
-//! `s10x _check-report <file>` checks that each item under `## Changes` shows its presentation.
+//! `s10x _test-changes <base>`, for the delivery report: counts deleted tests, new skips and changed assertions in this branch's own diff.
 use crate::util::{git, R};
-use std::{fs, path::Path};
-
-/// Marks a Changes item whose change has nothing a person can see; the line also says why.
-const NO_PRESENTATION: &str = "<!-- s10x-no-presentation -->";
+use std::path::Path;
 
 pub fn test_changes(dir: &Path, base: &str) -> R<()> {
     // Diffing from the merge base leaves out changes synced in from the default branch.
@@ -25,70 +20,6 @@ pub fn test_changes(dir: &Path, base: &str) -> R<()> {
     let (d, s, a) = count(&diff);
     println!("deleted={d} skipped={s} assertions_changed={a}");
     Ok(())
-}
-
-pub fn check_report(file: &str) -> R<()> {
-    let text = fs::read_to_string(file).map_err(|e| format!("cannot read {file}: {e}"))?;
-    let bad = items_without_presentation(&text)?;
-    if bad.is_empty() {
-        return Ok(());
-    }
-    Err(format!(
-        "{} items under Changes in the delivery report show nothing. Give each a screenshot or the real output before and after, indented under the item. When an item has nothing to show, write a one-line reason and end the line with {NO_PRESENTATION}:\n{}",
-        bad.len(),
-        bad.iter().map(|l| format!("  - {l}")).collect::<Vec<_>>().join("\n")
-    ))
-}
-
-/// The first line of each item under `## Changes` that has no image, no quoted output and no reasoned marker.
-fn items_without_presentation(report: &str) -> R<Vec<String>> {
-    let mut lines = report.lines().skip_while(|l| l.trim_end() != "## Changes");
-    if lines.next().is_none() {
-        return Err("the delivery report has no ## Changes section".into());
-    }
-    let section: Vec<&str> = lines.take_while(|l| !l.starts_with("## ")).collect();
-    let mut items: Vec<Vec<&str>> = vec![];
-    // An unindented line, such as a fenced file tree or a proof line, belongs to no item; later items still count.
-    let (mut attach, mut fence) = (false, false);
-    for l in section {
-        if l.starts_with("```") {
-            fence = !fence;
-            attach = false;
-        } else if fence {
-        } else if let Some(rest) = l.strip_prefix("- ") {
-            items.push(vec![rest]);
-            attach = true;
-        } else if attach && (l.is_empty() || l.starts_with([' ', '|'])) {
-            items.last_mut().unwrap().push(l);
-        } else {
-            attach = false;
-        }
-    }
-    Ok(items
-        .into_iter()
-        .filter(|item| !shows_presentation(item))
-        .map(|item| item[0].chars().take(60).collect())
-        .collect())
-}
-
-fn shows_presentation(item: &[&str]) -> bool {
-    // Only an opening fence counts, so the bare closing fence of a mermaid block does not.
-    let mut in_fence = false;
-    item.iter().any(|l| {
-        let t = l.trim();
-        let fence = t.strip_prefix("```").map(str::trim);
-        if fence.is_some() {
-            in_fence = !in_fence;
-        }
-        let opening = fence.filter(|_| in_fence);
-        let reasoned = t
-            .strip_suffix(NO_PRESENTATION)
-            .is_some_and(|why| !why.trim().is_empty());
-        t.contains("![")
-            || t.contains("<img")
-            || opening.is_some_and(|info| info != "mermaid")
-            || reasoned
-    })
 }
 
 /// Counts deleted tests, new skips and changed assertions in a `git diff -U0`.
@@ -282,28 +213,5 @@ mod tests {
         assert!(is_assert("    assert_eq!(a, b);"));
         assert!(is_test_path("cli/tests/report.rs") && !is_test_path("cli/src/report.rs"));
         assert!(is_code("a.mts") && is_code("a.tsx") && is_code("a.rs") && !is_code("a.md"));
-    }
-
-    #[test]
-    fn changes_items_need_a_presentation() {
-        let report = "## Why\n\n- not an item\n\n## Changes\n\n\
-- Adds a screen.\n\n  | after |\n  | --- |\n  | ![](x.png) |\n\n\
-- Adds a table at column 0.\n\n| after |\n| --- |\n| <img src=\"x.png\"> |\n\n\
-- Changes a log line.\n\n  ```text\n  before\n  ```\n\n\
-- Quotes output in a bare fence.\n\n  ```\n  before\n  ```\n\n\
-- Changes a flow.\n\n  ```mermaid\n  flowchart TD\n  ```\n\n\
-- Renames an internal function.\n\n  沒有呈現：只改內部名稱 <!-- s10x-no-presentation -->\n\n\
-- Adds a marker only.\n\n  <!-- s10x-no-presentation -->\n\n\
-```text\nskills/  # tree\n- not an item\n```\n\n\
-- Adds a proof line, then an item after it.\n\n| after |\n| --- |\n| ![](y.png) |\n證明：test\n\n- Has nothing to show.\n\n## Verification\n\n- Adds nothing\n";
-        assert_eq!(
-            items_without_presentation(report).unwrap(),
-            [
-                "Changes a flow.",
-                "Adds a marker only.",
-                "Has nothing to show."
-            ]
-        );
-        assert!(items_without_presentation("## Why\n").is_err());
     }
 }

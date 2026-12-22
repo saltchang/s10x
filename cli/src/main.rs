@@ -243,8 +243,6 @@ enum Cmd {
     },
     #[command(name = "_test-changes", hide = true)]
     TestChanges { base: String },
-    #[command(name = "_check-report", hide = true)]
-    CheckReport { file: String },
     #[command(name = "_claude", hide = true)]
     Claude {
         /// The Claude Code config directory of the session's agent profile
@@ -460,7 +458,6 @@ fn main() {
             RunOp::End => run::end(),
         },
         Cmd::TestChanges { base } => here().and_then(|d| report::test_changes(&d, &base)),
-        Cmd::CheckReport { file } => report::check_report(&file),
         Cmd::Claude {
             config_dir,
             dir,
