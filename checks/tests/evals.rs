@@ -165,19 +165,21 @@ fn without_a_commit_takes_the_uncommitted_skills() {
 fn the_agent_sees_nothing_that_names_the_evals() {
     let repo = Repo::new();
     let seen = repo.0 .0.join("seen");
-    // Everything the agent can see: its prompt, environment, directory, and each path and file around it.
+    // Everything the agent can see: its prompt, environment, directory, open files, and each path and file around it.
     // Git's own objects and sample hooks are left out.
     repo.agent(&format!(
-        "(cat; env; pwd; cd ..; find .; cat bin/*; find repo -type f -not -path '*/.git/objects/*' -not -path '*/.git/hooks/*' -exec cat {{}} +) >>'{}'",
+        "(cat; env; pwd; readlink /proc/$$/fd/*; cd ..; find .; cat bin/*; find repo -type f -not -path '*/.git/objects/*' -not -path '*/.git/hooks/*' -exec cat {{}} +) >>'{}'",
         seen.display()
     ));
     let (status, out) = sh(
         &repo.0 .0,
-        "GH_TOKEN=real GITHUB_TOKEN=real evals/run.sh --runs 1",
+        "GH_TOKEN=real GITHUB_TOKEN=real S10X_ISSUE=1 PR_BODY='This adds
+ evals' KEEP=this evals/run.sh --runs 1",
     );
     assert_eq!(status, 0, "{out}");
     let text = String::from_utf8_lossy(&fs::read(&seen).unwrap()).to_lowercase();
     assert!(text.contains("gh_token=none") && !text.contains("=real"));
+    assert!(text.contains("keep=this") && !text.contains("s10x_issue"));
     let checkout = repo.0 .0.display().to_string().to_lowercase();
     for hint in ["eval", "being tested", "planted", "benchmark", &checkout] {
         let line = text.lines().find(|l| l.contains(hint));

@@ -43,44 +43,64 @@ trap 'rm -rf "$box"' EXIT
 trap 'exit 130' INT TERM
 
 # Runs a command in the box's repo, where nothing names the evals and gh and git have no login.
-# GH_TOKEN wins over any stored login, so a real gh that the agent finds cannot write either.
+# GH_TOKEN and GH_CONFIG_DIR also stop a real gh that the agent finds.
 inside() {
   (
     cd "$box/repo" || exit 2
-    unset _ OLDPWD GITHUB_TOKEN GITHUB_ENTERPRISE_TOKEN GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_CONFIG_COUNT
-    export PATH="$box/bin:$PATH" GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0
-    export GH_TOKEN=none GH_ENTERPRISE_TOKEN=none
+    # The caller's environment can name the evals, as PR_BODY does in CI. awk also reads values of several lines.
+    # shellcheck disable=SC2046 # one word per variable name
+    unset _ OLDPWD GITHUB_TOKEN GITHUB_ENTERPRISE_TOKEN GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_CONFIG_COUNT $(
+      awk 'BEGIN {
+        for (name in ENVIRON)
+          if (name ~ /^[A-Za-z_][A-Za-z0-9_]*$/ && name !~ /^(PATH|HOME|PWD)$/ &&
+            tolower(name "=" ENVIRON[name]) ~ /s10x|(^|[^a-z])evals?([^a-z]|$)/) print name
+      }'
+    )
+    export PATH="$box/bin:$PATH" GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND=false
+    export GH_TOKEN=none GH_ENTERPRISE_TOKEN=none GH_CONFIG_DIR="$box/config"
     "$@"
   )
 }
 
-# Runs one case once and sets result to 0 when it passed. The agent's output and the box stay in the results.
+# Moves the box to the results.
+keep() {
+  mkdir -p "$(dirname "$out")"
+  mv "$box" "$out"
+  box=
+}
+
+# Runs one case once and sets result to 0 when it passed.
+# Until the end, all files are in the box, because the agent can see the paths of its open files.
 run_once() {
   version=$1 case_dir=$PWD/evals/cases/$2 out=$results/$1/$2/$3
-  mkdir -p "$out"
   box=$(mktemp -d)
-  mkdir "$box/repo" "$box/bin"
+  mkdir "$box/repo" "$box/bin" "$box/config"
   if [ "$version" = working-tree ]; then
     cp -R skills "$box/skills"
   else
-    git archive -o "$out/skills.tar" "$version" skills || die "$version has no skills"
-    tar -xf "$out/skills.tar" -C "$box"
-    rm "$out/skills.tar"
+    git archive -o "$box/skills.tar" "$version" skills || die "$version has no skills"
+    tar -xf "$box/skills.tar" -C "$box"
+    rm "$box/skills.tar"
   fi
-  inside sh "$case_dir/setup.sh" >"$out/setup.txt" 2>&1 || die "the setup of $2 failed; see $out/setup.txt"
+  cp "$case_dir/prompt.md" "$box/prompt.md"
+  if ! inside sh "$case_dir/setup.sh" >"$box/setup.txt" 2>&1; then
+    keep
+    die "the setup of $2 failed; see $out/setup.txt"
+  fi
+  rm "$box/setup.txt"
   status=0
-  inside sh -c "$agent" <"$case_dir/prompt.md" >"$out/output.txt" 2>"$out/errors.txt" || status=$?
+  inside sh -c "$agent" <"$box/prompt.md" >"$box/output.txt" 2>"$box/errors.txt" || status=$?
+  result=1
+  if [ "$status" -eq 0 ]; then
+    result=0
+    inside sh "$case_dir/check.sh" "$box/output.txt" >"$box/check.txt" 2>&1 || result=$?
+  fi
+  keep
   if [ "$status" -ne 0 ]; then
     echo "evals: the agent exited with $status; see $out" >&2
     agent_failed=1
-    result=1
-  else
-    result=0
-    inside sh "$case_dir/check.sh" "$out/output.txt" >"$out/check.txt" 2>&1 || result=$?
-    [ "$result" -le 1 ] || die "the check of $2 broke; see $out/check.txt"
   fi
-  mv "$box" "$out/box"
-  box=
+  [ "$result" -le 1 ] || die "the check of $2 broke; see $out/check.txt"
 }
 
 agent_failed=0
