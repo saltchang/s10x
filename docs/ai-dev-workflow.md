@@ -42,7 +42,7 @@ You can type these two commands in a terminal yourself. You can also ask the AI 
 | card | A comment the AI posts on the issue. The AI goes on only after you reply. There are two kinds: the Gate card (acceptance) and the exception card (you pick how to proceed when the AI cannot decide or an exception happens). In the normal case, each issue gets one Gate card. When you reply with feedback, the AI makes the changes and posts the Gate card again |
 | approver | An account that may reply to cards. Approvers are listed in `approvers` in `.s10x.toml` on the default branch. When the list is empty, the approver is the repo owner |
 | s10x marker | The HTML comment `<!-- s10x-card stage=<stage skill> -->` that the s10x CLI adds as the last line of a card. GitHub does not show it. The older `<!-- s10x-card -->` also counts as an s10x marker. A reply record that the CLI writes ends with `<!-- s10x-reply -->` |
-| session | One AI conversation. Each stage starts a new interactive session. You can open a session at any time to watch it |
+| session | One AI conversation. Build and ship go on in the same session. Section 2 says when a new session starts. You can open a session at any time to watch it |
 | launcher | One command line in the profile. s10x uses it to start a new session, for example by creating a zmx session |
 | feature file | A file under `docs/features/`, one for each feature a user sees. A feature is behaviour of the product that the repo builds; a user reaches it only by running or opening the product. A file that only contributors read, such as a design document, is not a feature. When the product has no feature yet, the AI writes no feature file. A feature file records how the feature behaves now and its acceptance scenarios, so that a later change can verify them again. The AI updates it only when that behaviour changes. `docs/features/README.md` is the index and also holds the preconditions that all scenarios share. The format is in `skills/feature-files/SKILL.md` |
 | evidence release | A GitHub draft release, one per issue, named `s10x evidence #<number>`. Its notes are the verification report, and its assets are the files of `.s10x/evidence/<number>/`. Only people with write access to the repo see it. s10x keeps it after the issue closes. The screenshots in the delivery report are uploaded separately as PR attachments; Appendix D says who sees them. GitHub cannot delete attachments |
@@ -75,7 +75,7 @@ You can type these two commands in a terminal yourself. You can also ask the AI 
 
 ## 1. Core principles
 
-1. **No spec first**: the issue body is the request; it holds the completion conditions and the record of decisions. The behaviour a user sees is recorded in `docs/features/`, and updated only when that behaviour changes. The design goes straight into the structure of the code. Commits record the progress. s10x writes no separate requirement document, design document or task list. Exception: when an issue adds or changes a screen, the AI makes a design of the screen before the production code.
+1. **No spec first**: the issue body is the request; it holds the completion conditions and the record of your decisions. The behaviour a user sees is recorded in `docs/features/`, and updated only when that behaviour changes. The design goes straight into the structure of the code. Commits record the progress. s10x writes no separate requirement document, design document or task list. Exception: when an issue adds or changes a screen, the AI makes a design of the screen before the production code.
 2. **State lives only on the issue**: every output goes into the issue or the repo. No output stays only in an AI conversation or on one machine. This way the work can go on from another machine or another session. Exception: the verification evidence is published to the evidence release only after each review. The evidence of a review in progress stays on the local machine, so it does not move to another machine.
 3. **You look at results, not code**: there is one Gate: confirming the result when the work is done. The AI posts an exception card only when it cannot decide on its own. You do not read the diff line by line.
 4. **You read cards, not the AI's conversation**: each issue has one status comment that the AI keeps up to date. The AI posts a card only when it needs you.
@@ -114,7 +114,14 @@ You can type these two commands in a terminal yourself. You can also ask the AI 
 - Exception card: go on with the option you picked. `approve` picks the recommended option.
 - Anything else, such as a closed PR or a code change found only after the merge: the AI always posts an exception card to ask you.
 
-**Each stage starts a new interactive session**: when a stage meets an unusual situation, it posts an exception card instead of stopping in the session to ask you. The same holds for unclear feedback in development. All stages read your reply to an exception card by the same rules. You can open any session to see how far it got.
+**Build and ship go on in the same session**: a new session starts only in these cases:
+
+- `s10x next`, `s10x triage` or a run starts one, for example to start an issue or to pass on a reply given outside the session.
+- The AI tool compacted the session, and the AI hands off.
+- You call `/s10x:handoff`.
+- You pick going back to development on an exception card of the release stage, and the AI hands off.
+
+**A stage asks you only through a card**: when a stage meets an unusual situation, it posts an exception card instead of stopping in the session to ask you. The same holds for unclear feedback in development. All stages read your reply to an exception card by the same rules. You can open any session to see how far it got.
 
 **How a session starts (launcher)**: an interactive session needs a terminal. Even when you only watch from the web, the session still needs a terminal, so the launcher provides one. On a remote machine, the launcher usually creates a detached zmx session, which keeps running after SSH disconnects. On a laptop, the launcher can also open a terminal tab. People's habits differ, so s10x does not implement a launcher itself. Each time s10x starts a session, it generates a unique session name that contains the repo name and the issue number.
 
@@ -140,7 +147,7 @@ When the profile has `send`, the CLI changes the current session's display name 
 1. On the web or the phone, start a session connected to that machine.
 2. Ask the AI to run `s10x inbox` to see what waits for you.
 3. Ask the AI to run `s10x next 42` with your reply, such as `approve`.
-4. The next stage's session appears in the list. Open it to watch the progress.
+4. The new session appears in the list. Open it to watch the progress.
 
 The s10x core is not tied to Remote Control. Any way to see the sessions the launcher starts works.
 
@@ -149,10 +156,10 @@ The s10x core is not tied to Remote Control. Any way to see the sessions the lau
 - Each stage has one skill: `build` or `ship`. You call it as `/s10x:build`. The skill replaces the prompt you would otherwise paste to the AI each time.
 - A stage skill reads, in order, as it starts:
   1. the status comment on the issue, the latest card and your reply
-  2. the request, decisions and completion conditions in the issue body
+  2. the request, your decisions and the completion conditions in the issue body
   3. the code that this change touches
-- At the end of a stage, the AI writes all decisions back to the issue body. When a conversation gets too long, the AI tool compacts older content. After a compaction, these problems come easily: the AI forgets earlier decisions, the reply language drifts from the setting, and rules stop working. So after a session is compacted, the AI finishes the step at hand and hands off to a new session. Without a compaction, the AI goes on to the next stage in the same session after the Gate approval.
-- **How to tell that a stage is done**: look at the status comment and the cards on the issue, not at whether the session ended. The AI stops when it is done, and the session stays open for you to look back. When the issue closes, s10x ends the issue's sessions.
+- The issue body records what you decided. The commit messages record what the AI decided. When a conversation gets too long, the AI tool compacts older content. After a compaction, these problems come easily: the AI forgets earlier decisions, the reply language drifts from the setting, and rules stop working. So after a session is compacted, the AI finishes the step at hand and hands off to a new session.
+- **How to tell that a stage is done**: look at the status comment and the cards on the issue, not at whether the session ended. The AI stops when it is done, and the session stays open for you to look back. After the issue closes, the next `s10x next` for the issue ends its sessions. In a run, the CLI ends them ten minutes after the issue closes.
 - **A session ends abnormally midway** (for example, a crash or running out of AI quota): the session cannot leave its state. So inbox lists it as stuck only after `stale_hours` pass (section 7).
 
 ## 4. When the AI may stop
@@ -420,7 +427,7 @@ Up to 2026-12-04, the repo had published no release other than evidence releases
 - **With several people**, `needs:human` needs an assignee to say who handles it.
 - **Environments limited to a company's internal models**: whether such AI tools can load skills is not verified.
 - **A session that ends abnormally midway does not notify you right away**: inbox lists it as stuck only after `stale_hours`. In the release stage, release monitoring covers the gap.
-- **A finished session stays until the issue closes**: each issue keeps at most 3 idle AI processes, which use some memory.
+- **A finished session stays open after the issue closes**: its idle AI process uses some memory until s10x ends the session, as section 3 says.
 - **The worktree lives inside the repo**: while the AI works in the worktree, it also reads `CLAUDE.md` or `AGENTS.md` from the default branch in the main working tree. When an issue changes these files, the AI sees both the old and the new version.
 - **Codex sessions do not support Remote Control.** Stages run with Codex do not show on the web.
 - **The Gate prevents mistakes in the flow, not a hijacked AI.** `s10x next` refuses an issue that an account other than an approver opened. Build and ship read the issue only through `s10x _issue`, which leaves out what other accounts wrote. The session still uses your account's token. When a prompt injection reaches the AI through other content it reads, such as the repo's files, the AI can fake your reply or merge directly. Branch protection cannot prevent this either, because the AI uses the same account as you. The real fix is separate identities (after v1).
@@ -496,7 +503,7 @@ In v1, each machine has one profile. The profile records only where the credenti
 The workflows named by `release`, `deploy` and `rollback` must allow a manual trigger (`workflow_dispatch`). One trigger must finish that step. A tool such as release-please opens a release PR first, so wrap it in the workflow so that one trigger publishes the release. The `release` and `deploy` workflows must set `concurrency` without `cancel-in-progress`, so that releases queue. For example, write `concurrency: release` at the top level of the workflow. When `s10x init` creates `.s10x.toml`, it fills in the values below and leaves the other keys as commented examples:
 
 - `release`, `deploy`, `rollback`: when the main working tree's `.github/workflows/` has exactly one usable workflow for the purpose, init fills in its file name. A usable workflow has the extension `.yml` or `.yaml`, a file name that contains the word for this purpose and not the words for the other two (case-insensitive), and `workflow_dispatch` among its triggers. init does not check `concurrency`; the `s10x doctor` run at the end does.
-- `lint` and `smoke`: init starts the setup agent in the background with `/s10x:setup --propose`, and lists the values it proposes, with their sources, in the changes. When the agent fails, or a proposed value is not one line of text, init says why and leaves the two keys as commented examples. Without a terminal and without `--noconfirm`, init does not start the agent.
+- `lint` and `smoke`: init starts the setup agent in the background with `/s10x:setup --propose English`, and lists the values it proposes, with their sources, in the changes. When the agent fails, or a proposed value is not one line of text, init says why and leaves the two keys as commented examples. Without a terminal and without `--noconfirm`, init does not start the agent.
 
 To check an existing `.s10x.toml`, or to add `lint` and `smoke` that are not set yet, run `/s10x:setup` in Claude Code. It changes `.s10x.toml` in the working directory only after you agree, and does not commit. For keys you fill in by hand, remove the comment and follow this example:
 
@@ -571,7 +578,7 @@ v1 supports only GitHub (`gh`). GitLab (`glab`) comes after v1. PRs, MRs and com
 
 | Document | Where | Format | Who sets the format |
 | --- | --- | --- | --- |
-| Request, completion conditions, record of decisions | issue body | Markdown | s10x (`create-issue`) |
+| Request, completion conditions, record of your decisions | issue body | Markdown | s10x (`create-issue`) |
 | Acceptance scenarios | `docs/features/<feature>.md` | Markdown | s10x (`feature-files`) |
 | Verification evidence | Locally: `.s10x/evidence/<number>/` in the worktree, outside git. Once published: the issue's evidence release, which only people with write access to the repo see. The delivery report's screenshots: PR attachments, which people with read access see on a private repo and anyone sees on a public repo. Both stay after the issue closes | command output, PNG and other images | the verification skill |
 | UX flows, error screens, empty screens | scenarios in `docs/features/` | Markdown | s10x (`feature-files`) |
@@ -618,11 +625,14 @@ The AI and the launcher also call s10x commands you do not use directly: `s10x h
 - You can call the stage skills directly with `/s10x:<skill>`. next and the rules for reading replies also make the AI call a stage skill.
 - Skills call the other skills; they do not appear in the `/` menu.
 
-The plugin has three hooks:
+The plugin has hooks on six events:
 
-- After the AI tool compacts the session, remind the AI to finish the step at hand and hand off.
-- When a session the launcher started gets its first prompt, tell `s10x handoff` that the new session took over.
-- When the old session of a handoff ends its turn, end that session. When the turn printed no handoff note, first ask the AI to print it.
+- `SessionStart`, after the AI tool compacts the session: remind the AI to finish the step at hand and hand off.
+- `PreToolUse`, before each Bash command in a repo where `s10x init` ran: scan what a `git push` or a `gh` command would send with gitleaks. When gitleaks is missing or finds a secret, block the command.
+- `UserPromptSubmit`, when a session that s10x started gets a prompt: record that the session received its first prompt. `s10x handoff` and a run read this record to see that the new session took over or started.
+- `Stop`, when a session ends its turn: end the old session of a handoff. When the turn printed no handoff note, first ask the AI to print it. In a run, make a session that stopped too early go on once (section 7).
+- `PermissionRequest`, in a run: decline the permission request (section 7).
+- `StopFailure`, when a session stops at a rate limit: record the stop, so that `s10x _run wait` reports it.
 
 **Principles for writing skills**:
 

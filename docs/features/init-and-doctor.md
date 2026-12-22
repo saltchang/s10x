@@ -11,7 +11,7 @@ A user runs `s10x init` once in each clone before s10x can start issues there. `
   - the repo's main working tree is not on the default branch, or differs from origin.
 - `init-plan`: prints `s10x init makes these changes:` and one diff for each change. With no change, it prints `nothing to write`.
 - `init-confirm`: asks once in the terminal. With no terminal, it writes nothing and fails. `--noconfirm` writes without asking.
-- `init-config`: creates `.s10x.toml` when the repo has none. It holds the workflows found, and the `lint` and `smoke` that the setup agent proposes.
+- `init-config`: creates `.s10x.toml` when the repo has none. It holds the workflows found, and the `lint` and `smoke` that the setup agent proposes. The plan gives the source of each value, or the reason for leaving a key out, in English.
 - `init-section`: writes or updates the `## s10x` section in `AGENTS.md`. When there is no `CLAUDE.md`, it creates a `CLAUDE.md` whose content is `@AGENTS.md`.
 - `init-labels`: creates whichever of `stage:building`, `stage:shipping`, `stage:shipped` and `needs:human` is missing.
 - `init-authorization`: when `~/.config/s10x/authorization.toml` does not exist, shows it as new and writes the default authorization of `s10x run`: a generic `fix` text and the line `# reply = ["gate"]`. It neither shows nor changes an existing file, also an empty one.
@@ -24,7 +24,7 @@ A user runs `s10x init` once in each clone before s10x can start issues there. `
 
 - Run `s10x init` or `s10x init --noconfirm` in a clone.
 - Run `s10x doctor` in a clone. `s10x init` and `s10x update` also run it at the end.
-- Run `/s10x:setup` in Claude Code. When `s10x init` creates `.s10x.toml`, it uses `/s10x:setup --propose` as the setup agent.
+- Run `/s10x:setup` in Claude Code. When `s10x init` creates `.s10x.toml`, it uses `/s10x:setup --propose English` as the setup agent.
 
 ## Driving it with verify-s10x
 

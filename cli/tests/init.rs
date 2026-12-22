@@ -374,7 +374,7 @@ fn fills_what_the_setup_agent_proposes() {
     assert!(t.read(".s10x.toml").contains("# smoke = "));
     assert_eq!(
         fs::read_to_string(t.fake.join("agent_prompt")).unwrap(),
-        "/s10x:setup --propose"
+        "/s10x:setup --propose English"
     );
     let args = fs::read_to_string(t.fake.join("agent_args")).unwrap();
     assert!(
