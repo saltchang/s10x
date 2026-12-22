@@ -50,6 +50,18 @@ fn passes_when_every_check_passes() {
     assert!(!out.contains("✗"), "{out}");
 }
 
+#[test]
+fn reports_a_pre_push_hook_that_does_not_scan() {
+    let t = configured();
+    for change in ["chmod -x .git/hooks/pre-push", "rm .git/hooks/pre-push"] {
+        t.sh(&t.repo, change);
+        let (ok, out) = doctor(&t);
+        let line = item(&out, "pre-push hook");
+        assert!(!ok && line.starts_with('✗'), "{out}");
+        assert!(line.contains("fix: s10x init"), "{out}");
+    }
+}
+
 // 唯讀
 
 #[test]

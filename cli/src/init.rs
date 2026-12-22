@@ -2,6 +2,7 @@
 use crate::{
     doctor,
     github::{gh_account, gh_default_check, init_prs, missing_labels, origin, repo_info},
+    guard,
     profile::{suggestion, PROFILE_DOCS},
     repo::{init_record, main_dir, repo_config, repo_list, repo_list_text},
     util::{base36, confirm, git, has_terminal, now, path_str, quote, run, write_file, R},
@@ -121,6 +122,11 @@ pub fn init(noconfirm: bool) -> R<()> {
     }
     let missing = missing_labels(&main, &repo)?;
     let (ex_path, ex_old, ex_new) = exclude(&main)?;
+    // doctor, which runs at the end, says what to do when only the user can add the scan.
+    let new_hook = match guard::pre_push_hook(&main)? {
+        guard::PrePush::Missing(path) => Some(path),
+        _ => None,
+    };
     let prs = init_prs(&main, &repo)?;
     if (new_config || !files.is_empty()) && !prs.is_empty() {
         return Err(format!(
@@ -149,7 +155,12 @@ pub fn init(noconfirm: bool) -> R<()> {
         files.insert(0, (".s10x.toml", String::new(), config(&set)));
     }
 
-    if files.is_empty() && missing.is_empty() && ex_new == ex_old && profile.is_none() && !new_auth
+    if files.is_empty()
+        && missing.is_empty()
+        && ex_new == ex_old
+        && new_hook.is_none()
+        && profile.is_none()
+        && !new_auth
     {
         println!("nothing to write");
     } else {
@@ -173,6 +184,16 @@ pub fn init(noconfirm: bool) -> R<()> {
             let shown = ex_path.strip_prefix(&main).unwrap_or(&ex_path);
             diff(&shown.to_string_lossy(), &ex_old, &ex_new);
         }
+        if let Some(path) = &new_hook {
+            let shown = path.strip_prefix(&main).unwrap_or(path).to_string_lossy();
+            if fs::symlink_metadata(path).is_ok() {
+                println!(
+                    "== rename {shown} to {shown}{}; the new hook runs it after the scan",
+                    guard::PREVIOUS
+                );
+            }
+            diff(&shown, "", guard::PRE_PUSH);
+        }
         if let Some((_, old, new)) = &profile {
             diff("~/.config/s10x/profile.toml", old, new);
             if new.contains("kitty @") && !old.contains("kitty @") {
@@ -195,6 +216,9 @@ pub fn init(noconfirm: bool) -> R<()> {
         }
         if ex_new != ex_old {
             write_file(&ex_path, &ex_new)?;
+        }
+        if let Some(path) = &new_hook {
+            guard::write_pre_push(path)?;
         }
         if let Some((path, _, new)) = &profile {
             write_file(path, new)?;

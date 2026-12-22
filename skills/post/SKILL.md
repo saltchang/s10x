@@ -27,7 +27,9 @@ Read an issue's title, labels, body and comments only from the output of `s10x _
 
 ## Secret scan
 
-Before each `git push` and `gh` command runs, the s10x plugin's hook scans it with gitleaks. It scans the commits that no remote has yet, the command, and the files the command names. When gitleaks is missing or reports a leak, the hook blocks the command. Then stop. Tell the requester the rule and the location gitleaks reported, never the secret. Push or post nothing.
+Before each `git push` and `gh` command runs, the s10x plugin's hook scans it with gitleaks. It scans the commits that no remote has yet, the command, and the files the command names. When gitleaks reports a leak, or the hook cannot scan something, the hook blocks the command and gives the reason. When it cannot tell which file a word is or cannot read the command, write the command as the reason says and run it once more. In every other case, or when the hook blocks it again, stop. Tell the requester the reason it gave, or the rule and the location gitleaks reported, never the secret. Push or post nothing.
+
+The git `pre-push` hook that `s10x init` writes scans each push, also one that a script runs. The scan does not see a `gh` command inside a script. Run each `gh` command that posts text directly, never from a script.
 
 ## Push
 

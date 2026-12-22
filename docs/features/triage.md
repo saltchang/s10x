@@ -6,6 +6,7 @@
 
 - `triage-pick`: takes only open issues that an approver opened, with no `stage:` label, no `s10x-hold` and no `s10x-run`.
 - `triage-judge`: judges whether the issue is agent-ready, blocked or a duplicate, with evidence for each. It prints `judging #<n>: <title>`.
+- `triage-read`: `/s10x:triage <n>` reads issue bodies and comments only with `s10x _issue`, which leaves out text from accounts that are not approvers. It reads only the number and the title of the other issues, until a title suggests a duplicate or an issue that blocks this one.
 - `triage-write`: leaves one judgement comment per issue and sets `agent-ready` or `s10x-blocked:external`. It links each issue that blocks it as a GitHub dependency.
 - `triage-again`: judges an issue again only when its text changed or every issue blocking it is closed.
 - `triage-start`: starts ready issues with `s10x next`, lowest number first, with the `--agent-profile`, `--model` and `--effort` given to `s10x triage`. It stops when the working sessions on this machine reach `max_sessions`, 2 by default. Only a session that `s10x triage` or a run started counts. The session of a closed issue does not count. When the profile lists at least two agent profiles and `--agent-profile` is missing, the round fails and lists the names. When the profile has no `[agent_profiles]` table and the s10x plugin is installed in at least two Claude Code config directories, the round fails and says to run `s10x init`.

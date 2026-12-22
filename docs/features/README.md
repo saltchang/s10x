@@ -9,7 +9,7 @@ This directory records the s10x features a user sees, one file per feature. When
 - [Run an issue](./next.md): `s10x next`, `/s10x:next`, handoff and the session lifecycle.
 - [Standing rules](./standing-rules.md): instructions in `.s10x/rules/` that every session that works on an issue follows.
 - [Cards and replies](./cards-and-replies.md): Gate cards, exception cards, replies and the status comment.
-- [Secret scan](./secret-scan.md): the gitleaks hook before `git push` and `gh` commands.
+- [Secret scan](./secret-scan.md): the gitleaks hooks before `git push` and `gh` commands.
 - [Open an issue](./create-issue.md): `/s10x:create-issue` and `/s10x:create-issue-and-start`.
 - [Build](./build.md): the build stage, from reading the issue to the Gate card.
 - [Pull request and delivery report](./delivery-report-and-pr.md): `/s10x:create-pr` and `/s10x:delivery-report`.

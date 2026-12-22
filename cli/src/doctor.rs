@@ -2,7 +2,7 @@
 use crate::{
     agent::claude_list,
     github::{gh_account, gh_default_check, init_prs, missing_labels, origin, repo_info},
-    inbox,
+    guard, inbox,
     profile::{
         agent_profile_dirs, agent_profiles_setup, each_config_dir, launcher, missing_send, profile,
         send_template, suggestion, PROFILE_DOCS, SEND_FIX,
@@ -79,6 +79,18 @@ pub fn doctor() -> R<()> {
             Pass(String::new())
         } else {
             fail("s10x init has not run in this clone", "s10x init")
+        },
+    );
+    show(
+        "pre-push hook",
+        match guard::pre_push_hook(&main) {
+            Ok(guard::PrePush::Installed) => Pass(String::new()),
+            Ok(guard::PrePush::Missing(_)) => fail(
+                "git does not scan the commits that a script pushes",
+                "s10x init",
+            ),
+            Ok(guard::PrePush::Manual(why, fix)) => fail(why, fix),
+            Err(e) => fail(e, ""),
         },
     );
     let config = config.ok().flatten().unwrap_or_default();

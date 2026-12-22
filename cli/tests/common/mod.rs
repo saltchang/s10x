@@ -73,7 +73,7 @@ cat >> "$FAKE/curl.stdin"
 [ -f "$FAKE/curl.fail" ] && exit 6
 cat "$FAKE/curl.code" 2>/dev/null || printf 204
 "#;
-const GITLEAKS: &str = "#!/bin/sh\necho 8.30.1\n";
+const GITLEAKS: &str = "#!/bin/sh\n[ \"$1\" != stdin ] || cat >/dev/null\necho 8.30.1\n";
 
 /// Stands in for Linux's `script -q[ef]c <command> <file>` on macOS, whose own `script` has no `-c` and sends the end of input before the input.
 /// It always exits with the command's status, as with `-e`.
@@ -193,6 +193,12 @@ impl T {
 
     pub fn tool(&self, name: &str, body: &str) {
         write_tool(&self.root.join("bin").join(name), body);
+    }
+
+    /// Puts the s10x under test on PATH, where the hooks look for it.
+    pub fn s10x_on_path(&self) {
+        let s10x = env!("CARGO_BIN_EXE_s10x");
+        self.tool("s10x", &format!("#!/bin/sh\nexec {s10x} \"$@\"\n"));
     }
 
     /// Makes `name` fail as if it were not installed.
@@ -380,6 +386,11 @@ impl T {
         self.sh(
             &self.repo,
             "touch \"$(git rev-parse --git-common-dir)/s10x-init\"",
+        );
+        // It counts as the hook init writes, but scans nothing, so the tests' own pushes need no s10x on PATH.
+        self.sh(
+            &self.repo,
+            "mkdir -p .git/hooks && printf '#!/bin/sh\\n# s10x _pre-push\\n' > .git/hooks/pre-push && chmod +x .git/hooks/pre-push",
         );
     }
 

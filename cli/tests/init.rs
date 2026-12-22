@@ -4,6 +4,8 @@ use common::{item, LABELS, PROFILE, T};
 use std::fs;
 
 fn init(t: &T, input: &str) -> (bool, String) {
+    // The pre-push hook that init writes runs s10x.
+    t.s10x_on_path();
     t.s10x_tty(&t.repo, &["init"], input)
 }
 
@@ -580,6 +582,7 @@ fn the_commands_include_a_fixed_claude_md() {
 #[test]
 fn the_commands_from_an_issue_worktree_leave_it_alone() {
     let t = T::new("init");
+    t.s10x_on_path();
     let wt = t.repo.join(".worktrees/s10x/5");
     t.sh(
         &t.repo,

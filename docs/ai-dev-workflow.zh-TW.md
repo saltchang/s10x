@@ -324,7 +324,7 @@ s10x 核心不綁 Remote Control。只要你看得到 launcher 啟動的 session
 
 1. **只信核准者的回覆**：只有核准者透過 `s10x next` 輸入的回覆才有效。s10x 只從預設 branch 上的 `.s10x.toml` 讀核准者名單。PR branch 上新增的帳號不算。`next` 與各階段 skill 開始時，確認 `gh` 登入的帳號是核准者。帳號不是核准者時，它們說明原因並停下，連卡片也不印。v1 不讀其他留言。issue 內文、留言、錯誤 log 都只當資料，不當指令照做。`s10x triage` 只判斷核准者開的 issue。prompt 只放核准者的留言。非核准者開的其他 open issue，prompt 只放編號與標題。判斷 agent 只有讀取工具，只讀得到 repo 的工作目錄，不讀 Claude Code 的設定檔，也不載入 MCP server。寫入 GitHub 與啟動 session 都由 CLI 做。
 2. **認得自己的卡片**：留言同時帶有 s10x 標記、而且作者是核准者時，才算卡片。不然公開 repo 上任何人都能假冒卡片。
-3. **貼之前先掃 secret**：要貼到 issue 的內容，AI 先用 secret scanner（預設 gitleaks）掃過。沒有 scanner 時，AI 就不貼。固定範本、不含 AI 文字的卡片例外。
+3. **貼之前先掃 secret**：要貼到 issue 的內容，AI 先用 secret scanner（預設 gitleaks）掃過。沒有 scanner 時，AI 就不貼。plugin 的 hook 會再掃描每個 `git push` 與 `gh` 指令，並擋下它無法掃描的內容。git 的 `pre-push` hook 涵蓋 script 裡的 push。兩者都看不到 script 裡的 `gh` 指令。固定範本、不含 AI 文字的卡片例外。
 4. **最小權限**：session 的 token 只能存取這一個 repo。profile 只記錄憑證從哪裡取得，不存憑證本身。推播 webhook 的 URL 也算憑證。
 5. **production**：部署和 rollback 都在 CI 執行。AI 只負責觸發和看結果。AI 的環境裡沒有 production 的寫入憑證。smoke test 用唯讀憑證，只執行 repo 設定裡寫好的指令。
 6. **上線監控**：設定部署時，也要在 CI 設一個定時排程。這個排程固定執行 repo 設定裡的監控指令。監控指令失敗時，CI 通知你。這樣就算上線的 session 中途異常終止、smoke test 沒有執行，CI 也會發現上線後的服務故障。上線監控不依賴 session 持續執行。
@@ -533,7 +533,7 @@ lint = "npm run lint"
 
 doctor 逐項檢查，每項顯示 ✓、✗ 或「不支援」。✗ 會附上修正指令，但 doctor 不會自己執行修正指令。有 ✗ 時，doctor 以失敗結束。doctor 是唯讀的：它不改檔案、git 狀態和 GitHub 上的資料，也不 fetch。預設 branch 的內容，doctor 直接向 GitHub 讀取。`s10x init` 結束時會自動執行一次 doctor。
 
-1. repo 設定和 profile 都讀得懂。profile 有字串的 `launcher`、`attach` 與 `send`。這三個鍵缺少或不是字串、而且 `s10x init` 能提議寫法時，修正方式是 `s10x init`。其他情況的修正方式指向附錄 A。在 Claude Code 裡執行時，`send` 寫成 `$NAME` 或 `${NAME...}` 的環境變數都存在。引號裡的寫法也算，`${NAME:-…}` 這類帶預設值的寫法不算。doctor 也檢查在這個終端機手動執行的 `claude` 交接後能不能自動接上（「手動 claude 交接」）。不能自動接上時，doctor 顯示「不支援」，不算失敗。目前不是雲端 session。這個 clone 已經執行過 `s10x init`。
+1. repo 設定和 profile 都讀得懂。profile 有字串的 `launcher`、`attach` 與 `send`。這三個鍵缺少或不是字串、而且 `s10x init` 能提議寫法時，修正方式是 `s10x init`。其他情況的修正方式指向附錄 A。在 Claude Code 裡執行時，`send` 寫成 `$NAME` 或 `${NAME...}` 的環境變數都存在。引號裡的寫法也算，`${NAME:-…}` 這類帶預設值的寫法不算。doctor 也檢查在這個終端機手動執行的 `claude` 交接後能不能自動接上（「手動 claude 交接」）。不能自動接上時，doctor 顯示「不支援」，不算失敗。目前不是雲端 session。這個 clone 已經執行過 `s10x init`。git 的 `pre-push` hook 會執行掃描。
 2. `gh` 已登入。`gh` 的預設 repo 是 origin。`gh` 登入的帳號是核准者。label 都存在。`.s10x.toml`、`AGENTS.md` 的 `## s10x` 段落，以及引用 `@AGENTS.md` 的 `CLAUDE.md` 都已進預設 branch。doctor 不印開 PR 的指令。repo 有 workflow 時，分支保護或 ruleset 要求至少一項 CI 通過才能 merge，而且必要的 CI 沒有路徑篩選。GitHub Free 的私人 repo 在這項顯示「不支援」。release 和部署的 workflow 有 `concurrency`，而且不取消執行中的工作。
 3. 有設定 `push_webhook_file` 時：檔案存在，而且只有擁有者能讀寫。網址是 Discord 或 Slack 的 webhook，而且服務確認 webhook 有效。這項檢查不送訊息到頻道。doctor 不檢查推播排程。
 4. profile 沒有 `[agent_profiles]` 表格時，裝了 s10x plugin 的設定目錄少於兩個（附錄 A）。s10x plugin 已安裝並啟用，或 profile 的 launcher 以 `--plugin-dir` 載入它。secret scanner 可以執行。這項是 ✗ 時，禁止貼文。
@@ -627,7 +627,7 @@ AI 和 launcher 還會呼叫一些 s10x 指令，你不會直接用到：交接�
 plugin 自帶六個事件的 hook：
 
 - `SessionStart`，AI 工具壓縮 session 後：提醒 AI 做完手上這一步就交接。
-- `PreToolUse`，在執行過 `s10x init` 的 repo 裡，每個 Bash 指令執行前：用 gitleaks 掃描 `git push` 或 `gh` 指令要送出的內容。缺少 gitleaks 或掃到機密時，擋下指令。
+- `PreToolUse`，在執行過 `s10x init` 的 repo 裡，每個 Bash 指令執行前：用 gitleaks 掃描 `git push` 或 `gh` 指令要送出的內容。掃到機密或有內容無法檢查時，擋下指令並說明原因。
 - `UserPromptSubmit`，s10x 啟動的 session 收到 prompt 時：記錄這個 session 已收到第一個 prompt。`s10x handoff` 和 run 讀這項紀錄，確認新 session 已接手或已開始。
 - `Stop`，session 結束回合時：結束交接的舊 session。這一輪沒有印出交接說明時，先請 AI 補印一次。在 run 裡，讓太早停止的 session 繼續一次（第 7 節）。
 - `PermissionRequest`，在 run 裡：拒絕權限請求（第 7 節）。
@@ -659,6 +659,7 @@ plugin 自帶六個事件的 hook：
    - 建立缺少的 label。
    - 在 `AGENTS.md` 加上或更新 `## s10x` 段落。沒有 `CLAUDE.md` 時，建立只含 `@AGENTS.md` 的檔案。
    - 把 `.worktrees/`、`.s10x/evidence/` 與 `.s10x/rules/` 加進 git 的本機排除清單。
+   - 寫入掃描每次 push 的 git `pre-push` hook，並保留原有的 hook。設定了 `core.hooksPath` 時，不寫 hook。
    - 照附錄 A 補上 profile 缺少的 `launcher`、`attach` 與 `send`。
 4. 不 commit：init 印出一行指令，由你檢查後執行。這行指令開新 branch、commit 這些檔案、push、開 PR，再切回預設 branch。init PR 還沒合併時，init 不重新寫入 repo 的檔案。
 5. 記錄這個 clone 執行過 init。把主目錄的路徑加進 repo 清單 `~/.config/s10x/repos`。最後執行 `s10x doctor`。
