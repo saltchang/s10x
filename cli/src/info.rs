@@ -1,5 +1,12 @@
 //! `s10x info <n>`: print, read-only, where issue <n> of this repo stands.
-use crate::{inbox::unescape, main_dir, origin, origin_approvers, profile, run, sessions, R};
+use crate::{
+    github::origin,
+    inbox::unescape,
+    profile::profile,
+    repo::{main_dir, origin_approvers},
+    session::sessions,
+    util::{run, R},
+};
 use std::env;
 
 const QUERY: &str = r#"query($owner: String!, $name: String!, $n: Int!, $head: String!) {

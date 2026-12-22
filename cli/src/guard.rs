@@ -1,6 +1,9 @@
 //! `s10x _guard`: the plugin's PreToolUse hook on Bash. In a repo `s10x init` ran in, it scans what a `git push` or a `gh`
 //! command would send with gitleaks and blocks the command on a finding, so a skipped scan step posts nothing either.
-use crate::{init_record, main_dir, R};
+use crate::{
+    repo::{init_record, main_dir},
+    util::R,
+};
 use serde_json::{json, Value};
 use std::{
     fs,
