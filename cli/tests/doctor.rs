@@ -106,7 +106,7 @@ fn uses_defaults_without_a_profile() {
 
 // 檢查 launcher 與 send 是否設定
 
-const DOCS: &str = "docs/ai-dev-workflow.md";
+const DOCS: &str = "docs/configuration.md";
 
 /// Runs doctor with the environment variables `vars` set.
 fn doctor_in(t: &T, vars: &[(&str, &str)]) -> (bool, String) {
@@ -141,10 +141,7 @@ fn points_at_the_docs_without_a_launcher_outside_zmx_even_in_tmux() {
     assert!(!ok, "{out}");
     let line = item(&out, "launcher");
     assert!(line.starts_with("✗") && line.contains(DOCS), "{out}");
-    assert!(
-        line.contains("appendix A") && line.contains("profile.toml"),
-        "{out}"
-    );
+    assert!(line.contains("profile.toml"), "{out}");
     assert!(item(&out, "send").starts_with("✓"), "{out}");
 }
 

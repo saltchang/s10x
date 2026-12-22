@@ -1,10 +1,10 @@
 # AGENTS.md
 
-s10x is a lightweight AI development workflow. An issue moves through build and ship, with no spec written first. The AI stops only at cards that need the requester. The full plan is `docs/ai-dev-workflow.md`. Before changing workflow behaviour or adding a skill, read it.
+s10x is a lightweight AI development workflow. An issue moves through build and ship, with no spec written first. The AI stops only at cards that need the requester. The core principles, the decisions with their reasons, the known limits and the roadmap are in `docs/decisions.md`. Before changing workflow behaviour or adding a skill, read it.
 
 ## Where the project is
 
-The v1 scope in `docs/ai-dev-workflow.md` is done. s10x is in early development, before version 1.0. It supports Claude Code and GitHub only. Run an issue with `/s10x:next <n>`. It runs the stage the issue is in. The `s10x` CLI is required. `s10x next <n>` prepares the issue's worktree, starts a session running `/s10x:next <n>`, fast-forwards the default branch and cleans up after the issue is closed. The skills call its internal commands to change stage labels, post cards and record replies. The skills do everything else themselves. Work that has no skill yet still follows the same flow by hand: an issue, then a PR.
+s10x is in early development, before version 1.0. It supports Claude Code and GitHub only. Run an issue with `/s10x:next <n>`. It runs the stage the issue is in. The `s10x` CLI is required. `s10x next <n>` prepares the issue's worktree, starts a session running `/s10x:next <n>`, fast-forwards the default branch and cleans up after the issue is closed. The skills call its internal commands to change stage labels, post cards and record replies. The skills do everything else themselves. Work that has no skill yet still follows the same flow by hand: an issue, then a PR.
 
 ## Layout
 
@@ -29,8 +29,8 @@ Run the tests and test each skill you change as `CONTRIBUTING.md` says.
 ## Rules
 
 - This repo is public: keep personal names, accounts, hostnames and company details out of every file, issue and PR. Exception: the README, `install.sh`, `.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json` may name this repo's GitHub path. The marketplace's `owner.name` may name the repo owner. `LICENSE` may name the repo owner as the copyright holder. `THIRD_PARTY_NOTICES.md` may name the authors and copyright holders of the content it lists.
-- The core stays environment-agnostic. Anything specific to a machine, tool install or organisation belongs in repo config or the device profile, not in skills. `docs/ai-dev-workflow.md` describes both, under the heading "Appendix A: Configuration".
-- Minimal v1: make the normal path work well. For unusual cases, the AI stops and asks the requester.
+- The core stays environment-agnostic. Anything specific to a machine, tool install or organisation belongs in repo config or the device profile, not in skills. `docs/configuration.md` describes both.
+- Minimal: make the normal path work well. For unusual cases, the AI stops and asks the requester.
 - Scan anything posted to GitHub with `gitleaks` first.
 - Commit and PR titles use Conventional Commits. Reference issues as `Refs #N`. The workflow closes issues, so leave out `Closes` and `Fixes`.
 - After a PR merges into the default branch, run `scripts/wait-canary.sh <merge commit>` as a background task. It waits until the canary release contains the merge commit, then runs `s10x update --canary`. When it fails, report the failure in the session only. Closing the issue does not wait for it.

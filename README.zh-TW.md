@@ -4,11 +4,11 @@
 
 s10x 是給 Claude Code 與 GitHub 用的輕量 AI 開發流程。你開一張 issue，AI 實作、在執行中的應用程式上驗證，然後上線，開始前不先寫規格。AI 只在 issue 上需要你的卡片停下來：每張 issue 有一張驗收結果的 Gate 卡，AI 自己無法決定時另有例外卡。所有狀態都記在 issue 上，所以換 session 或換機器都能繼續。
 
-**狀態：** s10x 還在 1.0 版之前的早期開發階段，只支援 Claude Code 與 GitHub。指令、skill 與卡片格式在版本之間可能改變。`s10x next` 只執行核准者開的 issue。在這些 issue 上，build 與 ship 只讀核准者寫的內容。AI 的 session 用你自己的 GitHub 帳號，所以進到 AI 的 prompt injection 可以用你的身分行動，見 [docs/ai-dev-workflow.zh-TW.md](docs/ai-dev-workflow.zh-TW.md) 的「已知限制」。
+**狀態：** s10x 還在 1.0 版之前的早期開發階段，只支援 Claude Code 與 GitHub。指令、skill 與卡片格式在版本之間可能改變。`s10x next` 只執行核准者開的 issue。在這些 issue 上，build 與 ship 只讀核准者寫的內容。AI 的 session 用你自己的 GitHub 帳號，所以進到 AI 的 prompt injection 可以用你的身分行動，見 [docs/decisions.zh-TW.md](docs/decisions.zh-TW.md#已知限制) 的「已知限制」。
 
 名字的由來：「Scale Everything 10×」聽起來很酷，但其實我只是想把我的名字和 10x 放在一起。
 
-設計與理由寫在 [docs/ai-dev-workflow.zh-TW.md](docs/ai-dev-workflow.zh-TW.md)。想參與貢獻，請讀 [CONTRIBUTING.zh-TW.md](CONTRIBUTING.zh-TW.md)。需要幫忙時，見 [SUPPORT.zh-TW.md](SUPPORT.zh-TW.md)。回報安全問題，請照 [SECURITY.zh-TW.md](SECURITY.zh-TW.md)。
+決策、理由與 roadmap 寫在 [docs/decisions.zh-TW.md](docs/decisions.zh-TW.md)。設定寫在 [docs/configuration.zh-TW.md](docs/configuration.zh-TW.md)。想參與貢獻，請讀 [CONTRIBUTING.zh-TW.md](CONTRIBUTING.zh-TW.md)。需要幫忙時，見 [SUPPORT.zh-TW.md](SUPPORT.zh-TW.md)。回報安全問題，請照 [SECURITY.zh-TW.md](SECURITY.zh-TW.md)。
 
 ## 安裝
 
@@ -194,7 +194,7 @@ reply = ["gate"]
 fix = "重啟測試資料庫。"
 ```
 
-[流程文件](docs/ai-dev-workflow.zh-TW.md#7-inbox-與推播)在「朝一個目標的 run」說明 run。
+[feature file](docs/features/run.md) 說明 run 做什麼。
 
 ### 衡量流程
 
