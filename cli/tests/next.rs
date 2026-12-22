@@ -2,7 +2,6 @@
 mod common;
 use std::{
     env, fs,
-    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Child, Command, Output},
     sync::atomic::{AtomicUsize, Ordering},
@@ -88,8 +87,7 @@ impl T {
             ("zmx", ZMX),
             ("gitleaks", "#!/bin/sh\ncat > /dev/null\n"),
         ] {
-            fs::write(bin.join(name), body).unwrap();
-            fs::set_permissions(bin.join(name), fs::Permissions::from_mode(0o755)).unwrap();
+            common::write_tool(&bin.join(name), body);
         }
         common::script_tool(&bin);
         // The plugin's hooks run `s10x` from PATH.

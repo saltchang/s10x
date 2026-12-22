@@ -20,7 +20,7 @@ This leaves the default repo of `gh` in the clone unchanged, so `gh` commands th
 
 ## Run the tests
 
-The `s10x` CLI in `cli/` and the repo checks in `checks/` need the [Rust toolchain](https://www.rust-lang.org/tools/install). `checks/` holds the rule check and the tests of the repo's scripts. s10x does not install it. Build the CLI and run the tests from the repo root:
+The `s10x` CLI in `cli/` and the repo checks in `checks/` need the [Rust toolchain](https://www.rust-lang.org/tools/install). `checks/` holds the rule check and the tests of the repo's scripts. s10x does not install it. On a Mac, the CLI tests also need `python3`. Build the CLI and run the tests from the repo root:
 
 ```sh
 cargo build --manifest-path cli/Cargo.toml
@@ -28,7 +28,7 @@ cargo test --manifest-path cli/Cargo.toml
 cargo test --manifest-path checks/Cargo.toml
 ```
 
-Before you open a pull request, run `git fetch origin`, then every check from the repo root. CI runs the same script when a pull request opens, on each push to it and on each push to `main`. On the same events, CI also runs the CLI tests on an Apple Silicon Mac. To run them on a Mac yourself, install `python3` and gitleaks. A separate workflow, `pr-text`, checks the title and the description of a pull request, also after each edit. Commit messages and gitleaks cover the commits in `origin/main..HEAD`. On a push to `main`, CI checks the commits since the previous tip of `main`, unless the push creates or rewrites `main`.
+Before you open a pull request, run `git fetch origin`, then every check from the repo root. CI runs the same script when a pull request opens, on each push to it and on each push to `main`. On the same events, CI also runs the CLI tests on an Apple Silicon Mac. A separate workflow, `pr-text`, checks the title and the description of a pull request, also after each edit. Commit messages and gitleaks cover the commits in `origin/main..HEAD`. On a push to `main`, CI checks the commits since the previous tip of `main`, unless the push creates or rewrites `main`.
 
 ```sh
 scripts/check.sh

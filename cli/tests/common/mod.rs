@@ -76,6 +76,7 @@ cat "$FAKE/curl.code" 2>/dev/null || printf 204
 const GITLEAKS: &str = "#!/bin/sh\necho 8.30.1\n";
 
 /// Stands in for Linux's `script -q[ef]c <command> <file>` on macOS, whose own `script` has no `-c` and sends the end of input before the input.
+/// It always exits with the command's status, as with `-e`.
 const MACOS_SCRIPT: &str = r#"#!/usr/bin/env python3
 import os, pty, sys
 typed = b"" if sys.stdin.isatty() else sys.stdin.buffer.read()
@@ -109,7 +110,7 @@ pub fn temp_root(name: &str) -> PathBuf {
     env::temp_dir().canonicalize().unwrap().join(name)
 }
 
-fn write_tool(p: &Path, body: &str) {
+pub fn write_tool(p: &Path, body: &str) {
     fs::write(p, body).unwrap();
     fs::set_permissions(p, fs::Permissions::from_mode(0o755)).unwrap();
 }
