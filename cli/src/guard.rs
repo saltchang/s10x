@@ -561,7 +561,10 @@ fn shell_gets(words: &[Word], at: usize) -> bool {
         let shell = command.iter().position(|t| is_shell(t));
         if let Some(i) = shell.filter(|i| !command[..*i].contains(&"gh")) {
             let runs_other = command.get(i + 1).is_some_and(|t| is_script(t))
-                || command[i..].iter().any(|t| is_short(t) && t.contains('c'));
+                || command[i..].iter().any(|t| is_short(t) && t.contains('c'))
+                    && !command[i + 1..]
+                        .iter()
+                        .any(|t| t.split_whitespace().any(is_shell));
             if !runs_other {
                 return true;
             }
@@ -569,13 +572,15 @@ fn shell_gets(words: &[Word], at: usize) -> bool {
         if words.get(end).is_none_or(|w| w.text != "|") {
             return false;
         }
-        start = end + 1;
+        // `|&` is a pipe too.
+        start = end + 1 + usize::from(words.get(end + 1).is_some_and(|w| w.text == "&"));
     }
 }
 
-/// Whether `t` after the name of a shell is the script it runs, not an option or a redirection.
+/// Whether `t` after the name of a shell is a script file. Any other word can be part of a command that runs the shell, as
+/// in `su -s /bin/bash deploy -c '...'`.
 fn is_script(t: &str) -> bool {
-    !t.starts_with(['-', '<', '>']) && !t.bytes().all(|b| b.is_ascii_digit())
+    [".sh", ".bash", ".zsh"].iter().any(|end| t.ends_with(end))
 }
 
 /// Whether the operator `t` ends a command.
@@ -1145,6 +1150,14 @@ mod tests {
             "cat <<'EOF' | bash\ngh gist create b?dy.md\nEOF",
             "bash <<< 'gh gist create b?dy.md'",
             "bash <<'EOF' > log.txt 2>&1\ngh gist create b?dy.md\nEOF",
+            "su -s /bin/bash deploy -c 'gh gist create b?dy.md'",
+            "bash $OPTS -c 'gh gist create b?dy.md'",
+            "su -s /bin/bash deploy <<'EOF'\ngh gist create b?dy.md\nEOF",
+            "bash +e <<'EOF'\ngh gist create b?dy.md\nEOF",
+            "bash /dev/stdin <<< 'gh gist create b?dy.md'",
+            "docker exec -i sh bash <<'EOF'\ngh gist create b?dy.md\nEOF",
+            "cat <<'EOF' |& bash\ngh gist create b?dy.md\nEOF",
+            "cat <<'EOF' | bash -c 'cat | bash'\ngh gist create b?dy.md\nEOF",
             "bash -s <<'EOF' && echo done\ngh gist create b?dy.md\nEOF",
             "cat <<'EOF' | bash 2>&1 | tail -5\ngh gist create b?dy.md\nEOF",
             "gh pr create -t x -dTbody.md",
