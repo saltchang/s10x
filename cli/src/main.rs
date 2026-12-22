@@ -481,18 +481,3 @@ fn main() {
         exit(1);
     }
 }
-
-// shortcut: reads flat objects of `claude ... --json` output by string search; use a JSON parser if its format changes.
-/// The objects in a JSON array of flat objects, as text.
-fn json_objects(text: &str) -> impl Iterator<Item = &str> {
-    text.split('{').skip(1)
-}
-
-/// The string field `k` of a JSON object read by `json_objects`, or "" when it has none.
-fn field(o: &str, k: &str) -> String {
-    o.split(&format!("\"{k}\": \""))
-        .nth(1)
-        .and_then(|s| s.split('"').next())
-        .unwrap_or_default()
-        .to_string()
-}

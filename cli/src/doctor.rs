@@ -1,8 +1,8 @@
 //! `s10x doctor`: check, read-only, that s10x is set up for this repo and machine.
 use crate::{
-    field,
+    agent::claude_list,
     github::{gh_account, gh_default_check, init_prs, missing_labels, origin, repo_info},
-    inbox, json_objects,
+    inbox,
     profile::{
         agent_profile_dirs, agent_profiles_setup, each_config_dir, launcher, missing_send, profile,
         send_template, suggestion, PROFILE_DOCS, SEND_FIX,
@@ -369,9 +369,9 @@ fn plugin_dir() -> bool {
 
 /// Installed Claude Code plugins: id and whether enabled.
 fn plugins(main: &Path) -> Vec<(String, bool)> {
-    let text = run(main, "claude", &["plugin", "list", "--json"]).unwrap_or_default();
-    json_objects(&text)
-        .map(|o| (field(o, "id"), o.contains("\"enabled\": true")))
+    claude_list(main, &["plugin", "list", "--json"])
+        .iter()
+        .filter_map(|p| Some((p["id"].as_str()?.to_string(), p["enabled"] == true)))
         .collect()
 }
 

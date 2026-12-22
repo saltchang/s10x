@@ -1,5 +1,5 @@
 //! The machine's profile: the launcher, `attach` and `send` templates, and the agent profiles.
-use crate::util::{run, R};
+use crate::util::{read_json, run, R};
 use std::{
     env, fs,
     io::Write,
@@ -114,8 +114,9 @@ pub(crate) fn config_dirs() -> Vec<(String, String)> {
     let mut found: Vec<(String, String)> = Vec::new();
     for path in paths {
         // shortcut: reads Claude Code's record of installed plugins instead of running `claude plugin list` for each directory; switch if Claude Code moves that file.
-        let plugin = fs::read_to_string(path.join("plugins/installed_plugins.json"))
-            .is_ok_and(|t| t.contains("\"s10x@"));
+        let plugin = read_json(&path.join("plugins/installed_plugins.json"))["plugins"]
+            .as_object()
+            .is_some_and(|p| p.keys().any(|k| k.starts_with("s10x@")));
         let raw = match path.strip_prefix(&home) {
             Ok(rest) => format!("~/{}", rest.display()),
             Err(_) => path.display().to_string(),

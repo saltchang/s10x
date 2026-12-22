@@ -1,7 +1,9 @@
 //! `s10x --version`: the CLI's version, channel and commit, then the s10x plugin's channel and commit in each Claude Code
 //! config directory.
-use crate::profile::{agent_profile_dirs, config_path};
-use serde_json::Value;
+use crate::{
+    profile::{agent_profile_dirs, config_path},
+    util::read_json,
+};
 use std::{
     env, fs,
     path::{Path, PathBuf},
@@ -61,7 +63,7 @@ pub fn cargo_channel() -> Option<String> {
         return None;
     }
     // A key reads like `s10x 0.4.0 (git+https://github.com/o/r.git?branch=beta#<sha>)`.
-    let records = json(&root.join(".crates2.json"));
+    let records = read_json(&root.join(".crates2.json"));
     let key = records["installs"]
         .as_object()?
         .keys()
@@ -71,7 +73,7 @@ pub fn cargo_channel() -> Option<String> {
 
 /// The s10x plugin's channel and commit in config directory `dir`.
 fn plugin(dir: &Path) -> String {
-    let plugins = json(&dir.join("plugins/installed_plugins.json"));
+    let plugins = read_json(&dir.join("plugins/installed_plugins.json"));
     // `s10x update` installs the user-scope copy; another scope may also have one.
     let copies = plugins["plugins"]["s10x@s10x"]
         .as_array()
@@ -84,18 +86,10 @@ fn plugin(dir: &Path) -> String {
     let Some(sha) = copy.and_then(|c| c["gitCommitSha"].as_str()) else {
         return "not installed".into();
     };
-    let markets = json(&dir.join("plugins/known_marketplaces.json"));
+    let markets = read_json(&dir.join("plugins/known_marketplaces.json"));
     let channel = match markets["s10x"]["source"]["ref"].as_str() {
         Some(r) if !r.is_empty() => format!("{r} channel"),
         _ => "default branch".into(),
     };
     format!("{channel}, {}", &sha[..sha.len().min(7)])
-}
-
-/// The JSON in `path`, or null when it cannot be read.
-fn json(path: &Path) -> Value {
-    fs::read_to_string(path)
-        .ok()
-        .and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or_default()
 }

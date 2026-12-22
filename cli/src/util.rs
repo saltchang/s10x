@@ -1,4 +1,5 @@
-//! Helpers that know nothing about s10x: running programs, writing files, asking on the terminal and small text forms.
+//! Helpers that know nothing about s10x: running programs, reading and writing files, asking on the terminal and small text forms.
+use serde_json::Value;
 use std::{
     env, fs,
     io::{self, IsTerminal, Write},
@@ -60,6 +61,14 @@ pub(crate) fn write_file(path: &Path, text: &str) -> R<()> {
     fs::create_dir_all(path.parent().unwrap())
         .and_then(|_| fs::write(path, text))
         .map_err(|e| format!("cannot write {}: {e}", path.display()))
+}
+
+/// The JSON in `path`, or null when it cannot be read.
+pub(crate) fn read_json(path: &Path) -> Value {
+    fs::read_to_string(path)
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default()
 }
 
 pub(crate) fn path_str(p: &Path) -> R<&str> {

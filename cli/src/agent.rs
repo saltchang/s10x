@@ -9,6 +9,12 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// The array that `claude <args>` prints as JSON, or an empty one when it prints none.
+pub fn claude_list(dir: &Path, args: &[&str]) -> Vec<Value> {
+    let text = run(dir, "claude", args).unwrap_or_default();
+    serde_json::from_str(&text).unwrap_or_default()
+}
+
 /// The agent's structured output, or why there is none. `plugin` is from `plugin_dir`; `name` names the agent in each error; `tmp` plus `.in` and `.out` hold the prompt and the output while it runs.
 pub fn ask(
     dir: &Path,

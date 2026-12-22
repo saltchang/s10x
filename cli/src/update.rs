@@ -5,7 +5,8 @@
 //! stale with a prompt that has a coding agent update them, then run `s10x doctor`.
 //! Changes no file in any repo.
 use crate::{
-    doctor, field, init, json_objects,
+    agent::claude_list,
+    doctor, init,
     profile::{agent_profile_dirs, each_config_dir},
     repo::{init_record, main_dir, repo_list_text},
     util::{git, path_str, run, R},
@@ -342,27 +343,29 @@ struct Market {
 }
 
 fn marketplace(dir: &Path) -> R<Market> {
-    let text = run(dir, "claude", &["plugin", "marketplace", "list", "--json"]).unwrap_or_default();
-    let m = json_objects(&text)
-        .find(|o| field(o, "name") == "s10x")
+    let list = claude_list(dir, &["plugin", "marketplace", "list", "--json"]);
+    let m = list
+        .iter()
+        .find(|m| m["name"] == "s10x")
         .ok_or(
             "Claude Code has no s10x marketplace: run claude plugin marketplace add <the s10x GitHub repo>, or install s10x as the Install section of the s10x README says",
         )?;
-    let (url, source) = match field(m, "source").as_str() {
+    let text = |k: &str| m[k].as_str().unwrap_or_default().to_string();
+    let (url, source) = match text("source").as_str() {
         "github" => (
-            format!("https://github.com/{}.git", field(m, "repo")),
-            field(m, "repo"),
+            format!("https://github.com/{}.git", text("repo")),
+            text("repo"),
         ),
-        _ => (field(m, "url"), field(m, "url")),
+        _ => (text("url"), text("url")),
     };
-    let location = field(m, "installLocation");
+    let location = text("installLocation");
     if url.is_empty() || location.is_empty() {
         return Err("cannot read the source of the s10x marketplace".into());
     }
     Ok(Market {
         url,
         source,
-        reference: field(m, "ref"),
+        reference: text("ref"),
         location: location.into(),
     })
 }
@@ -412,21 +415,22 @@ fn plugin(dir: &Path, env: &str, channel: &str) -> R<PathBuf> {
     run(dir, "claude", &["plugin", "marketplace", "update", "s10x"])
         .map_err(|e| format!("cannot update the s10x marketplace: {e}"))?;
     let latest = git(&location, &["rev-parse", "HEAD"])?;
-    let list = run(dir, "claude", &["plugin", "list", "--json"]).unwrap_or_default();
-    let Some(current) = json_objects(&list)
-        .find(|o| field(o, "id") == PLUGIN && field(o, "scope") == "user")
-        .map(|o| field(o, "version"))
+    let list = claude_list(dir, &["plugin", "list", "--json"]);
+    let Some(current) = list
+        .iter()
+        .find(|p| p["id"] == PLUGIN && p["scope"] == "user")
+        .map(|p| p["version"].as_str().unwrap_or_default())
     else {
         println!("the s10x plugin is not installed at user scope: {env}claude plugin install {PLUGIN} --scope user");
         return Ok(location);
     };
     let short = &latest[..12.min(latest.len())];
-    if !current.is_empty() && latest.starts_with(&current) {
+    if !current.is_empty() && latest.starts_with(current) {
         println!("the s10x plugin is up to date ({short})");
         return Ok(location);
     }
     println!("the s10x plugin has a new version: {current} -> {short}");
-    for title in titles(&url, &current, &latest) {
+    for title in titles(&url, current, &latest) {
         println!("  {title}");
     }
     run(
