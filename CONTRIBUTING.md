@@ -49,6 +49,39 @@ CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 claude -p "/s10x:<skill> <args>" --plugin-dir 
 
 Close issues opened for testing as not planned. Record the test issues and their results in the pull request body.
 
+## Run the skill evals
+
+The evals in `evals/` measure how well an agent works with the skills. They work with any coding agent and write nothing to GitHub: the GitHub data is made up, and the runner hides your `gh` and git logins from the agent. Each run calls a model, so CI only tests the runner, with a fake agent. The `review` case and the tests need `python3`.
+
+1. Set the command that starts your agent. The command gets the prompt on standard input, works in the current directory and prints its answer. It must be able to run commands and change files without asking. For Claude Code:
+
+   ```sh
+   git config s10x.evalAgent 'CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 claude -p --setting-sources project,local --permission-mode bypassPermissions'
+   ```
+
+   The runner replaces `GH_TOKEN` and removes `GITHUB_TOKEN`. When your agent signs in to its model with one of them, set it in this command from a file. An agent that restores a GitHub login on purpose can still write to GitHub.
+
+2. Run the cases from the repo root. Each case runs three times, and the command prints how many runs passed:
+
+   ```sh
+   evals/run.sh                         # every case, with the skills of the working tree
+   evals/run.sh --case review --runs 5  # one case, five times
+   evals/run.sh origin/main HEAD        # the skills of two commits side by side
+   ```
+
+The answers, the check results and the files each run left are in `evals/results/`, which git ignores. Delete that directory when you no longer need it.
+
+When a pull request changes a skill, run `evals/run.sh origin/main HEAD` after you commit the change. Put the results before and after in the pull request description, with the agent and model you used.
+
+A case is a directory in `evals/cases/`:
+
+- `prompt.md`: what the agent is asked to do. The skills are in `../skills/`.
+- `setup.sh`: fills the current directory, an empty one, with the repo the agent works in. It can add fake commands, such as a `gh` that prints made-up data, to `../bin/`, which comes first on `PATH`.
+- `check.sh`: runs in that repo after the agent, with the file of the agent's answer as its argument. It exits with 0 when the run passed and 1 when it failed.
+- `answers/`: scripts that act as the agent, for the runner's tests. The check must pass `right.sh` and fail each `wrong-*.sh`.
+
+The agent must not learn that it is being tested, so never say it in the prompt or in anything that `setup.sh` writes.
+
 ## Write docs
 
 Docs, issues and pull request descriptions are in English. Each doc for people, other than `docs/features/`, also has a Traditional Chinese version named `<name>.zh-TW.md`. When you change one version, change the other in the same pull request. Skills and the feature files under `docs/features/` are in English only.
