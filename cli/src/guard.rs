@@ -355,7 +355,7 @@ fn parse(command: &str) -> (Vec<Word>, bool) {
 /// in `sh -c '...'`. Inside double quotes, `$(` and a backquote start unquoted text. A word with such a substitution ends
 /// in `$` where that starts. Sets `whole` to false when a quote, a bracket or a here-document has no end, because the
 /// words are then a wrong reading.
-// shortcut: no full shell parsing; a `<<` inside `$((...))` reads as a here-document without an end.
+// shortcut: no full shell parsing; add the syntax that a real command needs.
 fn words(command: &str, whole: &mut bool) -> Vec<Word> {
     let cs: Vec<char> = command.chars().chain([' ']).collect();
     let mut out: Vec<Word> = Vec::new();
@@ -371,8 +371,9 @@ fn words(command: &str, whole: &mut bool) -> Vec<Word> {
     let (mut quote, mut ansi) = (None, false);
     // The quoted text so far, up to its last blank or operator, and the place of its first part in `out`.
     let (mut text, mut start) = (String::new(), 0);
-    // For each open bracket or backquote, the quote around it and the character that ends it.
-    let mut outer: Vec<(Option<char>, char)> = Vec::new();
+    // For each open bracket or backquote, the quote around it, the character that ends it, and whether it is in `((...))`,
+    // where a `<` compares or shifts.
+    let mut outer: Vec<(Option<char>, char, bool)> = Vec::new();
     // The delimiters of the here-documents whose text starts at the next line, whether the shell expands the text,
     // and the place of the `<<` in `out`.
     let mut docs: Vec<(String, bool, usize)> = Vec::new();
@@ -446,7 +447,8 @@ fn words(command: &str, whole: &mut bool) -> Vec<Word> {
         }
         text.clear();
         (glob, var, joined) = (false, false, closes);
-        if c.is_whitespace() && c != '\n' {
+        let math = outer.last().is_some_and(|o| o.2);
+        if c.is_whitespace() && c != '\n' || math && "<>".contains(c) {
             continue;
         }
         let next = |n: usize| cs.get(i + n) == Some(&'<');
@@ -463,7 +465,9 @@ fn words(command: &str, whole: &mut bool) -> Vec<Word> {
         i += usize::from(c == '>' && cs.get(i) == Some(&'|'));
         out.push(word_of(&operator, false, false, false, false));
         if opens {
-            outer.push((quote.take(), if c == '(' { ')' } else { '`' }));
+            let before = i.checked_sub(2).map(|at| cs[at]);
+            let math = c == '(' && (before == Some('(') || math && before != Some('$'));
+            outer.push((quote.take(), if c == '(' { ')' } else { '`' }, math));
         } else if closes {
             quote = outer.pop().and_then(|o| o.0);
         } else if operator == "<<" {
@@ -564,7 +568,7 @@ fn shell_gets(words: &[Word], at: usize) -> bool {
                 || command[i..].iter().any(|t| is_short(t) && t.contains('c'))
                     && !command[i + 1..]
                         .iter()
-                        .any(|t| t.split_whitespace().any(is_shell));
+                        .any(|t| t.split([' ', '\n', ';', '|', '&', '(', ')']).any(is_shell));
             if !runs_other {
                 return true;
             }
@@ -788,10 +792,61 @@ impl Reading<'_> {
     }
 }
 
+/// Where the output of the commands in a bracket goes.
+enum Output {
+    /// `gh` cannot get it, unless a pipe takes it there.
+    Unsent,
+    /// `gh` can get it.
+    Sent,
+    /// Into this variable.
+    Variable(String),
+}
+
+impl Output {
+    /// For the bracket that comes after the word `before` in the command `cmd`.
+    fn of(cmd: &Reading, before: &str) -> Output {
+        if !before.ends_with(['$', '=', '<', '>']) {
+            // As in `(cat a.md)`.
+            return Output::Unsent;
+        }
+        let sets = [
+            "export", "local", "declare", "readonly", "typeset", "then", "do", "else", "{",
+        ];
+        let only_sets = cmd.args.iter().all(|a| sets.contains(a) || a.contains('='));
+        match before.split_once('=') {
+            Some((name, _)) if only_sets && before.ends_with('$') => {
+                Output::Variable(name.trim_end_matches('+').into())
+            }
+            _ if [
+                "echo", "printf", "kill", "cd", "test", "[", "[[", "git", "diff",
+            ]
+            .contains(&cmd.name()) =>
+            {
+                Output::Unsent
+            }
+            _ => Output::Sent,
+        }
+    }
+}
+
+/// Whether `text` has the value of the variable `name`.
+fn has_variable(text: &str, name: &str) -> bool {
+    text.split('$').skip(1).any(|t| {
+        let rest = t.trim_start_matches(['{', '#', '!']).strip_prefix(name);
+        rest.is_some_and(|r| !r.starts_with(|c: char| c == '_' || c.is_ascii_alphanumeric()))
+    })
+}
+
 /// The files that `gh` sends, and the words in the place of a file that the scan cannot find, such as one with a variable
 /// it does not know. A file that the command writes with `>` or `tee` can be missing.
 // shortcut: it knows the options and commands in `Reading`; add the others that send a file when such commands matter.
 fn sent_files<'a>(dirs: &[PathBuf], words: &'a [Word]) -> (Vec<PathBuf>, Vec<&'a str>) {
+    // The words whose variables `gh` can get, first those in the text of a here-document.
+    let mut used: Vec<&str> = words
+        .iter()
+        .filter(|w| w.part && !w.var)
+        .map(|w| w.text.as_str())
+        .collect();
     let words: Vec<&Word> = words.iter().filter(|w| !w.part).collect();
     let plain = |t: &'a str| t.strip_prefix("./").unwrap_or(t);
     let written: Vec<&str> = words
@@ -821,15 +876,49 @@ fn sent_files<'a>(dirs: &[PathBuf], words: &'a [Word]) -> (Vec<PathBuf>, Vec<&'a
         }
         known
     };
-    // Whether `gh` can get what a `cat` outside brackets prints.
-    let piped = words
-        .windows(2)
-        .any(|w| w[0].text == "|" && w[1].text == "gh");
-    let mut unknown = Vec::new();
+    // Whether `gh` can get what any command prints: by a pipe, or by a function, whose use the scan does not follow.
+    let is = |at: Option<usize>, t: &str| at.is_some_and(|at| words[at].text == t);
+    let anywhere = (1..words.len()).any(|i| {
+        let (one, two) = (Some(i - 1), i.checked_sub(2));
+        let pipe = is(one, "|") && !is(two, "|") || is(one, "&") && is(two, "|");
+        words[i].text == "gh" && pipe || words[i].text == ")" && is(one, "(")
+    });
+    // Each word that the scan cannot find, and, when `gh` gets its text only by a variable, the variables.
+    let mut unknown: Vec<(&str, Vec<String>)> = Vec::new();
     // The current command, and the commands around the brackets it is in.
-    let (mut cmd, mut outer) = (Reading::default(), Vec::new());
+    let mut cmd = Reading::default();
+    let mut outer: Vec<(Reading, Output)> = Vec::new();
     for (i, w) in words.iter().enumerate() {
         let t = w.text.as_str();
+        let direct = anywhere
+            || cmd.gh().is_some()
+            || outer
+                .iter()
+                .any(|(o, output)| o.gh().is_some() || matches!(output, Output::Sent));
+        let variables: Vec<String> = outer
+            .iter()
+            .filter_map(|(_, output)| match output {
+                Output::Variable(name) => Some(name.clone()),
+                _ => None,
+            })
+            .collect();
+        let passes = [
+            "for",
+            "select",
+            "read",
+            "mapfile",
+            "readarray",
+            "set",
+            "eval",
+        ];
+        if direct
+            || !variables.is_empty()
+            || cmd.args.is_empty()
+            || t.contains('=')
+            || cmd.args.iter().any(|a| passes.contains(a))
+        {
+            used.push(t);
+        }
         let file = match t {
             // As in `2>&1`.
             "&" if cmd.redirect.is_some() => continue,
@@ -838,15 +927,17 @@ fn sent_files<'a>(dirs: &[PathBuf], words: &'a [Word]) -> (Vec<PathBuf>, Vec<&'a
                 continue;
             }
             "(" => {
+                let before = i.checked_sub(1).map_or("", |at| &words[at].text);
+                let output = Output::of(&cmd, before);
                 // A `<(...)` is itself the value of an option.
                 if cmd.redirect.take().is_some() {
                     cmd.option = None;
                 }
-                outer.push(std::mem::take(&mut cmd));
+                outer.push((std::mem::take(&mut cmd), output));
                 continue;
             }
             ")" => {
-                cmd = outer.pop().unwrap_or_default();
+                cmd = outer.pop().map(|(cmd, _)| cmd).unwrap_or_default();
                 continue;
             }
             "<" | ">" | "<<<" => {
@@ -861,7 +952,7 @@ fn sent_files<'a>(dirs: &[PathBuf], words: &'a [Word]) -> (Vec<PathBuf>, Vec<&'a
                     .get(i + 1)
                     .is_some_and(|n| ["<", ">"].contains(&n.text.as_str()));
                 // Whether `gh` can get what the command reads.
-                let sent = cmd.gh().is_some() || piped || !outer.is_empty();
+                let sent = direct || !variables.is_empty();
                 if let Some(redirect) = cmd.redirect.take() {
                     let sent = sent || cmd.args.is_empty();
                     (sent && redirect == "<").then_some(t)
@@ -890,7 +981,7 @@ fn sent_files<'a>(dirs: &[PathBuf], words: &'a [Word]) -> (Vec<PathBuf>, Vec<&'a
                         && cmd.gh().is_some()
                         && cmd.next_is_file()
                     {
-                        unknown.push("xargs");
+                        unknown.push(("xargs", Vec::new()));
                     }
                     // `gh release` takes a label after the name of a file.
                     let label = matches!(cmd.gh(), Some(["release", ..]));
@@ -901,11 +992,18 @@ fn sent_files<'a>(dirs: &[PathBuf], words: &'a [Word]) -> (Vec<PathBuf>, Vec<&'a
         };
         if let Some(file) = file.filter(|f| *f != "-") {
             if !find(w, file) && !written.contains(&plain(file)) {
-                unknown.push(t);
+                unknown.push((t, if direct { Vec::new() } else { variables }));
             }
         }
     }
-    (found, unknown)
+    let sent = |names: &[String]| {
+        names.is_empty()
+            || names
+                .iter()
+                .any(|n| used.iter().any(|t| has_variable(t, n)))
+    };
+    let unknown = unknown.into_iter().filter(|(_, names)| sent(names));
+    (found, unknown.map(|(t, _)| t).collect())
 }
 
 /// The directories that the commands the scan can read change to, without the parts of a quoted text, because a part keeps
@@ -1158,6 +1256,7 @@ mod tests {
             "docker exec -i sh bash <<'EOF'\ngh gist create b?dy.md\nEOF",
             "cat <<'EOF' |& bash\ngh gist create b?dy.md\nEOF",
             "cat <<'EOF' | bash -c 'cat | bash'\ngh gist create b?dy.md\nEOF",
+            "bash -c 'bash; echo done' <<'EOF'\ngh gist create b?dy.md\nEOF",
             "bash -s <<'EOF' && echo done\ngh gist create b?dy.md\nEOF",
             "cat <<'EOF' | bash 2>&1 | tail -5\ngh gist create b?dy.md\nEOF",
             "gh pr create -t x -dTbody.md",
@@ -1213,11 +1312,35 @@ mod tests {
             "make 2>&1; gh gist create 2>&1 none.md",
             "gh pr create --body-file - <<EOF\n$(cat $S10X_NOT_SET)\nEOF",
             "sh -c 'gh pr create --body-file $S10X_NOT_SET/body.md'",
+            "B=$(cat $S10X_NOT_SET); gh issue comment 5 --body \"$B\"",
+            "export B=\"$(cat $S10X_NOT_SET)\"; gh issue comment 5 --body \"a ${B}\"",
+            "B=$(cat $S10X_NOT_SET); C=\"x $B\"; gh issue comment 5 --body \"$C\"",
+            "B=$(cat $S10X_NOT_SET); C=$(echo \"$B\" | tr a b); gh issue comment 5 --body \"$C\"",
+            "B=$(cat $S10X_NOT_SET); gh issue comment 5 -F - <<EOF\nIt is $B\nEOF",
+            "B=$(cat $S10X_NOT_SET); gh issue comment 5 -F - <<< \"$B\"",
+            "B=$(cat $S10X_NOT_SET); A=(--body \"$B\"); gh issue comment 5 \"${A[@]}\"",
+            "A=(--body \"$(cat $S10X_NOT_SET)\"); gh issue comment 5 \"${A[@]}\"",
+            "for b in $(cat $S10X_NOT_SET); do gh issue comment 5 --body $b; done",
+            "while read -r b; do gh issue comment 5 --body $b; done < <(cat $S10X_NOT_SET)",
+            "post() { gh issue comment 5 --body \"$1\"; }; B=$(cat $S10X_NOT_SET); post \"$B\"",
+            "(cat $S10X_NOT_SET; echo) | gh gist create -",
+            "cat $S10X_NOT_SET |& gh gist create -",
+            "((1 < 2)) && gh issue comment 5 -F - < $S10X_NOT_SET",
         ] {
             assert_ne!(read(command).1, "", "{command}");
         }
         for command in [
             "gh api repos/$O/$R/issues -F number=$N",
+            "cat none.txt || gh pr list",
+            "D=$(mktemp -d); cat $D/*.md | wc; gh label list | grep x || gh label create x",
+            "D=$(mktemp -d); OUT=$(cat $D/*.md | wc); echo \"$OUT\"; gh issue create -t x -F hi.md",
+            "D=$(mktemp -d); (cat $D/*.md | wc) && gh issue create -t x -F hi.md",
+            "R=$(cat hi.md); kill $(cat $R/bg.pid); gh issue close 5",
+            "R=$(cat hi.md); ID=$(jq -r .id $R/out.json); echo $ID; gh issue view 5",
+            "git commit -m \"$(cat $S10X_NOT_SET)\"; gh pr list",
+            "for ((i=0;i<5;i++)); do gh issue view $i; done",
+            "if (( $(gh pr list | wc -l) < 5 )); then echo few; fi",
+            "echo $((1 << 3)); gh pr list",
             "gh pr create --title x --body \"$(cat <<'EOF'\nRun cat $FILE\nEOF\n)\"",
             "gh issue comment 7 --body 'Run cat $FILE'",
             "TAG=$(git describe); gh release upload \"$TAG\" hi.md",
