@@ -1,7 +1,7 @@
 //! Internal commands for the delivery report:
 //! `s10x _test-changes <base>` counts deleted tests, new skips and changed assertions in this branch's own diff.
 //! `s10x _check-report <file>` checks that each item under `## Changes` shows its presentation.
-use crate::{git, R};
+use crate::util::{git, R};
 use std::{fs, path::Path};
 
 /// Marks a Changes item whose change has nothing a person can see; the line also says why.

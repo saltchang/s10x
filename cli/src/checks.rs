@@ -1,5 +1,5 @@
 //! `s10x _wait-checks <pr>`: wait for a PR's checks to finish within a time limit.
-use crate::R;
+use crate::util::R;
 use serde_json::Value;
 use std::{
     io::Read,

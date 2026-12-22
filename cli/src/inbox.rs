@@ -1,6 +1,11 @@
 //! `s10x inbox [--push]`: list, read-only, the started issues of every repo in the repo list.
 //! `--push` also sends the items newly waiting for you to the profile's Discord or Slack webhook.
-use crate::{now, origin, profile, repo_config, repo_list_text, run, R};
+use crate::{
+    github::origin,
+    profile::profile,
+    repo::{repo_config, repo_list_text},
+    util::{now, run, R},
+};
 use std::{
     collections::HashMap,
     env, fs,
@@ -147,7 +152,7 @@ fn read_repo(dir: &Path, now: u64, stale: u64, attach: Option<&str>) -> R<Vec<It
     let (host, slug) = origin(dir)?;
     let (owner, name) = slug.split_once('/').unwrap_or_default();
     let config = repo_config(dir)?.unwrap_or_default();
-    let approvers = crate::approvers(&config).unwrap_or(vec![owner]);
+    let approvers = crate::repo::approvers(&config).unwrap_or(vec![owner]);
     let out = run(
         dir,
         "gh",
@@ -274,7 +279,7 @@ fn read_repo(dir: &Path, now: u64, stale: u64, attach: Option<&str>) -> R<Vec<It
             waiting,
             // Only the latest record counts, as in `s10x next`.
             attach: attach.and_then(|t| {
-                let (_, session, alive) = crate::sessions(dir, &n.to_string()).pop()?;
+                let (_, session, alive) = crate::session::sessions(dir, &n.to_string()).pop()?;
                 alive.then(|| t.replace("{session}", &session))
             }),
         });
@@ -288,11 +293,11 @@ const ORCHESTRATOR_ENDED: &str = "the orchestrator session ended while the run i
 /// shortcut: that is when the session started, since the end leaves no trace; it keeps the push key the same for one session, so each ended session is pushed once.
 fn orchestrator_ended(dir: &Path, n: u64) -> Option<u64> {
     let n = n.to_string();
-    let (_, _, alive) = crate::sessions_of(dir, &n, "run").pop()?;
+    let (_, _, alive) = crate::session::sessions_of(dir, &n, "run").pop()?;
     if alive {
         return None;
     }
-    let changed = fs::metadata(crate::state_file(dir, &n, "session"))
+    let changed = fs::metadata(crate::session::state_file(dir, &n, "session"))
         .and_then(|m| m.modified())
         .ok()?;
     Some(
@@ -466,5 +471,5 @@ fn send_new(profile: &toml::Table, waiting: &[&Item], now: u64) -> R<()> {
     for i in &new[..listed] {
         lines += &format!("{}\n", key(i));
     }
-    crate::write_file(&record, &lines)
+    crate::util::write_file(&record, &lines)
 }

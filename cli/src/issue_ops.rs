@@ -1,6 +1,10 @@
 //! Internal commands the s10x skills call: `_stage` sets the stage label, `_card` posts a card, `_reply` records a reply,
 //! `_issue` prints the issue as the skills may read it.
-use crate::{missing_labels, origin_approvers, run, LABELS, R};
+use crate::{
+    github::{missing_labels, LABELS},
+    repo::origin_approvers,
+    util::{run, R},
+};
 use serde_json::Value;
 use std::{
     fs,
@@ -284,16 +288,16 @@ pub fn latest_card(dir: &Path, n: &str) -> Option<(String, bool)> {
 /// Sends `/rename` with the display name for `state` to the current session through the profile's `send`, when it has one.
 /// A failure only goes to standard error: the command that changed the issue has already succeeded.
 fn rename(repo: &Repo, n: &str, state: &str) {
-    let send = match crate::send_template() {
+    let send = match crate::profile::send_template() {
         Ok(Some(send)) => send,
         Ok(None) => return,
         Err(e) => return eprintln!("s10x: the display name was not updated: {e}"),
     };
     let name = display(repo.slug.rsplit('/').next().unwrap_or_default(), n, state);
-    if let Err(e) = crate::send_pieces(&send, &[&format!("/rename {name}"), "\r"]) {
+    if let Err(e) = crate::profile::send_pieces(&send, &[&format!("/rename {name}"), "\r"]) {
         eprintln!("s10x: the display name was not updated: send failed ({e})");
-        if let Some(why) = crate::missing_send(&send) {
-            eprintln!("s10x: {why}\n  fix: {}", crate::SEND_FIX);
+        if let Some(why) = crate::profile::missing_send(&send) {
+            eprintln!("s10x: {why}\n  fix: {}", crate::profile::SEND_FIX);
         }
     }
 }
@@ -367,7 +371,7 @@ fn tsv(s: &str) -> String {
 pub fn reply(dir: &Path, n: &str, reply: &str) -> R<()> {
     let reply = reply.trim();
     let repo = Repo::read(dir)?;
-    let login = crate::gh_account(dir, &repo.host)?;
+    let login = crate::github::gh_account(dir, &repo.host)?;
     if !repo.approves(&login) {
         return Err(format!(
             "the account {login} that gh is logged in as is not an approver, so the reply was not recorded: add it to approvers in .s10x.toml on the default branch"
@@ -399,14 +403,14 @@ const ISSUE_QUERY: &str = "query($owner: String!, $name: String!, $number: Int!,
 /// `s10x _issue <n> [--start]`: prints issue `n` with only what approvers wrote before the run started, cleaned by `clean`.
 /// `--start` records now as the start of the run; without a recorded start, the run starts now.
 pub fn issue(dir: &Path, n: &str, start: bool) -> R<()> {
-    let file = crate::state_file(&crate::main_dir(dir)?, n, "start");
+    let file = crate::session::state_file(&crate::repo::main_dir(dir)?, n, "start");
     let recorded = fs::read_to_string(&file).ok().filter(|_| !start);
     let at = match recorded {
         Some(t) => t.trim().to_string(),
         None => run(dir, "date", &["-u", "+%Y-%m-%dT%H:%M:%SZ"])?,
     };
     if start {
-        crate::write_file(&file, &format!("{at}\n"))?;
+        crate::util::write_file(&file, &format!("{at}\n"))?;
     }
     let repo = Repo::read(dir)?;
     let (owner, name) = repo.slug.split_once('/').unwrap_or_default();

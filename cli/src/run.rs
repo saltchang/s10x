@@ -9,9 +9,10 @@
 //! The state of each issue is computed on every read, from GitHub and from the session records of `s10x next` on this machine, so the run keeps no state of its own.
 use crate::{
     issue_ops::{self, Repo},
-    run, triage,
+    triage,
     triage::{Doing, Running},
-    Settings, R,
+    util::{run, R},
+    Settings,
 };
 use serde_json::Value;
 use std::{
@@ -460,8 +461,8 @@ impl Run {
             order: Vec::new(),
             blockers: String::new(),
             issues: Vec::new(),
-            now: crate::now()?.as_secs() as i64,
-            stall: crate::profile()?
+            now: crate::util::now()?.as_secs() as i64,
+            stall: crate::profile::profile()?
                 .and_then(|p| p.get("stall_minutes")?.as_integer())
                 .unwrap_or(60),
             orchestrator: side("orchestrator-"),
@@ -487,10 +488,10 @@ impl Run {
         }
         r.issues = read_issues(dir, &repo, r.list())?;
         for i in &mut r.issues {
-            let file = crate::state_file(dir, &i.n.to_string(), "session");
+            let file = crate::session::state_file(dir, &i.n.to_string(), "session");
             let at = fs::metadata(&file).and_then(|m| m.modified()).ok();
             let at = at.and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
-            i.started = !crate::sessions(dir, &i.n.to_string()).is_empty();
+            i.started = !crate::session::sessions(dir, &i.n.to_string()).is_empty();
             i.progress = i.progress.max(at.map(|t| t.as_secs() as i64));
         }
         Ok(Some(r))
@@ -644,7 +645,7 @@ impl Run {
             .iter()
             .filter(|i| {
                 !i.open
-                    && crate::sessions(&self.dir, &i.n.to_string())
+                    && crate::session::sessions(&self.dir, &i.n.to_string())
                         .pop()
                         .is_some_and(|s| s.2)
             })
@@ -762,7 +763,8 @@ impl Run {
     fn stuck(&self, i: &Issue) -> Option<String> {
         let n = i.n.to_string();
         let mtime = |ext: &str| -> Option<i64> {
-            let t = fs::metadata(crate::state_file(&self.dir, &n, ext)).and_then(|m| m.modified());
+            let t = fs::metadata(crate::session::state_file(&self.dir, &n, ext))
+                .and_then(|m| m.modified());
             Some(t.ok()?.duration_since(UNIX_EPOCH).ok()?.as_secs() as i64)
         };
         let stepped_in = i
@@ -774,7 +776,9 @@ impl Run {
             })
             .filter_map(|c| c.at)
             .max();
-        let ended = crate::sessions(&self.dir, &n).pop().is_some_and(|s| !s.2);
+        let ended = crate::session::sessions(&self.dir, &n)
+            .pop()
+            .is_some_and(|s| !s.2);
         // The session file changes when a session starts, so a step-in before that is for an earlier session.
         if ended && stepped_in < mtime("session") {
             return Some("the session ended while the issue is open".into());
@@ -798,7 +802,7 @@ impl Run {
     fn end_closed(&self) {
         let ended = |i: &&Issue| !i.open && self.now - i.closed_at.unwrap_or(0) >= CLOSED_GRACE;
         for i in self.issues.iter().filter(ended) {
-            for (pid, session, alive) in crate::sessions(&self.dir, &i.n.to_string()) {
+            for (pid, session, alive) in crate::session::sessions(&self.dir, &i.n.to_string()) {
                 if alive && run(&self.dir, "kill", &[&pid]).is_ok() {
                     eprintln!("ended session {session}: #{} is closed", i.n);
                 }
@@ -873,11 +877,14 @@ impl Run {
 
     /// The settings for a session of issue `n`: those of the issue sessions, except the ones the issue remembers.
     fn settings_for(&self, n: &str) -> Settings {
-        let kept = crate::remembered_model(&self.dir, n);
+        let kept = crate::session::remembered_model(&self.dir, n);
         let has = |k: &str| kept.iter().any(|(key, _)| key == k);
         let s = &self.sessions;
         Settings {
-            agent_profile: s.agent_profile.clone().filter(|_| !has(crate::AGENT_KEY)),
+            agent_profile: s
+                .agent_profile
+                .clone()
+                .filter(|_| !has(crate::session::AGENT_KEY)),
             model: s.model.clone().filter(|_| !has("model")),
             effort: s.effort.clone().filter(|_| !has("effort")),
         }
@@ -967,7 +974,7 @@ impl Run {
     /// The orchestrator session that runs on this machine.
     fn orchestrator(&self) -> Option<String> {
         let (_, session, alive) =
-            crate::sessions_of(&self.dir, &self.n.to_string(), "run").pop()?;
+            crate::session::sessions_of(&self.dir, &self.n.to_string(), "run").pop()?;
         alive.then_some(session)
     }
 
@@ -999,9 +1006,9 @@ impl Run {
             fs::remove_file(rules.join(&name)).map_err(|e| e.to_string())?;
             println!("removed the rule .s10x/rules/{name}");
         }
-        crate::forget_sessions(&self.dir, &n);
+        crate::session::forget_sessions(&self.dir, &n);
         for ext in ["model", "reported"] {
-            fs::remove_file(crate::state_file(&self.dir, &n, ext)).ok();
+            fs::remove_file(crate::session::state_file(&self.dir, &n, ext)).ok();
         }
         print!("{summary}");
         println!("run #{n} ended; its summary is on the board");
@@ -1010,13 +1017,13 @@ impl Run {
 }
 
 fn main_dir() -> R<PathBuf> {
-    crate::main_dir(&crate::here()?)
+    crate::repo::main_dir(&crate::util::here()?)
 }
 
 /// Fails when the account gh is logged in as is not an approver.
 fn approver(dir: &Path) -> R<Repo> {
     let repo = Repo::read(dir)?;
-    let login = crate::gh_account(dir, &repo.host)?;
+    let login = crate::github::gh_account(dir, &repo.host)?;
     if !repo.approves(&login) {
         return Err(format!(
             "the account {login} that gh is logged in as is not an approver: add it to approvers in .s10x.toml on the default branch"
@@ -1058,7 +1065,7 @@ fn authorization(file: &str) -> R<(Vec<String>, String)> {
 
 /// Starts the orchestrator session of run `n` in the main working tree, with the run's settings of the orchestrator.
 fn launch(dir: &Path, repo: &Repo, n: u64, orch: &Settings) -> R<()> {
-    crate::ensure_excluded(dir)?;
+    crate::worktree::ensure_excluded(dir)?;
     let name = repo.slug.rsplit('/').next().unwrap_or_default();
     let n = n.to_string();
     // The board's `.model` file holds the orchestrator's model and effort, as an issue's file holds the issue's.
@@ -1066,17 +1073,17 @@ fn launch(dir: &Path, repo: &Repo, n: u64, orch: &Settings) -> R<()> {
         agent_profile: None,
         ..orch.clone()
     };
-    crate::remember_model(dir, &n, given)?;
+    crate::session::remember_model(dir, &n, given)?;
     let config = orch
         .agent_profile
         .as_deref()
-        .map(crate::agent_dir)
+        .map(crate::profile::agent_dir)
         .transpose()?;
     let display = issue_ops::display(name, &n, "run");
     let prompt = format!("/s10x:run {n}");
-    let s = crate::launch(dir, dir, &n, name, &display, &prompt, config.as_deref())?;
+    let s = crate::session::launch(dir, dir, &n, name, &display, &prompt, config.as_deref())?;
     println!("started the orchestrator session: {}", s.session);
-    if let Some(attach) = crate::attach_line(&s.session)? {
+    if let Some(attach) = crate::profile::attach_line(&s.session)? {
         println!("{attach}");
     }
     Ok(())
@@ -1103,7 +1110,7 @@ fn authorization_in_effect(named: Option<String>) -> R<(Option<String>, Vec<Stri
             if !path.exists() {
                 return Ok((None, Vec::new(), String::new()));
             }
-            crate::path_str(&path)?.to_string()
+            crate::util::path_str(&path)?.to_string()
         }
     };
     let (reply, fix) = authorization(&file)?;
@@ -1141,14 +1148,14 @@ pub fn start(a: Start) -> R<()> {
             None => r.end(),
         };
     }
-    if !crate::init_record(&dir)?.exists() {
-        return Err(crate::NOT_INIT.into());
+    if !crate::repo::init_record(&dir)?.exists() {
+        return Err(crate::repo::NOT_INIT.into());
     }
     let repo = approver(&dir)?;
-    if crate::launcher()?.is_none() {
+    if crate::profile::launcher()?.is_none() {
         return Err(format!(
             "the profile has no launcher, so the orchestrator session cannot start: {}",
-            crate::PROFILE_DOCS
+            crate::profile::PROFILE_DOCS
         ));
     }
     let goal = match &a.goal_file {
@@ -1201,7 +1208,7 @@ pub fn start(a: Start) -> R<()> {
         return Err(format!("the model must be one word: {m:?}"));
     }
     let sessions = Settings {
-        agent_profile: crate::agent_profile(i.agent_profile.as_deref(), None)?,
+        agent_profile: crate::profile::agent_profile(i.agent_profile.as_deref(), None)?,
         ..i.clone()
     };
     let wanted = o
@@ -1209,14 +1216,14 @@ pub fn start(a: Start) -> R<()> {
         .as_deref()
         .or(sessions.agent_profile.as_deref());
     let orch = Settings {
-        agent_profile: crate::agent_profile(wanted, None)?,
+        agent_profile: crate::profile::agent_profile(wanted, None)?,
         ..o.clone()
     };
     for agent in [&orch.agent_profile, &sessions.agent_profile]
         .into_iter()
         .flatten()
     {
-        crate::agent_dir(agent)?;
+        crate::profile::agent_dir(agent)?;
     }
     let (file, reply, fix) = authorization_in_effect(a.authorization)?;
     println!("orchestrator session: {}", describe(&orch));
@@ -1266,7 +1273,7 @@ pub fn board(wait: Option<&str>, minutes: u64) -> R<()> {
             return Ok(());
         };
         // The session file's time is the issue's progress, so the orchestrator does not step in while the issue waits here.
-        let file = crate::state_file(&dir, &n.to_string(), "session");
+        let file = crate::session::state_file(&dir, &n.to_string(), "session");
         let now = SystemTime::now();
         fs::File::options()
             .append(true)
@@ -1351,7 +1358,7 @@ pub fn wait(minutes: Option<u64>) -> R<()> {
     let mut unread = 0;
     loop {
         r.end_closed();
-        let file = crate::state_file(&dir, &r.n.to_string(), "reported");
+        let file = crate::session::state_file(&dir, &r.n.to_string(), "reported");
         let done = fs::read_to_string(&file).unwrap_or_default();
         let running = triage::running();
         unread = if running.is_err() { unread + 1 } else { 0 };
@@ -1377,7 +1384,7 @@ pub fn wait(minutes: Option<u64>) -> R<()> {
                 .collect();
             let mut text = drop_keys(&done, &replaced);
             text.extend(keys.iter().map(|k| format!("{k}\n")));
-            crate::write_file(&file, &text)?;
+            crate::util::write_file(&file, &text)?;
             for (_, line) in new {
                 println!("{line}");
             }
@@ -1438,9 +1445,9 @@ pub fn start_issue(n: &str) -> R<()> {
     let (max, slots) = (triage::max_sessions()?, triage::slots(&triage::running()?));
     if slots.len() >= max {
         // The orchestrator could not use the free slot, so `s10x _run wait` reports the next one.
-        let file = crate::state_file(&r.dir, &r.n.to_string(), "reported");
+        let file = crate::session::state_file(&r.dir, &r.n.to_string(), "reported");
         if let Ok(old) = fs::read_to_string(&file) {
-            crate::write_file(&file, &drop_keys(&old, &[&format!("unstarted {n} free")]))?;
+            crate::util::write_file(&file, &drop_keys(&old, &[&format!("unstarted {n} free")]))?;
         }
         return Err(format!(
             "{} sessions already work and max_sessions is {max}, so #{n} does not start:\n{}",
@@ -1453,12 +1460,12 @@ pub fn start_issue(n: &str) -> R<()> {
 
 /// Starts a session of issue `n` with the run's settings, and fails when it does not receive its first prompt within `PROMPT_LIMIT`.
 fn start_session(r: &Run, n: &str, reply: &str) -> R<()> {
-    let Some(s) = crate::start_auto(n, reply, r.settings_for(n))? else {
+    let Some(s) = crate::session::start_auto(n, reply, r.settings_for(n))? else {
         return Ok(());
     };
-    let secs = crate::wait_for_prompt(&s, PROMPT_LIMIT);
-    if crate::state_file(&s.main, &s.session, "wait").exists() {
-        let runs = crate::sessions(&s.main, n)
+    let secs = crate::session::wait_for_prompt(&s, PROMPT_LIMIT);
+    if crate::session::state_file(&s.main, &s.session, "wait").exists() {
+        let runs = crate::session::sessions(&s.main, n)
             .iter()
             .any(|(_, name, alive)| *alive && *name == s.session);
         let now = if runs {
@@ -1470,18 +1477,18 @@ fn start_session(r: &Run, n: &str, reply: &str) -> R<()> {
             "the session {} of #{n} received no first prompt within {secs} seconds; it {now}",
             s.session
         );
-        if let Some(a) = crate::attach_line(&s.session)? {
+        if let Some(a) = crate::profile::attach_line(&s.session)? {
             e += &format!("\n  attach: {a}");
         }
         return Err(e);
     }
-    crate::print_started(&s)
+    crate::session::print_started(&s)
 }
 
 /// `s10x _run restart <n>`: ends the running sessions that issue `n`'s session records name, then starts a new one with the reply no session has carried out.
 pub fn restart(n: &str) -> R<()> {
     let r = for_session(n)?;
-    crate::end_sessions(&r.dir, n, None)?;
+    crate::session::end_sessions(&r.dir, n, None)?;
     let reply = r.pending_reply(r.issue(i_number(n))?).unwrap_or_default();
     start_session(&r, n, &reply)
 }
@@ -1528,7 +1535,7 @@ pub fn turn_ended(again: bool, pauses: bool) -> R<()> {
     let orchestrator = n == r.n;
     let skill = if orchestrator { "run" } else { "next" };
     // A Claude Code that the session started inherits its variables, so only the pid tells them apart.
-    let latest = crate::sessions_of(&r.dir, &n.to_string(), skill)
+    let latest = crate::session::sessions_of(&r.dir, &n.to_string(), skill)
         .pop()
         .is_some_and(|s| env::var("CLAUDE_PID").is_ok_and(|pid| pid == s.0));
     if !latest {
@@ -1552,7 +1559,10 @@ pub fn turn_ended(again: bool, pauses: bool) -> R<()> {
         return Ok(());
     }
     if again {
-        return crate::write_file(&crate::state_file(&r.dir, &n.to_string(), IDLE), "");
+        return crate::util::write_file(
+            &crate::session::state_file(&r.dir, &n.to_string(), IDLE),
+            "",
+        );
     }
     let reply = r.pending_reply(i).map_or(String::new(), |reply| {
         format!(
@@ -1574,8 +1584,8 @@ fn block(reason: &str) {
 /// `s10x _limited`, the StopFailure hook for `rate_limit`: records that the session of the issue stopped at a rate limit.
 pub fn limited() -> R<()> {
     let n = env::var("S10X_ISSUE").map_err(|e| e.to_string())?;
-    crate::issue_number(&n)?;
-    crate::write_file(&crate::state_file(&main_dir()?, &n, "limited"), "")
+    crate::util::issue_number(&n)?;
+    crate::util::write_file(&crate::session::state_file(&main_dir()?, &n, "limited"), "")
 }
 
 /// `s10x _run reply <n> <grounds file> <reply>`: records on the issue that the orchestrator replies and why, then replies as `s10x next` does.
@@ -1701,8 +1711,8 @@ pub fn rule(name: &str, file: Option<&str>) -> R<()> {
     match file {
         Some(file) => {
             let text = fs::read_to_string(file).map_err(|e| format!("cannot read {file}: {e}"))?;
-            crate::ensure_excluded(&dir)?;
-            crate::write_file(&dir.join(&path), &text)?;
+            crate::worktree::ensure_excluded(&dir)?;
+            crate::util::write_file(&dir.join(&path), &text)?;
             println!("wrote the rule {path}");
         }
         None => {

@@ -5,8 +5,10 @@
 //! stale with a prompt that has a coding agent update them, then run `s10x doctor`.
 //! Changes no file in any repo.
 use crate::{
-    agent_profile_dirs, doctor, each_config_dir, field, git, init, init_record, json_objects,
-    main_dir, path_str, repo_list_text, run, R,
+    doctor, field, init, json_objects,
+    profile::{agent_profile_dirs, each_config_dir},
+    repo::{init_record, main_dir, repo_list_text},
+    util::{git, path_str, run, R},
 };
 use serde_json::{json, Value};
 use std::{
@@ -48,7 +50,7 @@ pub fn installed(exe: &Path) -> Option<Install> {
 
 /// `release` is `--stable`, `--beta` or `--canary`; `branch` is `--channel`. With neither, the current channel stays.
 pub fn update(release: Option<&str>, branch: Option<String>) -> R<()> {
-    let m = marketplace(&crate::here()?)?;
+    let m = marketplace(&crate::util::here()?)?;
     let exe = env::current_exe()
         .and_then(fs::canonicalize)
         .map_err(|e| format!("cannot find the running s10x: {e}"))?;
@@ -289,7 +291,7 @@ fn github_repo(m: &Market) -> Option<String> {
 
 /// `s10x _update <channel>`: the steps after the CLI update, run by the new CLI.
 pub fn after_cli(channel: &str) -> R<()> {
-    let cwd = crate::here()?;
+    let cwd = crate::util::here()?;
     let mut failed = Vec::new();
     // A marketplace clone this run updated: its docs match the new CLI.
     let mut source = None;

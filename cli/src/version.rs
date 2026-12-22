@@ -1,6 +1,6 @@
 //! `s10x --version`: the CLI's version, channel and commit, then the s10x plugin's channel and commit in each Claude Code
 //! config directory.
-use crate::{agent_profile_dirs, config_path};
+use crate::profile::{agent_profile_dirs, config_path};
 use serde_json::Value;
 use std::{
     env, fs,
