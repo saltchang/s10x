@@ -1,7 +1,7 @@
 ---
 name: setup
 description: Propose the `lint` and `smoke` commands for this repo's `.s10x.toml` and check the values it already sets. `s10x init` runs it with `--propose`. The requester can run it by hand.
-argument-hint: "[--propose]"
+argument-hint: "[--propose <language>]"
 ---
 
 Set up `.s10x.toml`: $ARGUMENTS
@@ -19,7 +19,7 @@ Each value is one line. Propose a command as the repo writes it. Give its source
 
 ## With `--propose`
 
-Propose for each key, then stop. Ask nothing, write no file and run no command. `s10x init` asks for structured output and prints each source and reason among its own messages. Give the results in its fields, and write each source and reason in the language of those messages, Traditional Chinese.
+Propose for each key, then stop. Ask nothing, write no file and run no command. `s10x init` asks for structured output and prints each source and reason among its own messages. Give the results in its fields, and write each source and reason in the language of those messages, which `s10x init` names after `--propose`.
 
 ## Without `--propose`
 

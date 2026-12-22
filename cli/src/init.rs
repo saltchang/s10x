@@ -324,7 +324,8 @@ fn propose(main: &Path, set: &mut Vec<(&'static str, String)>) -> Result<Vec<Str
     let o = crate::agent::ask(
         main,
         &plugin,
-        "/s10x:setup --propose",
+        // The agent does not see the messages of init, so the prompt names their language.
+        "/s10x:setup --propose English",
         SETUP_SCHEMA,
         SETUP_LIMIT,
         "setup agent",
