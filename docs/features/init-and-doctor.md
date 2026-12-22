@@ -24,7 +24,7 @@ A user runs `s10x init` once in each clone before s10x can start issues there. `
 
 - Run `s10x init` or `s10x init --noconfirm` in a clone.
 - Run `s10x doctor` in a clone. `s10x init` and `s10x update` also run it at the end.
-- Run `/s10x:setup` in Claude Code. When `s10x init` creates `.s10x.toml`, it uses `/s10x:setup --propose` as the setup agent.
+- Run `/s10x:setup` in Claude Code. When `s10x init` creates `.s10x.toml`, it uses `/s10x:setup --propose English` as the setup agent.
 
 ## Driving it with verify-s10x
 

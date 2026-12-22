@@ -4,7 +4,7 @@ s10x is a lightweight AI development workflow. An issue moves through build and 
 
 ## Where the project is
 
-The v1 described in `docs/ai-dev-workflow.md` is done. s10x is in early development, before version 1.0. It supports Claude Code and GitHub only. Run an issue with `/s10x:next <n>`. It runs the stage the issue is in. The `s10x` CLI is required. `s10x next <n>` prepares the issue's worktree, starts a session running `/s10x:next <n>`, fast-forwards the default branch and cleans up after the issue is closed. The skills call its internal commands to change stage labels, post cards and record replies. The skills do everything else themselves. Work that has no skill yet still follows the same flow by hand: an issue, then a PR.
+The v1 scope in `docs/ai-dev-workflow.md` is done. s10x is in early development, before version 1.0. It supports Claude Code and GitHub only. Run an issue with `/s10x:next <n>`. It runs the stage the issue is in. The `s10x` CLI is required. `s10x next <n>` prepares the issue's worktree, starts a session running `/s10x:next <n>`, fast-forwards the default branch and cleans up after the issue is closed. The skills call its internal commands to change stage labels, post cards and record replies. The skills do everything else themselves. Work that has no skill yet still follows the same flow by hand: an issue, then a PR.
 
 ## Layout
 

@@ -158,7 +158,7 @@ The s10x core is not tied to Remote Control. Any way to see the sessions the lau
   1. the status comment on the issue, the latest card and your reply
   2. the request, your decisions and the completion conditions in the issue body
   3. the code that this change touches
-- The issue body records what you decided. The commit messages record what the AI decided. When a conversation gets too long, the AI tool compacts older content. After a compaction, these problems come easily: the AI forgets earlier decisions, the reply language drifts from the setting, and rules stop working. So after a session is compacted, the AI finishes the step at hand and hands off to a new session. Without a compaction, the AI goes on to the next stage in the same session after the Gate approval.
+- The issue body records what you decided. The commit messages record what the AI decided. When a conversation gets too long, the AI tool compacts older content. After a compaction, these problems come easily: the AI forgets earlier decisions, the reply language drifts from the setting, and rules stop working. So after a session is compacted, the AI finishes the step at hand and hands off to a new session.
 - **How to tell that a stage is done**: look at the status comment and the cards on the issue, not at whether the session ended. The AI stops when it is done, and the session stays open for you to look back. After the issue closes, the next `s10x next` for the issue ends its sessions. In a run, the CLI ends them ten minutes after the issue closes.
 - **A session ends abnormally midway** (for example, a crash or running out of AI quota): the session cannot leave its state. So inbox lists it as stuck only after `stale_hours` pass (section 7).
 
@@ -503,7 +503,7 @@ In v1, each machine has one profile. The profile records only where the credenti
 The workflows named by `release`, `deploy` and `rollback` must allow a manual trigger (`workflow_dispatch`). One trigger must finish that step. A tool such as release-please opens a release PR first, so wrap it in the workflow so that one trigger publishes the release. The `release` and `deploy` workflows must set `concurrency` without `cancel-in-progress`, so that releases queue. For example, write `concurrency: release` at the top level of the workflow. When `s10x init` creates `.s10x.toml`, it fills in the values below and leaves the other keys as commented examples:
 
 - `release`, `deploy`, `rollback`: when the main working tree's `.github/workflows/` has exactly one usable workflow for the purpose, init fills in its file name. A usable workflow has the extension `.yml` or `.yaml`, a file name that contains the word for this purpose and not the words for the other two (case-insensitive), and `workflow_dispatch` among its triggers. init does not check `concurrency`; the `s10x doctor` run at the end does.
-- `lint` and `smoke`: init starts the setup agent in the background with `/s10x:setup --propose`, and lists the values it proposes, with their sources, in the changes. When the agent fails, or a proposed value is not one line of text, init says why and leaves the two keys as commented examples. Without a terminal and without `--noconfirm`, init does not start the agent.
+- `lint` and `smoke`: init starts the setup agent in the background with `/s10x:setup --propose English`, and lists the values it proposes, with their sources, in the changes. When the agent fails, or a proposed value is not one line of text, init says why and leaves the two keys as commented examples. Without a terminal and without `--noconfirm`, init does not start the agent.
 
 To check an existing `.s10x.toml`, or to add `lint` and `smoke` that are not set yet, run `/s10x:setup` in Claude Code. It changes `.s10x.toml` in the working directory only after you agree, and does not commit. For keys you fill in by hand, remove the comment and follow this example:
 
@@ -629,7 +629,7 @@ The plugin has hooks on six events:
 
 - `SessionStart`, after the AI tool compacts the session: remind the AI to finish the step at hand and hand off.
 - `PreToolUse`, before each Bash command in a repo where `s10x init` ran: scan what a `git push` or a `gh` command would send with gitleaks. When gitleaks is missing or finds a secret, block the command.
-- `UserPromptSubmit`, when a session that s10x started gets a prompt: record that the session received its first prompt. `s10x handoff` reads this record to see that the new session took over.
+- `UserPromptSubmit`, when a session that s10x started gets a prompt: record that the session received its first prompt. `s10x handoff` and a run read this record to see that the new session took over or started.
 - `Stop`, when a session ends its turn: end the old session of a handoff. When the turn printed no handoff note, first ask the AI to print it. In a run, make a session that stopped too early go on once (section 7).
 - `PermissionRequest`, in a run: decline the permission request (section 7).
 - `StopFailure`, when a session stops at a rate limit: record the stop, so that `s10x _run wait` reports it.

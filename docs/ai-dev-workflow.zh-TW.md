@@ -158,7 +158,7 @@ s10x 核心不綁 Remote Control。只要你看得到 launcher 啟動的 session
   1. issue 上的狀態留言、最新的卡片和你的回覆
   2. issue 本文的需求、你的決定與完成條件
   3. 跟這次變更有關的程式碼
-- issue 本文記錄你的決定。commit 訊息記錄 AI 的決定。對話太長時，AI 工具會自動壓縮舊內容。壓縮之後，容易發生這些問題：AI 忘記先前的決定、回覆語言偏離設定、規則失效。所以 session 被壓縮後，AI 做完手上這一步就交接給新的 session。沒有被壓縮時，Gate 核准後 AI 在同一個 session 進入下一個階段。
+- issue 本文記錄你的決定。commit 訊息記錄 AI 的決定。對話太長時，AI 工具會自動壓縮舊內容。壓縮之後，容易發生這些問題：AI 忘記先前的決定、回覆語言偏離設定、規則失效。所以 session 被壓縮後，AI 做完手上這一步就交接給新的 session。
 - **階段做完怎麼判斷**：看 issue 上的狀態留言和卡片，不看 session 有沒有結束。AI 做完就停下來，session 留著讓你回頭看。issue 關閉後，下一次對這張 issue 執行 `s10x next` 時，s10x 結束它的 session。在 run 裡，CLI 在 issue 關閉十分鐘後結束它們。
 - **session 中途異常終止**（例如機器當機、AI 額度用完）：session 沒辦法留下狀態。所以要等超過 `stale_hours`，inbox 才會把它列為卡住（第 7 節）。
 
@@ -503,7 +503,7 @@ v1 每台機器只有一個 profile。profile 只記錄憑證從哪裡取得，�
 `release`、`deploy`、`rollback` 指定的 workflow 要能手動觸發（`workflow_dispatch`）。觸發一次，workflow 就要完成那一步。release-please 這類工具會先開 release PR，所以要在 workflow 裡把它包裝成觸發一次就發出 release。`release` 和 `deploy` 的 workflow 要設定 `concurrency`，而且不開啟 `cancel-in-progress`，讓上線排隊執行。例如在 workflow 最上層寫 `concurrency: release`。`s10x init` 建立 `.s10x.toml` 時，填入下列的值，其他鍵保留註解範例：
 
 - `release`、`deploy`、`rollback`：主目錄的 `.github/workflows/` 恰好有一個可用的 workflow 時，init 填入它的檔名。可用的 workflow 副檔名是 `.yml` 或 `.yaml`，檔名含有這個用途的字、不含其他兩個用途的字（不分大小寫），而且觸發條件有 `workflow_dispatch`。init 不檢查 `concurrency`，由結尾的 `s10x doctor` 檢查。
-- `lint` 與 `smoke`：init 在背後以 `/s10x:setup --propose` 啟動 setup agent，把它提議的值與來源列在變更清單。agent 失敗或提議的值不是一行文字時，init 說明原因，這兩個鍵保留註解範例。沒有終端機又沒帶 `--noconfirm` 時，init 不啟動 agent。
+- `lint` 與 `smoke`：init 在背後以 `/s10x:setup --propose English` 啟動 setup agent，把它提議的值與來源列在變更清單。agent 失敗或提議的值不是一行文字時，init 說明原因，這兩個鍵保留註解範例。沒有終端機又沒帶 `--noconfirm` 時，init 不啟動 agent。
 
 要檢查既有的 `.s10x.toml`，或補上還沒設定的 `lint` 與 `smoke`，在 Claude Code 執行 `/s10x:setup`。它只在你同意後修改工作目錄的 `.s10x.toml`，不 commit。要手動填的鍵，去掉註解後照下面的範例填：
 
@@ -629,7 +629,7 @@ plugin 自帶六個事件的 hook：
 
 - `SessionStart`，AI 工具壓縮 session 後：提醒 AI 做完手上這一步就交接。
 - `PreToolUse`，在執行過 `s10x init` 的 repo 裡，每個 Bash 指令執行前：用 gitleaks 掃描 `git push` 或 `gh` 指令要送出的內容。缺少 gitleaks 或掃到機密時，擋下指令。
-- `UserPromptSubmit`，s10x 啟動的 session 收到 prompt 時：記錄這個 session 已收到第一個 prompt。`s10x handoff` 讀這項紀錄，確認新 session 已接手。
+- `UserPromptSubmit`，s10x 啟動的 session 收到 prompt 時：記錄這個 session 已收到第一個 prompt。`s10x handoff` 和 run 讀這項紀錄，確認新 session 已接手或已開始。
 - `Stop`，session 結束回合時：結束交接的舊 session。這一輪沒有印出交接說明時，先請 AI 補印一次。在 run 裡，讓太早停止的 session 繼續一次（第 7 節）。
 - `PermissionRequest`，在 run 裡：拒絕權限請求（第 7 節）。
 - `StopFailure`，session 停在 rate limit 時：記錄這次停止，讓 `s10x _run wait` 回報。
