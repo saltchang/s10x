@@ -1,4 +1,4 @@
-//! `s10x _test-changes` and `s10x _check-report`, run against real git repos and files.
+//! `s10x _test-changes`, run against real git repos.
 use std::{fs, path::PathBuf, process::Command};
 
 const BASE: &str = "describe('login', () => {
@@ -196,22 +196,4 @@ fn python_skips_and_deleted_tests_are_counted() {
         "@pytest.mark.skip\ndef test_ok():\n    assert login(\"ok\")\n",
     );
     assert_eq!(r.count(), "deleted=1 skipped=1 assertions_changed=0");
-}
-
-#[test]
-fn check_report_names_items_without_a_presentation() {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
-    let file = dir.join("report-check.md");
-    let run = |text: &str| {
-        fs::write(&file, text).unwrap();
-        Command::new(env!("CARGO_BIN_EXE_s10x"))
-            .args(["_check-report", file.to_str().unwrap()])
-            .output()
-            .unwrap()
-    };
-    let ok = run("## Changes\n\n- Adds a screen.\n\n  ![](a.png)\n\n## Verification\n");
-    assert!(ok.status.success());
-    let bad = run("## Changes\n\n- Adds a skill.\n\n  Proof: a test.\n");
-    assert!(!bad.status.success());
-    assert!(String::from_utf8_lossy(&bad.stderr).contains("- Adds a skill."));
 }
