@@ -11,7 +11,7 @@ The first argument is the issue number `<n>`. With a base commit, the subagents 
 
 ## What the subagents get
 
-Give each subagent only the following, plus its brief below word for word, never any part of this conversation:
+Give each subagent only the following, plus its brief below and the section `Local tests` of the `s10x:post` skill, both word for word, never any part of this conversation:
 
 - the issue URL;
 - the worktree `.worktrees/s10x/<n>` of the repo's main working tree;
@@ -35,7 +35,7 @@ Start new subagents on the first call in each run of the caller. A run with feed
 Before you start the Check subagent, start the verification subagent with the brief below. The brief runs to the end of this section.
 
 1. Follow the repo's verification skill under `.claude/skills/verify-*/` to launch the app and run its health check.
-2. Drive each completion condition in the issue body on the app, using test data only. When the issue body has `Proof`, capture that evidence too. Then drive the scenarios the PR diff adds or changes in the feature files under `docs/features/`. Of the scenarios the diff leaves unchanged, drive only those whose result the changed code can alter. Run locally once the repo's tests that the change can affect, and every test that CI does not run on the PR. CI runs a test on the PR when a workflow under `.github/workflows/` runs it for the PR or for a push to its branch. Leave the other tests to CI. When you cannot tell whether CI runs a test or whether the change can affect it, run it locally. A scenario or test that fails is a regression, unless the issue asks for that change. With a base commit, drive only the completion conditions and scenarios that the commits after it touch. When the completion conditions and scenarios of one feature share a setup, such as one test account, drive them together in one run. When the user interface cannot reach one of them, run the tests that cover it and say why.
+2. Drive each completion condition in the issue body on the app, using test data only. When the issue body has `Proof`, capture that evidence too. Then drive the scenarios the PR diff adds or changes in the feature files under `docs/features/`. Of the scenarios the diff leaves unchanged, drive only those whose result the changed code can alter. Run once each of the repo's tests that `Local tests` says to run locally. A scenario or test that fails is a regression, unless the issue asks for that change. With a base commit, drive only the completion conditions and scenarios that the commits after it touch. When the completion conditions and scenarios of one feature share a setup, such as one test account, drive them together in one run. When the user interface cannot reach one of them, run the tests that cover it and say why.
 3. Save the commands you ran with their output under `.s10x/evidence/<n>/`. Save there also each presentation the change adds, changes or removes. A presentation is anything a person can see. Examples are a GUI, terminal output, and text a renderer displays, such as Markdown. A document in the repo, such as `README.md` or another Markdown file, is not a presentation, because the diff shows it. This holds even where GitHub renders it.
    - Save terminal output that a program prints line by line as text, without colour codes. Save output with no renderer, such as a log file, as text too.
    - Save a GUI and text a renderer displays as a screenshot of what the renderer shows. Do the same for a terminal program that redraws the whole screen, such as a full-screen text editor.

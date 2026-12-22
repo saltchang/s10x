@@ -50,6 +50,17 @@ The repo has CI when a workflow under `.github/workflows/` runs on the issue's P
 
 Wait for the checks on the PR head with `s10x _wait-checks <pr> --workflow <name>`, with one `--workflow` for each such workflow. Name each workflow by its `name:`, or by its path from the repo root, such as `.github/workflows/ci.yml`, when it has no `name:`. When a check fails or the time runs out, the command exits with a non-zero code.
 
+## Local tests
+
+Run these tests of the repo locally:
+
+- the tests that the change can affect;
+- the tests that CI does not run on the issue's PR. In a repo without CI, these are all the tests.
+
+Leave every other test to CI, even when the whole test suite is fast. When you leave a test to CI, run the other tests by name instead of with a command that runs the whole suite. The check on the PR is the evidence for the tests left to CI.
+
+To find what CI runs, read the workflows under `.github/workflows/` that run for the PR or for a push to its branch. When you cannot tell whether CI runs a test or whether the change can affect it, run it locally.
+
 ## Test resources
 
 A test resource is anything you create on GitHub only to get evidence. Examples are a branch other than `s10x/<n>`, its PR, and a test issue, release or label. Once you have its evidence, delete it. Deleting a branch closes its PR. A CI run's link stays valid after its PR closes.
