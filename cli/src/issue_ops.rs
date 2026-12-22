@@ -336,10 +336,24 @@ pub fn card(dir: &Path, n: &str, skill: &str, file: &str) -> R<()> {
         .filter(|(kind, _, line, _)| kind == "card" && line.trim() == marker)
         .map(|(_, id, _, _)| id)
         .collect();
-    let url = comment(dir, n, &format!("{}\n{marker}\n", text.trim_end()))?;
-    relabel(dir, n, "needs:human", &[])?;
+    // The label goes first, so a run that fails leaves no card and the next run posts the only one.
+    let labelled = labels(dir, n)?
+        .iter()
+        .any(|l| l.eq_ignore_ascii_case("needs:human"));
+    let edit = |flag| run(dir, "gh", &["issue", "edit", n, flag, "needs:human"]);
+    edit("--add-label")?;
+    let url = match comment(dir, n, &format!("{}\n{marker}\n", text.trim_end())) {
+        Ok(url) => url,
+        Err(e) if labelled => return Err(e),
+        Err(e) => {
+            return Err(match edit("--remove-label") {
+                Ok(_) => e,
+                Err(undo) => format!("{e}\nneeds:human was not removed from #{n} again: {undo}"),
+            })
+        }
+    };
     for id in earlier {
-        run(
+        let hidden = run(
             dir,
             "gh",
             &[
@@ -352,7 +366,11 @@ pub fn card(dir: &Path, n: &str, skill: &str, file: &str) -> R<()> {
                 "-f",
                 &format!("id={id}"),
             ],
-        )?;
+        );
+        // The card is posted, so a failure here would make a second run post it again.
+        if let Err(e) = hidden {
+            eprintln!("s10x: an earlier card was not hidden: {e}");
+        }
     }
     rename(&repo, n, wait(skill, text.trim_start().starts_with('🔴')));
     println!("{url}");

@@ -162,14 +162,14 @@ fn start(n: &str, reply: &str, settings: Settings) -> R<Option<Started>> {
     }
     let agent = agent_profile(settings.agent_profile.as_deref(), remembered)?;
     let config_dir = agent.as_deref().map(agent_dir).transpose()?;
-    if !reply.is_empty() && waiting {
-        issue_ops::reply(&main, n, reply)?;
-    }
-    add_worktree(&main, n, &wt, default)?;
     // A session that will not start records nothing.
     if launcher()?.is_none() && !has_terminal() {
         return Err(NO_TERMINAL.into());
     }
+    if !reply.is_empty() && waiting {
+        issue_ops::reply(&main, n, reply)?;
+    }
+    add_worktree(&main, n, &wt, default)?;
     let given = Settings {
         agent_profile: settings.agent_profile.and(agent),
         ..settings
