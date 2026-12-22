@@ -3,7 +3,8 @@
 //! `s10x board [--wait <n>]`: print the run, or hold issue <n> while the board stops it.
 //! `s10x _run ...`: the orchestrator's commands.
 //!
-//! The board is one GitHub issue with the label `s10x-run`. Its body holds the goal, the authorization and the settings of the sessions, and never changes.
+//! The board is one GitHub issue with the label `s10x-run`. Its body holds the goal, the authorization and the settings of the sessions.
+//! An approver may edit the body. The authorization stays the one of the first version, and a version that changes it stops the run.
 //! The orchestrator records the list of issues on the board with `s10x _run list`.
 //! Every later fact is a comment with a `<!-- s10x-run ... -->` marker, on the board or on a listed issue.
 //! The state of each issue is computed on every read, from GitHub and from the session records of `s10x next` on this machine, so the run keeps no state of its own.
@@ -27,6 +28,8 @@ pub(crate) const LABEL: &str = "s10x-run";
 const MARKER: &str = "<!-- s10x-run ";
 const FIX_HEADING: &str = "## Fixes the orchestrator may make";
 const GOAL_HEADING: &str = "## Goal";
+/// The start of the line that shows a reader the kinds of card the orchestrator may reply to.
+const REPLY_LINE: &str = "- The orchestrator may reply to: ";
 /// The authorization a run uses when `s10x run` names none.
 pub(crate) const DEFAULT_AUTHORIZATION: &str = ".config/s10x/authorization.toml";
 /// The kinds of card s10x has, which `reply` in the authorization may list.
@@ -43,7 +46,7 @@ fn comments() -> String {
 /// Pages every comment of the board, so comments of other accounts cannot push a record such as the stop out of the read.
 fn board_query() -> String {
     format!(
-        "query RunBoard($owner: String!, $name: String!, $number: Int!, $endCursor: String) {{ repository(owner: $owner, name: $name) {{ issue(number: $number) {{ number url author {{ login }} body userContentEdits(first: 100) {{ nodes {{ editor {{ login }} }} }} comments(first: 100, after: $endCursor) {{ pageInfo {{ hasNextPage endCursor }} nodes {{ {COMMENT} }} }} }} }} }}"
+        "query RunBoard($owner: String!, $name: String!, $number: Int!, $endCursor: String) {{ repository(owner: $owner, name: $name) {{ issue(number: $number) {{ number url author {{ login }} body userContentEdits(first: 100) {{ totalCount nodes {{ id diff editor {{ login }} }} }} comments(first: 100, after: $endCursor) {{ pageInfo {{ hasNextPage endCursor }} nodes {{ {COMMENT} }} }} }} }} }}"
     )
 }
 
@@ -289,8 +292,10 @@ struct Run {
     reply: Vec<String>,
     /// The fixes the authorization lets the orchestrator make.
     fix: String,
-    /// Whether an approver edited the board body, which stops the run.
-    edited: bool,
+    /// Why the authorization is void, which stops the run.
+    void: Option<&'static str>,
+    /// The id of the latest edit of the board body that changed the goal.
+    goal_edit: Option<String>,
     stopped: bool,
     ended: bool,
     order: Vec<u64>,
@@ -336,7 +341,7 @@ fn body(goal: &str, reply: &[String], fix: &str, orch: &Settings, sessions: &Set
     marker.extend(words("orchestrator-", orch));
     marker.extend(words("", sessions));
     let mut b = format!(
-        "{MARKER}{} -->\nThis issue is the board of an s10x run. `s10x board` prints the state of the run.\n\n- The orchestrator may reply to: {}\n- Orchestrator session: {}\n- Issue sessions: {}\n\n{GOAL_HEADING}\n\n{goal}\n",
+        "{MARKER}{} -->\nThis issue is the board of an s10x run. `s10x board` prints the state of the run.\n\n{REPLY_LINE}{}\n- Orchestrator session: {}\n- Issue sessions: {}\n\n{GOAL_HEADING}\n\n{goal}\n",
         marker.join(" "),
         cards(reply),
         describe(orch),
@@ -353,6 +358,70 @@ fn cards(reply: &[String]) -> String {
         [] => "no card".into(),
         kinds => format!("{} cards", kinds.join(" and ")),
     }
+}
+
+/// The text before and after the line `heading`: its last line in `text` with `last`, or else its first.
+fn around<'a>(text: &'a str, heading: &str, last: bool) -> Option<(&'a str, &'a str)> {
+    let mut found = None;
+    let mut at = 0;
+    for l in text.split_inclusive('\n') {
+        if l.trim_end() == heading && (last || found.is_none()) {
+            found = Some((&text[..at], &text[at + l.len()..]));
+        }
+        at += l.len();
+    }
+    found
+}
+
+/// What an authorization allows, as one version of the board body states it.
+#[derive(PartialEq)]
+struct Authorization {
+    /// The kinds of card, from the marker.
+    reply: Vec<String>,
+    /// The kinds of card, from the line for a reader.
+    shown: Option<String>,
+    fix: String,
+}
+
+/// One version of the board body.
+struct Version {
+    /// The words of the marker; None when an edit removed it.
+    words: Option<Vec<String>>,
+    goal: String,
+    authorization: Authorization,
+}
+
+impl Version {
+    fn parse(text: &str) -> Version {
+        // `body` writes the fixes last, so the same heading inside the goal starts no fixes.
+        let (rest, fix) = around(text, FIX_HEADING, true).unwrap_or((text, ""));
+        let (head, goal) = around(rest, GOAL_HEADING, false).unwrap_or((rest, ""));
+        let clean = |t: &str| issue_ops::clean(t).trim().to_string();
+        let words: Option<Vec<String>> =
+            mark(head).map(|w| w.into_iter().map(String::from).collect());
+        Version {
+            goal: clean(goal),
+            authorization: Authorization {
+                reply: list_of(words.as_deref().unwrap_or_default(), "reply="),
+                shown: head
+                    .lines()
+                    .find_map(|l| Some(l.strip_prefix(REPLY_LINE)?.trim().to_string())),
+                fix: clean(fix),
+            },
+            words,
+        }
+    }
+}
+
+/// The value of the word that starts with `key`.
+fn value<'a>(words: &'a [String], key: &str) -> Option<&'a str> {
+    words.iter().find_map(|w| w.strip_prefix(key))
+}
+
+/// The items of the comma-separated value of `key`.
+fn list_of(words: &[String], key: &str) -> Vec<String> {
+    let v = value(words, key).unwrap_or_default().split(',');
+    v.filter(|x| !x.is_empty()).map(String::from).collect()
 }
 
 /// The open run's board number, or None when the repo has no open run.
@@ -416,47 +485,71 @@ impl Run {
                 "an account that is not an approver wrote or edited the board #{n}: close it and start the run again"
             ));
         }
-        // An edit could widen the authorization after the run started, so an edited board stops the run with no authorization.
-        let edited = !nodes(&b["userContentEdits"]).is_empty();
-        let text = s(&b["body"]);
-        let words = mark(text.lines().next().unwrap_or_default())
-            .ok_or(format!("the board #{n} has no s10x-run marker"))?;
-        let word = |k: &str| words.iter().find_map(|w| w.strip_prefix(k));
-        let get = |k: &str| {
-            word(k)
-                .unwrap_or_default()
-                .split(',')
-                .filter(|x| !x.is_empty())
+        // Newest first; GitHub keeps the first body as the last edit, and no edit for a body that never changed.
+        let edits = nodes(&b["userContentEdits"]);
+        // shortcut: reads the latest 100 versions of the body, so a run whose board has more stops; page them when that happens in real use.
+        let all_read = b["userContentEdits"]["totalCount"].as_u64().unwrap_or(0)
+            <= edits.len() as u64
+            && edits.iter().all(|e| e["diff"].is_string());
+        let now = Version::parse(&s(&b["body"]));
+        let versions: Vec<Version> = edits
+            .iter()
+            .map(|e| Version::parse(&s(&e["diff"])))
+            .collect();
+        let first = versions.last().unwrap_or(&now);
+        let void = if !all_read {
+            Some("s10x cannot read every version of the board body")
+        } else if versions
+            .iter()
+            .chain([&now])
+            .any(|v| v.authorization != first.authorization)
+        {
+            Some("The authorization in the board body was changed after the run started")
+        } else {
+            None
         };
-        let side = |prefix: &str| Settings {
-            agent_profile: word(&format!("{prefix}agent=")).map(String::from),
-            model: word(&format!("{prefix}model=")).map(String::from),
-            effort: word(&format!("{prefix}effort=")).map(String::from),
+        let goal_edit = versions
+            .windows(2)
+            .position(|w| w[0].goal != w[1].goal)
+            .map(|i| s(&edits[i]["id"]));
+        let words = now
+            .words
+            .as_ref()
+            .or(first.words.as_ref())
+            .ok_or(format!("the board #{n} has no s10x-run marker"))?;
+        let side = |prefix: &str| {
+            let get = |k: &str| value(words, &format!("{prefix}{k}=")).map(String::from);
+            Settings {
+                agent_profile: get("agent"),
+                model: get("model"),
+                effort: get("effort"),
+            }
         };
         // A board from before goals lists its issues in the marker.
-        let listed =
-            word("issues=").map(|_| get("issues=").filter_map(|x| x.parse().ok()).collect());
-        let goal = text.split_once(GOAL_HEADING).map_or("", |(_, g)| g);
-        let goal = goal.split(FIX_HEADING).next().unwrap_or_default();
+        let listed = value(words, "issues=").map(|_| {
+            let l = list_of(words, "issues=");
+            l.iter().filter_map(|x| x.parse().ok()).collect()
+        });
+        let allowed = &first.authorization;
         let mut r = Run {
             dir: dir.to_path_buf(),
             n,
             url: s(&b["url"]),
-            goal: issue_ops::clean(goal).trim().to_string(),
+            goal: now.goal.clone(),
             added: Vec::new(),
             list: listed,
             listed_at: None,
-            reply: get("reply=")
-                .filter(|_| !edited)
-                .map(String::from)
-                .collect(),
-            fix: text
-                .split_once(FIX_HEADING)
-                .filter(|_| !edited)
-                .map(|(_, fix)| issue_ops::clean(fix).trim().to_string())
-                .unwrap_or_default(),
-            edited,
-            stopped: edited,
+            reply: match void {
+                None => allowed.reply.clone(),
+                Some(_) => Vec::new(),
+            },
+            fix: match void {
+                None => allowed.fix.clone(),
+                Some(_) => String::new(),
+            },
+            void,
+            goal_edit,
+            stopped: void.is_some(),
             ended: false,
             order: Vec::new(),
             blockers: String::new(),
@@ -682,6 +775,13 @@ impl Run {
                 (Some(format!("comment {}", c.id)), line)
             })
             .collect();
+        if let Some(id) = &self.goal_edit {
+            let line = format!(
+                "the requester edited the goal on the board: {} | next: read the goal in s10x board; when the list no longer matches the goal, record the new list with s10x _run list",
+                self.url
+            );
+            v.push((Some(format!("goal {id}")), line));
+        }
         for n in self.list() {
             let once = |key: String, line: String| (Some(key), format!("#{n}: {line}"));
             match self.state(*n) {
@@ -836,8 +936,8 @@ impl Run {
             "running"
         };
         let mut out = format!("Run #{}: {status}\nBoard: {}\n", self.n, self.url);
-        if self.edited {
-            out += "The board body was edited after the run started, so the run stops and the authorization is void.\n";
+        if let Some(why) = self.void {
+            out += &format!("{why}, so the run stops and the authorization is void.\n");
         }
         out += &format!("Goal:\n{}", indent(&self.goal));
         if !self.added.is_empty() {
