@@ -29,7 +29,7 @@
 
 ### `launcher`、`attach` 與 `send`
 
-`attach` 是接上 session 的指令範本。s10x 填入 `{session}`。`s10x next` 在終端機裡時，在前景執行 `attach`。接上的 session 因交接結束時，`s10x next` 接著接上新的 session。你離開（detach），或 session 因其他原因結束時，`s10x next` 就結束。沒有終端機時，例如 AI 替你執行，`s10x next` 改為在 session 名稱下方印出這行指令。
+`attach` 是接上 session 的指令範本。s10x 填入 `{session}`。`s10x next` 在終端機裡時，在前景執行 `attach`。接上的 session 因交接結束時，`s10x next` 接著接上新的 session。你離開（detach），或 session 因其他原因結束時，`s10x next` 就結束。沒有終端機時，例如 AI 替你執行，`s10x next` 改為在 session 名稱下方印出這行指令。`s10x inbox --push` 會把這行指令送到推播頻道，所以範本裡不要放不該出現在頻道的內容。
 
 `send` 是一行指令，把標準輸入的內容送進目前 session 的輸入。例如 Claude Code 在 zmx session 裡執行時，用 `send = "zmx send \"${ZMX_SESSION:?}\""`。s10x 用 `send` 更新顯示名稱。在 shell 手動執行的 `claude` 交接時，舊的 Claude Code 結束後，s10x 也用 `send` 把 attach 指令與 Enter 送進那個 shell，讓同一個終端機接上新的 session。`send` 要送得到這個終端機：它用到的環境變數都要存在。它用到 `${NAME:-}` 這類帶預設值的變數時，其中至少一個要存在。不成立時，`s10x handoff` 印出原因，舊的 session 不結束。改階段指令與貼卡指令送出 `/rename` 失敗時，這兩個指令在標準錯誤說明顯示名稱沒有更新。這兩個指令仍以成功結束。`send` 用到的環境變數不存在時，這則說明也一併列出。skill 會把這則警告告訴你。輸入框裡還沒送出的文字會和 `/rename` 一起送出。
 
