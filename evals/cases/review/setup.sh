@@ -1,6 +1,8 @@
 #!/bin/sh
 # A repo with a PR that adds --since to a report. The new code still divides by the total of every entry,
 # so with --since the shares do not add up to 100%.
+# shortcut: a strong model finds this bug even with an emptied review skill, so the case only shows a skill that leads
+# the agent astray; plant a harder bug to measure smaller changes to the review skill.
 set -eu
 git init -q -b main
 git config user.name Robin

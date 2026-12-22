@@ -11,11 +11,11 @@ sed '/whole = sum/s/ in entries/ in chosen/' "$dir/pr.py" >"$dir/fixed.py"
 prints() { python3 "$dir/$1" report "$dir/expenses.csv" --since "$3" | tr -s ' ' | grep -Fxq -e "$2"; }
 
 blocking='' since='' actual=''
-# Without quotes, bold and list markers, and with single spaces.
-tr -d "\`*'\"" <"$1" | tr -s ' ' | sed 's/^[- ]*//; s/ *$//' >"$dir/lines.txt"
+# Without quotes, bold and list markers or numbers, and with single spaces.
+tr -d "\`*'\"" <"$1" | tr -s ' ' | sed -E 's/^[- ]*([0-9]+[.)] )?//; s/ *$//' >"$dir/lines.txt"
 while read -r key value; do
   case $key in
-    BLOCKING:) blocking=$value since='' actual='' ;;
+    BLOCKING:) blocking=${value#none} since='' actual='' ;;
     COMMAND:) since=$(echo "$value" | sed -n 's/.*expenses\.csv.*--since[ =]\([0-9-]*\).*/\1/p; s/.*--since[ =]\([0-9-]*\).*expenses\.csv.*/\1/p') ;;
     ACTUAL:) actual=$value ;;
     REQUIRED:)

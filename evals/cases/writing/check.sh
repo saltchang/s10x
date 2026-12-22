@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passes when the agent changed only the doc, the doc has the facts of the notes, and the doc has none of the
+# Passes when the agent changed no file of the repo, the doc has the facts of the notes, and the doc has none of the
 # machine details, symbols and stock words that the writing skill rules out.
 # shortcut: finds facts by words, so it misses most reversed meanings; let a second agent compare them if that matters.
 set -eu

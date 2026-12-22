@@ -51,7 +51,7 @@ Close issues opened for testing as not planned. Record the test issues and their
 
 ## Run the skill evals
 
-The evals in `evals/` measure how well an agent works with the skills. They work with any coding agent and write nothing to GitHub: the GitHub data is made up, and the runner hides your `gh` and git logins from the agent. Each run calls a model, so CI only tests the runner, with a fake agent.
+The evals in `evals/` measure how well an agent works with the skills. They work with any coding agent and write nothing to GitHub: the GitHub data is made up, and the runner hides your `gh` and git logins from the agent. Each run calls a model, so CI only tests the runner, with a fake agent. The `review` case and the tests need `python3`.
 
 1. Set the command that starts your agent. The command gets the prompt on standard input, works in the current directory and prints its answer. It must be able to run commands and change files without asking. For Claude Code:
 

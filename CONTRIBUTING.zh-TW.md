@@ -51,7 +51,7 @@ CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 claude -p "/s10x:<skill> <參數>" --plugin-di
 
 ## 執行 skill 評測
 
-`evals/` 裡的評測衡量 agent 照 skill 工作的成效。評測適用於任何 coding agent，不會寫入 GitHub：GitHub 資料是虛構的，執行程式也會對 agent 隱藏你的 `gh` 與 git 登入。每次執行都會呼叫模型，所以 CI 只用假的 agent 測試執行程式。
+`evals/` 裡的評測衡量 agent 照 skill 工作的成效。評測適用於任何 coding agent，不會寫入 GitHub：GitHub 資料是虛構的，執行程式也會對 agent 隱藏你的 `gh` 與 git 登入。每次執行都會呼叫模型，所以 CI 只用假的 agent 測試執行程式。`review` case 與測試需要 `python3`。
 
 1. 設定啟動 agent 的指令。這個指令從標準輸入讀取 prompt，在目前目錄工作，並印出答案。它必須能直接執行指令、修改檔案，不必先詢問。以 Claude Code 為例：
 
