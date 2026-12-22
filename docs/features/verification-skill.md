@@ -13,6 +13,7 @@ s10x checks each change on the running app, not only with tests. For that, a rep
 - `maintain-end`: ends as no change, fixed or blocked. When fixed, it opens a pull request that changes only the skill directory. It also lists where the app and the feature files disagree.
 - `maintain-missing`: compares the list of feature files with the code. It reports each feature a user sees that has no feature file, with the path of its code.
 - `maintain-unattended`: with `--unattended`, asks nothing. It records the findings on one open issue with the label `s10x-hold`, and later runs update that issue. With no finding, it opens no issue.
+- `maintain-one-pr`: when the pull request of an earlier run is still open, an unattended run adds its fix there and opens no second one.
 
 ## How to get to it (user POV)
 
