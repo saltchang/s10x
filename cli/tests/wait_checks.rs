@@ -99,3 +99,25 @@ fn a_hung_gh_call_is_killed() {
     assert_eq!(o.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&o.stderr).contains("did not answer"));
 }
+
+/// A `gh` that reports the checks a draft PR skipped on the first call, and a finished new check with result `bucket` after it.
+fn skipped_then(bucket: &str) -> String {
+    format!(
+        r#"if [ -e seen ]; then b={bucket}; else b=skipping; : > seen; fi
+echo "[{{\"name\":\"test\",\"bucket\":\"$b\",\"workflow\":\"ci\",\"link\":\"https://x/1\"}}]""#
+    )
+}
+
+#[test]
+fn waits_for_the_new_check_after_a_draft_skipped_it() {
+    let o = run("ready-pass", &skipped_then("pass"), &["--workflow", "ci"]);
+    assert_eq!(o.status.code(), Some(0));
+    assert_eq!(stdout(&o), "test: pass https://x/1\n");
+}
+
+#[test]
+fn exits_1_when_the_new_check_fails_after_a_draft_skipped_it() {
+    let o = run("ready-fail", &skipped_then("fail"), &["--workflow", "ci"]);
+    assert_eq!(o.status.code(), Some(1));
+    assert_eq!(stdout(&o), "test: fail https://x/1\n");
+}
