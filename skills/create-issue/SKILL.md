@@ -10,20 +10,16 @@ Work through the steps in order. The run ends with either an issue URL printed, 
 
 ## 1. Understand the request
 
-The issue is a prompt that build runs later. The template in section 2 lists what it holds. Your work here is to find what the request lacks and get it from the requester.
+The issue is a prompt that build runs later. The template in section 2 lists what it holds. Your work here is to find what the request lacks. Ask the requester only what they alone can answer.
 
-1. Name the problem. A request can fit more than one problem. When it does, list the two or three problems it fits. For each, give the term a specialist uses for it and the sign that separates it from the others. Pick the most likely one and say why.
+1. Read the code and docs the request touches. When the request still fits more than one problem, name each problem and the sign that separates it from the others. Say which one is most likely and why. Ask the requester which one is meant, and wait for the reply.
 2. State the requester's goal and the problem they want solved in your own words, not theirs.
-3. Find the specialist terms for this problem. Start from the repo's code and docs. Keep only the terms that change what gets built.
-4. Look at how one or two other fields or well-known projects solved a problem of the same shape. Note what carries over to this request and where the comparison stops holding. Name a source only after you opened it and saw that it uses the term that way.
-5. Rewrite the request with those terms. Explain each term in one plain sentence where it first appears.
-6. Run the `s10x:sharpen` skill on the rewritten request.
-7. Draft the completion conditions as section 2 says. Turn each thing that steps 1 to 6 added to the request into a draft completion condition or a question.
-8. Print steps 1 to 5, the draft completion conditions and the questions. Ask the requester to confirm or change the conditions and to answer the questions. Wait for the reply.
+3. Run the `s10x:sharpen` skill on the request.
+4. When it returns questions, print step 2 and each question with its recommended answer, and wait for the reply. With no question, go on without waiting. Never ask the requester to confirm the completion conditions.
 
 ## 2. Draft
 
-Write only what the requester said, confirmed or answered. Leave every other decision to build, which records its own decisions in the delivery report.
+Write only what the requester said or answered, and the completion conditions you add. Add a condition for each decision of the `s10x:sharpen` skill that changes the result the requester gets. End each condition that the requester did not state with `(added by the AI)`. Leave every other decision to build, which records its own decisions in the delivery report.
 
 Write a short title and a body with the following template. Always write `Goal` and `Completion conditions`. Leave out each other section that would be empty, heading included. A missing section means the requester set nothing there, and build then works by its own rules.
 
@@ -34,7 +30,7 @@ One sentence on what someone can do once this is done.
 
 ## Completion conditions
 
-The conditions the requester confirmed, as `- [ ]` items. Each one is a check that passes or fails before the merge, on the PR branch or a build of it. When a result shows only after a release, check what the PR branch or its build produces instead. Write them by the kind of work:
+The conditions, as `- [ ]` items. Each one is a check that passes or fails before the merge, on the PR branch or a build of it. When a result shows only after a release, check what the PR branch or its build produces instead. Write them by the kind of work:
 
 - New or changed behaviour: what to do in the app and what result to see.
 - A bug: the steps that reproduce it, and the correct result those steps must give.
@@ -63,4 +59,4 @@ Run `gh issue list --state open --limit 200 --json number,title,url`. Look for d
 
 ## 4. Open the issue
 
-Run the `s10x:post` skill and open it with `gh issue create`. Unless `s10x:create-issue-and-start` runs this skill, add the label `s10x-hold`, so that `s10x triage` does not start the issue. Add no other labels. Print the issue URL.
+Run the `s10x:post` skill and open it with `gh issue create`. Unless `s10x:create-issue-and-start` runs this skill, add the label `s10x-hold`, so that `s10x triage` does not start the issue. Add no other labels. Print the completion conditions as the issue has them, then the issue URL.
