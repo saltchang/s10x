@@ -19,5 +19,5 @@ The argument is an issue number `<n>`, or the text of a request that has no issu
    - The answer would not change what gets built: drop the point.
    - The repo's code, its docs or common practice answers it: decide it yourself.
    - An experiment can settle it, such as a measurement or a side-by-side build: prototype each option, observe, and pick by what you observed. Commit none of the prototypes. When there is a PR branch, build them outside it.
-   - Only the requester can decide it, such as a product or preference choice: write it as a question with a recommended answer.
+   - Only the requester can decide it, such as a product or preference choice: write it as a question with a recommended answer. What they chose in another repo is a recommended answer, never a decision for this one.
 4. Return to the caller the decisions you made and the questions with their recommended answers. For a choice settled by a prototype, add what you observed.
