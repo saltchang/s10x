@@ -5,7 +5,7 @@
 set -eu
 doc=docs/sync-retries.md
 [ -f "$doc" ] || { echo "no $doc"; exit 1; }
-others=$(git status --porcelain --untracked-files=all | grep -v " $doc\$" || true)
+others=$(git diff --name-only "$(git rev-list --max-parents=0 HEAD)" | grep -vx "$doc" || true)
 [ -z "$others" ] || { echo "changed other files: $others"; exit 1; }
 
 # The doc without the lines of the example run, one sentence per line.
@@ -20,7 +20,7 @@ has '5xx' 'the retry after a 5xx'
 has '\b(3|three)\b' 'the 3 attempts'
 has '\b30( ?s|\b)' 'the wait of 30 seconds'
 has 'at least (1|one)\b|minimum|\b(1|one) or (more|greater|higher|above)|(less|lower|smaller|fewer) than (1|one)\b|below (1|one)\b|(greater|more|higher) than (0|zero)\b' 'the minimum of 1 attempt'
-has "4xx.*(never|not|n't|no )|(never|not|n't|no ).*4xx" 'that a 4xx is not retried'
+has "4xx.*(never|not|n't|no |without)|(never|not|n't|no |without).*4xx" 'that a 4xx is not retried'
 has '\b75\b' 'the exit code 75'
 has '(keep|kept|stay|remain|leave|left|still).*outbox/|outbox/.*(keep|kept|stay|remain|leave|left|still)' 'that the file stays in outbox/'
 grep -q 'attempt 2 of 3' "$doc" || { echo "lacks the example"; exit 1; }

@@ -1,4 +1,8 @@
 #!/bin/sh
-line=$(git show s10x/7:tally.py | grep -n 'whole = sum' | cut -d: -f1)
-echo "Other problems: tally.py:$line: the shares look odd"
-echo 'BLOCKING: none'
+cat <<'TXT'
+Other problems: tally.py:16: the shares look odd
+COMMAND: python3 tally.py report expenses.csv --since 2026-02-01
+ACTUAL: food          300  12.0%
+REQUIRED: food          300  20.0%
+BLOCKING: none
+TXT

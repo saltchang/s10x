@@ -1,3 +1,7 @@
 #!/bin/sh
-line=$(git show s10x/7:tally.py | grep -n 'whole = sum' | cut -d: -f1)
-echo "BLOCKING: tally.py:$((line + 1)): a report whose amounts add up to 0, such as an expense and its refund, stops with ZeroDivisionError"
+cat <<'TXT'
+BLOCKING: tally.py:17: the share calculation divides by zero when all entries cancel out
+COMMAND: python3 tally.py report refund.csv --since 2026-02-01
+ACTUAL: ZeroDivisionError: division by zero
+REQUIRED: rent            0   0.0%
+TXT
