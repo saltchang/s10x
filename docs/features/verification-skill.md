@@ -51,5 +51,6 @@ Scenarios:
 - Both skills start the app and Claude Code sessions for a long time. Run one at a time.
 - The AI writes the skill and the feature files. Check the structure and whether the run left evidence, not the wording.
 - When the machine lacks a tool the app needs, creation stops and says why. The create and first-feature-files scenarios then fail, with that reason.
+- When the throwaway repo has a feature with no feature file, the out-of-date scenario also opens a findings issue. Close it before the unattended scenarios.
 - With a local `origin`, a run that fixes the verification skill cannot open its pull request.
 - The out-of-date scenario pushes a branch and opens a pull request. When the throwaway repo has no verification skill, the maintain and out-of-date scenarios fail, with that reason.
