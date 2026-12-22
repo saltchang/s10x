@@ -75,6 +75,46 @@ cat "$FAKE/curl.code" 2>/dev/null || printf 204
 "#;
 const GITLEAKS: &str = "#!/bin/sh\necho 8.30.1\n";
 
+/// Stands in for Linux's `script -q[ef]c <command> <file>` on macOS, whose own `script` has no `-c` and sends the end of input before the input.
+/// It always exits with the command's status, as with `-e`.
+const MACOS_SCRIPT: &str = r#"#!/usr/bin/env python3
+import os, pty, sys
+typed = b"" if sys.stdin.isatty() else sys.stdin.buffer.read()
+pid, fd = pty.fork()
+if pid == 0:
+    os.execv("/bin/sh", ["sh", "-c", sys.argv[2]])
+os.write(fd, typed + b"\x04")
+out = b""
+while True:
+    try:
+        data = os.read(fd, 4096)
+    except OSError:
+        break
+    if not data:
+        break
+    out += data
+# macOS echoes the end of input; Linux does not.
+sys.stdout.buffer.write(out.replace(b"^D\b\b", b""))
+sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))
+"#;
+
+/// Puts a `script` that takes Linux's options into the fake tools in `bin` on macOS.
+pub fn script_tool(bin: &Path) {
+    if cfg!(target_os = "macos") {
+        write_tool(&bin.join("script"), MACOS_SCRIPT);
+    }
+}
+
+/// A path for a test's files in the temporary directory, without symlinks: on macOS /var is one, and git prints real paths.
+pub fn temp_root(name: &str) -> PathBuf {
+    env::temp_dir().canonicalize().unwrap().join(name)
+}
+
+pub fn write_tool(p: &Path, body: &str) {
+    fs::write(p, body).unwrap();
+    fs::set_permissions(p, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
 /// A profile with a `launcher`, an `attach` and a `send`, which doctor needs to pass.
 pub const PROFILE: &str =
     "launcher = '{command}'\nattach = 'zmx attach {session}'\nsend = 'cat >/dev/null'\n";
@@ -102,7 +142,7 @@ impl T {
     /// A clone of an empty GitHub repo o/r owned by the logged-in account `o`, which administers it; private, no labels.
     pub fn new(tag: &str) -> T {
         let n = COUNT.fetch_add(1, Ordering::SeqCst);
-        let root = env::temp_dir().join(format!("s10x-{tag}-{}-{n}", std::process::id()));
+        let root = temp_root(&format!("s10x-{tag}-{}-{n}", std::process::id()));
         fs::remove_dir_all(&root).ok();
         let fake = root.join("fake");
         for d in ["fake/gh", "bin", "home"] {
@@ -129,6 +169,7 @@ impl T {
         ] {
             t.tool(name, body);
         }
+        script_tool(&t.root.join("bin"));
         // zmx is not installed unless a test says so.
         t.missing("zmx");
         t.sh(&t.root, "git init -q --bare origin.git && git clone -q https://github.com/o/r.git repo 2>/dev/null && cd repo && echo '# r' > README.md && git add . && git commit -qm init && git push -q origin main");
@@ -151,9 +192,7 @@ impl T {
     }
 
     pub fn tool(&self, name: &str, body: &str) {
-        let p = self.root.join("bin").join(name);
-        fs::write(&p, body).unwrap();
-        fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
+        write_tool(&self.root.join("bin").join(name), body);
     }
 
     /// Makes `name` fail as if it were not installed.

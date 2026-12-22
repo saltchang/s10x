@@ -44,3 +44,20 @@ jobs:
           # On a push to main, origin/main is HEAD, so check the commits since the previous tip instead.
           # A push that creates main or rewrites it has no previous tip in the history, so it keeps origin/main.
           BASE: ${{ github.event_name == 'push' && !github.event.created && !github.event.forced && github.event.before || 'origin/main' }}
+
+  # The CLI calls tools that differ on macOS, such as ps. The Linux job runs the other checks.
+  cli-test-macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Install gitleaks
+        run: |
+          curl -sSfLo gitleaks.tar.gz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_darwin_arm64.tar.gz
+          echo 'b40ab0ae55c505963e365f271a8d3846efbc170aa17f2607f13df610a9aeb6a5  gitleaks.tar.gz' | shasum -a 256 -c
+          sudo tar -xzf gitleaks.tar.gz -C /usr/local/bin gitleaks
+      # --no-fail-fast, so one run shows every test that fails on macOS.
+      - name: Run the CLI tests
+        run: cargo test --manifest-path cli/Cargo.toml --no-fail-fast

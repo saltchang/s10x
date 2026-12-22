@@ -1,7 +1,7 @@
 // Integration tests for `s10x next` and `s10x handoff`: each test gets a temporary origin and clone, with fake `gh`, `claude`, `zmx` and `gitleaks` on PATH.
+mod common;
 use std::{
     env, fs,
-    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Child, Command, Output},
     sync::atomic::{AtomicUsize, Ordering},
@@ -70,7 +70,7 @@ impl Drop for T {
 impl T {
     fn new() -> T {
         let n = COUNT.fetch_add(1, Ordering::SeqCst);
-        let root = env::temp_dir().join(format!("s10x-test-{}-{n}", std::process::id()));
+        let root = common::temp_root(&format!("s10x-test-{}-{n}", std::process::id()));
         fs::remove_dir_all(&root).ok();
         let (fake, bin, home) = (root.join("fake"), root.join("bin"), root.join("home"));
         for d in [&fake, &bin, &home] {
@@ -87,9 +87,9 @@ impl T {
             ("zmx", ZMX),
             ("gitleaks", "#!/bin/sh\ncat > /dev/null\n"),
         ] {
-            fs::write(bin.join(name), body).unwrap();
-            fs::set_permissions(bin.join(name), fs::Permissions::from_mode(0o755)).unwrap();
+            common::write_tool(&bin.join(name), body);
         }
+        common::script_tool(&bin);
         // The plugin's hooks run `s10x` from PATH.
         std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_s10x"), bin.join("s10x")).unwrap();
         let t = T {
@@ -497,9 +497,9 @@ fn stops_when_the_user_detaches_from_a_running_session() {
     let t = T::new();
     fs::write(t.fake.join("hang"), "").unwrap();
     let hand_off = r#"echo "{session} new" >> .worktrees/s10x/7.handoff"#;
-    // Its own session keeps it running after the terminal of `s10x next` closes.
+    // nohup keeps it running after the terminal of `s10x next` closes; macOS has no setsid.
     t.profile(&format!(
-        "launcher = 'setsid script -qfc \"{{command}}\" /dev/null >/dev/null 2>&1 &'\n{}",
+        "launcher = 'nohup script -qfc \"{{command}}\" /dev/null >/dev/null 2>&1 &'\n{}",
         attach_recording(hand_off)
     ));
     let (ok, out) = t.s10x(&t.repo, &["next", "7"]);
