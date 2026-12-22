@@ -3,8 +3,6 @@
 use regex::Regex;
 use std::{env, fs, path::Path, process::Command};
 
-const MAX_WORDS: usize = 25;
-
 fn git(args: &[&str]) -> String {
     let out = Command::new("git")
         .args(args)
@@ -45,11 +43,6 @@ struct Rules {
     han: Regex,
     local_path: Regex,
     skill_ref: Regex,
-    list_marker: Regex,
-    inline_code: Regex,
-    fence: Regex,
-    heading: Regex,
-    sentence_end: Regex,
     title: Regex,
     problems: Vec<String>,
 }
@@ -120,38 +113,6 @@ impl Rules {
             }
         }
     }
-
-    // Each line on its own, split at . ? ! ; before a space or line end; inline code is one word.
-    fn sentences(&mut self, file: &str, text: &str) {
-        let (open, close) = ("---\n", "\n---\n");
-        let frontmatter_lines = text
-            .strip_prefix(open)
-            .and_then(|rest| rest.find(close))
-            .map_or(0, |end| {
-                text[..open.len() + end + close.len()].matches('\n').count()
-            });
-        let mut fenced = false;
-        for (i, line) in text.split('\n').enumerate().skip(frontmatter_lines) {
-            let fence = self.fence.is_match(line);
-            fenced ^= fence;
-            if fenced || fence || self.heading.is_match(line) {
-                continue;
-            }
-            let prose = self.inline_code.replace_all(line, "code");
-            let prose = self.list_marker.replace(&prose, "");
-            let counts: Vec<usize> = self
-                .sentence_end
-                .split(&prose)
-                .map(|s| s.split_whitespace().count())
-                .collect();
-            for count in counts.into_iter().filter(|&c| c > MAX_WORDS) {
-                let message = format!(
-                    "sentence has {count} words, more than {MAX_WORDS}; split it or make a list"
-                );
-                self.report(&format!("{file}:{}", i + 1), &message);
-            }
-        }
-    }
 }
 
 fn unquote(value: &str) -> &str {
@@ -176,29 +137,13 @@ fn main() {
         han: re(r"\p{Han}"),
         local_path: re(r"(?:^|[^0-9A-Za-z_.~])/(?:root|home|Users)/"),
         skill_ref: re(r"s10x:([a-z0-9-]+)"),
-        list_marker: re(r"^\s*(?:>\s*)?(?:[-*+]|[0-9]+\.)?\s+"),
-        inline_code: re(r"`[^`]*`"),
-        fence: re(r"^\s*(?:```|~~~)"),
-        heading: re(r"^\s*#{1,6}(?:\s|$)"),
-        sentence_end: re(r"[.?!;](?:\s|$)"),
         title: re(r"^[a-z]+(?:\([0-9A-Za-z_./-]+\))?!?: \S"),
         problems: Vec::new(),
     };
 
-    let files = listed("skills");
-    for file in &files {
-        if let Some(text) = read(file) {
-            rules.skill_file(file, &text);
-        }
-    }
-
-    let prose = files
-        .iter()
-        .map(String::as_str)
-        .filter(|f| f.ends_with(".md"));
-    for file in prose.chain(["AGENTS.md"]) {
-        if let Some(text) = read(file) {
-            rules.sentences(file, &text);
+    for file in listed("skills") {
+        if let Some(text) = read(&file) {
+            rules.skill_file(&file, &text);
         }
     }
 
@@ -208,7 +153,7 @@ fn main() {
         rules.closing_keywords(&format!("commit {sha}"), message);
     }
 
-    // On a push, CI sets PR_TITLE to an empty string, and there is no PR title to check.
+    // An empty PR_TITLE means there is no PR title to check.
     if let Some(title) = env::var("PR_TITLE").ok().filter(|t| !t.is_empty()) {
         if !rules.title.is_match(&title) {
             let message = format!(

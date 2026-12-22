@@ -69,13 +69,6 @@ fn assert_match(out: &str, pattern: &str) {
     );
 }
 
-fn words(n: usize) -> String {
-    (0..n)
-        .map(|i| format!("w{i}"))
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
 #[test]
 fn passes_when_everything_follows_the_rules() {
     let (status, out) = run(Case {
@@ -228,7 +221,7 @@ fn accepts_conventional_commit_pr_titles() {
 }
 
 #[test]
-fn skips_the_pr_title_check_when_ci_runs_on_a_push() {
+fn skips_the_pr_title_check_when_the_title_is_empty() {
     let (status, out) = run(Case {
         env: &[("PR_TITLE", ""), ("PR_BODY", "")],
         ..Case::default()
@@ -237,42 +230,11 @@ fn skips_the_pr_title_check_when_ci_runs_on_a_push() {
 }
 
 #[test]
-fn fails_on_sentences_over_25_words_naming_file_and_line() {
-    let skill_text = skill("a", &format!("ok\n- {}.\n", words(26)), "Does a thing.");
-    let agents = format!("# A\n\nShort. {}; done.\n#9 {}.\n", words(26), words(26));
-    let files = [
-        ("skills/a/SKILL.md", skill_text.as_str()),
-        ("AGENTS.md", agents.as_str()),
-    ];
+fn accepts_a_long_sentence_in_a_skill_and_in_agents_md() {
+    let long = format!("{}.\n", "word ".repeat(60).trim_end());
+    let text = skill("a", &long, "Does a thing.");
     let (status, out) = run(Case {
-        files: &files,
-        ..Case::default()
-    });
-    assert_eq!(status, 1);
-    assert_match(&out, r"skills/a/SKILL\.md:7: ");
-    assert_match(&out, r"AGENTS\.md:3: ");
-    assert_match(&out, r"AGENTS\.md:4: ");
-}
-
-#[test]
-fn accepts_sentences_of_25_words_counting_inline_code_as_one_word() {
-    let agents = format!("{}.\n{} `a b. c; d`.\n", words(25), words(24));
-    let (status, out) = run(Case {
-        files: &[("AGENTS.md", &agents)],
-        ..Case::default()
-    });
-    assert_eq!(status, 0, "{out}");
-}
-
-#[test]
-fn skips_code_blocks_headings_and_frontmatter_in_the_sentence_check() {
-    let text = skill(
-        "a",
-        &format!("## {}\n\n```sh\n{}\n```\n", words(30), words(30)),
-        &words(30),
-    );
-    let (status, out) = run(Case {
-        files: &[("skills/a/SKILL.md", &text)],
+        files: &[("skills/a/SKILL.md", &text), ("AGENTS.md", &long)],
         ..Case::default()
     });
     assert_eq!(status, 0, "{out}");

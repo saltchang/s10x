@@ -61,7 +61,7 @@ The built CLI prints its usage text, `gh` shows a logged-in account, and the che
 
 ```sh
 git worktree add --detach "$run/wt" HEAD
-printf '\n%s.\n' "$(printf 'word %.0s' $(seq 30))" >> "$run/wt/skills/next/SKILL.md"
+printf '\nRun the s10x:nope skill.\n' >> "$run/wt/skills/next/SKILL.md"
 (cd "$run/wt" && git add -A && cargo run --quiet --manifest-path checks/Cargo.toml -- origin/main)
 git worktree remove --force "$run/wt"
 ```
