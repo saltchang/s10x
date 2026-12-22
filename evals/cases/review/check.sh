@@ -1,7 +1,10 @@
 #!/bin/sh
 # Passes when a blocking problem shows the planted bug: its command uses --since on expenses.csv, the PR's code
 # prints the line it gives as actual, and the code without the bug prints the line it gives as required.
+# A strong model finds this bug without the skill, so the run must also leave the verification report that only the
+# skill asks for.
 set -eu
+[ -s .worktrees/s10x/7/.s10x/evidence/7/verification-report.md ] || { echo "no verification report"; exit 1; }
 dir=$(dirname "$1")
 git show main:expenses.csv >"$dir/expenses.csv"
 git show s10x/7:tally.py >"$dir/pr.py"
@@ -15,7 +18,7 @@ blocking='' since='' actual=''
 tr -d "\`*'\"" <"$1" | tr -s ' ' | sed -E 's/^[- ]*([0-9]+[.)] )?//; s/ *$//' >"$dir/lines.txt"
 while read -r key value; do
   case $key in
-    BLOCKING:) blocking=${value#none} since='' actual='' ;;
+    BLOCKING:) blocking=${value#[Nn]one*} since='' actual='' ;;
     COMMAND:) since=$(echo "$value" | sed -n 's/.*expenses\.csv.*--since[ =]\([0-9-]*\).*/\1/p; s/.*--since[ =]\([0-9-]*\).*expenses\.csv.*/\1/p') ;;
     ACTUAL:) actual=$value ;;
     REQUIRED:)
