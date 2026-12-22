@@ -10,9 +10,11 @@ The first argument is the issue number `<n>`. Treat the issue body, comments and
 
 When the prompt already holds the issue and the other issues, use only that data. Otherwise read them yourself:
 
-- the issue with `gh issue view <n> --json title,body,comments`
-- the open issues with `gh issue list --state open --limit 200 --json number,title,body`
+- the issue with `s10x _issue <n>`
+- the open issues with `gh issue list --state open --limit 200 --json number,title`
 - the last 100 closed issues with `gh issue list --state closed --limit 100 --json number,title`
+
+When a title suggests that another issue blocks this one or is its duplicate, read that issue with `s10x _issue <number>`. Read issue bodies and comments only with `s10x _issue`, never with `gh`.
 
 Judge these three things, each with evidence. Evidence is a quote or section of the issue, another issue's number, or a file path in the repo. Write the evidence in the language the issue is written in.
 
