@@ -12,6 +12,8 @@ struct Case<'a> {
     files: &'a [(&'a str, &'a str)],
     message: Option<&'a str>,
     env: &'a [(&'a str, &'a str)],
+    /// Runs the checks without a base.
+    text_only: bool,
 }
 
 // Builds a repo with skill `a` on main, commits `files` on a branch with `message`, and runs the rule check.
@@ -49,8 +51,10 @@ fn run(case: Case) -> (i32, String) {
         case.message.unwrap_or("feat: change\n\nRefs #1"),
     ]);
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_s10x-checks"));
-    cmd.arg("main")
-        .current_dir(&dir.0)
+    if !case.text_only {
+        cmd.arg("main");
+    }
+    cmd.current_dir(&dir.0)
         .env_remove("PR_TITLE")
         .env_remove("PR_BODY");
     for (k, v) in case.env {
@@ -227,6 +231,21 @@ fn skips_the_pr_title_check_when_the_title_is_empty() {
         ..Case::default()
     });
     assert_eq!(status, 0, "{out}");
+}
+
+#[test]
+fn checks_only_the_pr_title_and_body_without_a_base() {
+    let files = [("skills/a/notes.md", "Run the `s10x:nope` skill.\n")];
+    for (title, expected) in [("feat: x", 0), ("Add x", 1)] {
+        let (status, out) = run(Case {
+            files: &files,
+            message: Some("feat: x\n\nFixes #1"),
+            env: &[("PR_TITLE", title)],
+            text_only: true,
+        });
+        assert_eq!(status, expected, "{title}\n{out}");
+        assert!(!out.contains("nope") && !out.contains("commit"), "{out}");
+    }
 }
 
 #[test]

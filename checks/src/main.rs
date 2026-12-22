@@ -1,5 +1,5 @@
 // Checks the repo rules from AGENTS.md that a machine can judge.
-// Usage: s10x-checks <base>; set PR_TITLE or PR_BODY to check them too.
+// Usage: s10x-checks [<base>]; set PR_TITLE or PR_BODY to check them too. Without <base>, it checks only those two.
 use regex::Regex;
 use std::{env, fs, path::Path, process::Command};
 
@@ -125,10 +125,6 @@ fn unquote(value: &str) -> &str {
 }
 
 fn main() {
-    let Some(base) = env::args().nth(1) else {
-        eprintln!("usage: s10x-checks <base>");
-        std::process::exit(2);
-    };
     let re = |p: &str| Regex::new(p).unwrap();
     let mut rules = Rules {
         closing: re(
@@ -141,16 +137,18 @@ fn main() {
         problems: Vec::new(),
     };
 
-    for file in listed("skills") {
-        if let Some(text) = read(&file) {
-            rules.skill_file(&file, &text);
+    if let Some(base) = env::args().nth(1) {
+        for file in listed("skills") {
+            if let Some(text) = read(&file) {
+                rules.skill_file(&file, &text);
+            }
         }
-    }
 
-    let log = git(&["log", "--format=%h%x00%B%x1e", &format!("{base}..HEAD")]);
-    for commit in log.split('\x1e').map(str::trim).filter(|c| !c.is_empty()) {
-        let (sha, message) = commit.split_once('\0').unwrap_or((commit, ""));
-        rules.closing_keywords(&format!("commit {sha}"), message);
+        let log = git(&["log", "--format=%h%x00%B%x1e", &format!("{base}..HEAD")]);
+        for commit in log.split('\x1e').map(str::trim).filter(|c| !c.is_empty()) {
+            let (sha, message) = commit.split_once('\0').unwrap_or((commit, ""));
+            rules.closing_keywords(&format!("commit {sha}"), message);
+        }
     }
 
     // An empty PR_TITLE means there is no PR title to check.

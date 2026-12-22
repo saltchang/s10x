@@ -21,9 +21,8 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
-      # With HEAD as the base there are no commits to check; the checks workflow checks them.
       - name: Check the title and the description
-        run: cargo run --quiet --locked --manifest-path checks/Cargo.toml -- HEAD
+        run: cargo run --quiet --locked --manifest-path checks/Cargo.toml
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
