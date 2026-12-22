@@ -4,7 +4,7 @@ In a repo where `s10x init` has run, the s10x plugin's hook scans what Claude Co
 
 The scan does not see these:
 
-- A `gh` command inside a script. The plugin's hook reads only the words of the command that Claude Code runs, and git has no hook for `gh`.
+- A `gh` command inside a script, or a glob or a variable in a script that a here-document gives a shell. The plugin's hook reads only the words of the command that Claude Code runs, and git has no hook for `gh`.
 - A file that the same command writes before `gh` reads it, and text that another command gives `gh`, as in `make | gh gist create -`.
 - The text inside a compressed file, the message of an annotated tag, and a tag that points to a file instead of a commit.
 - A line of a commit that has a `gitleaks:allow` comment.

@@ -30,7 +30,11 @@ pub fn guard() -> R<()> {
         .ok_or("cannot parse the hook's input: it has no command")?;
     let (parsed, whole) = parse(command);
     let words: Vec<String> = parsed.iter().map(|w| w.text.clone()).collect();
-    let dirs = dirs(Path::new(v["cwd"].as_str().unwrap_or(".")), &words);
+    let cwd = Path::new(v["cwd"].as_str().unwrap_or("."));
+    let reached = reached(cwd, &parsed);
+    // A quoted text can also be a command for a program that the scan does not know, so its `cd` counts too.
+    let mut dirs = dirs(cwd, &words);
+    dirs.extend(reached.iter().cloned());
     let named = |name: &str| {
         let suffix = format!("/{name}");
         words.iter().any(|w| w == name || w.ends_with(&suffix))
@@ -72,7 +76,7 @@ pub fn guard() -> R<()> {
                 "cannot read the command, because a quote, a bracket or a here-document in it has no end".into(),
             );
         }
-        for w in unknown_files(&dirs, &parsed) {
+        for w in unknown_files(&reached, &parsed) {
             problems.push(format!(
                 "cannot tell which file {w} is, so write the file in an earlier command and give its full path without a variable"
             ));
@@ -445,6 +449,8 @@ fn words(command: &str, whole: &mut bool) -> Vec<Word> {
             _ => c.to_string(),
         };
         i += operator.len() - 1;
+        // `>|` is a `>` that also replaces a file.
+        i += usize::from(c == '>' && cs.get(i) == Some(&'|'));
         out.push(word_of(&operator, false, false, false, false));
         if opens {
             outer.push((quote.take(), if c == '(' { ')' } else { '`' }));
@@ -663,6 +669,9 @@ fn unknown_files<'a>(dirs: &[PathBuf], words: &'a [Word]) -> Vec<&'a str> {
     let words: Vec<&Word> = words.iter().filter(|w| !w.part).collect();
     let plain = |t: &'a str| t.strip_prefix("./").unwrap_or(t);
     let written: Vec<&str> = words
+        .iter()
+        .filter(|w| w.text != "-a")
+        .collect::<Vec<_>>()
         .windows(2)
         .filter(|w| [">", "tee"].contains(&w[0].text.as_str()) && !w[1].text.ends_with('$'))
         .map(|w| plain(&w[1].text))
@@ -760,6 +769,13 @@ fn unknown_files<'a>(dirs: &[PathBuf], words: &'a [Word]) -> Vec<&'a str> {
         }
     }
     out
+}
+
+/// The directories that the commands the scan can read change to, without the parts of a quoted text, because a part keeps
+/// its own quotes.
+fn reached(cwd: &Path, words: &[Word]) -> Vec<PathBuf> {
+    let whole = words.iter().filter(|w| !w.part);
+    dirs(cwd, &whole.map(|w| w.text.clone()).collect::<Vec<_>>())
 }
 
 /// The working directory `cwd`, then each directory that a `cd`, `pushd` or `git -C` in the words changes to, in order.
@@ -924,7 +940,7 @@ fn one(pat: &[u8], c: u8) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
-    use super::{dirs, files, matches, parse, unknown_files, words};
+    use super::{dirs, files, matches, parse, reached, unknown_files, words};
     use std::path::Path;
 
     #[test]
@@ -962,8 +978,7 @@ mod tests {
         let read = |command: &str| {
             let (parsed, whole) = parse(command);
             assert!(whole, "{command}");
-            let texts: Vec<String> = parsed.iter().map(|w| w.text.clone()).collect();
-            let dirs = dirs(&dir, &texts);
+            let dirs = reached(&dir, &parsed);
             let found: Vec<_> = dirs.iter().flat_map(|d| files(d, &parsed)).collect();
             let unknown = unknown_files(&dirs, &parsed).join(" ");
             (found, unknown)
@@ -1033,6 +1048,9 @@ mod tests {
             "TAG=$(git describe); gh release upload \"$TAG\" hi.md",
             "gh release create \"$TAG\" --title \"$TAG\" --notes \"cat $x\"",
             "gh gist list --limit $N",
+            "bash -c 'cd \"my dir\" && gh issue comment 5 -F sub.md'",
+            "gh issue comment 5 --body 'run cd $X' -F hi.md",
+            "echo hi | tee -a new.md; echo hi >| new2.md; gh gist create new.md new2.md",
             "cat $(git rev-parse --git-dir)/config | tail -5; gh pr list",
             "gh pr diff 5 | grep -F $UNK",
             "gh pr list --json title | grep -c 'cat $FILE'",
