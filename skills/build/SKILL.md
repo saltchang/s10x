@@ -45,9 +45,9 @@ Paths in this section are relative to the repo's main working tree, even when yo
 
 Make the smallest change that meets the completion conditions. Mark each deliberate simplification that may need work later with a `shortcut:` comment that states its limit.
 
-When the issue or the feedback adds or changes a screen, start with the screen design. A screen is a GUI, or a terminal program that redraws the whole screen. The screen design shows each such screen with made-up data.
+Make a screen design only when the issue or the feedback asks for one, or when the repo's instructions under `## s10x: build` set one for the screens the issue changes. Otherwise go straight to the production code. A screen is a GUI, or a terminal program that redraws the whole screen. The screen design shows each screen that the issue adds or changes, with made-up data.
 
-1. Make the screen design in the form the repo's instructions under `## s10x: build` set. When they set none, make one static page and save a screenshot of the whole page as `.s10x/evidence/<n>/design.png`.
+1. Make the screen design in the form those instructions set. When they set no form, make one static page and save a screenshot of the whole page as `.s10x/evidence/<n>/design.png`.
 2. Commit the screen design before any production code. Go on without waiting for approval.
 3. Write the production code in its own files. When you made a static page, delete it in a later commit, before section 4.
 
@@ -105,7 +105,7 @@ Not tested (<number>). Approving accepts them as not tested:   (only when the ve
 ⚠️ This repo has no CI. Approving also agrees to merge without CI   (only when the repo has no CI, as the `s10x:post` skill defines it)
 Goal as the AI understands it: <one sentence on the requester's goal and the problem it solves>
 Next step: open the delivery report and check each change with its evidence: [delivery report](<PR URL>)
-Screen design: [screen design](<link>)   (only when the issue adds or changes a screen)
+Screen design: [screen design](<link>)   (only when you made a screen design for this issue)
 Please check:
 - [ ] Completion conditions are met:
   - <one line per completion condition that is neither not tested nor a test after the release, with its result on the app>

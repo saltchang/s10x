@@ -21,8 +21,8 @@ s10x 是一個指令列工具。它讓 AI（Claude Code 或 Codex）照固定流
    - 只有你能決定的問題，AI 附上建議答案，貼例外卡問你。沒有這種問題時，AI 不停下來。
 
    issue 本文只記你說過和決定過的事。AI 把自己做的決定寫進執行那個決定的 commit 訊息，交付報告的 Decisions 再列出來。
-3. **開發**：AI 在同一個 session 接著開發，依工作類型實作。issue 新增或改變畫面時，AI 先用假資料做出畫面設計並 commit，不等你核准。修 bug 時，AI 先重現問題。新增或改變行為時，AI 先寫測試。只改結構時，AI 先確認測試固定了不能變的行為。變更改到使用者看得到的行為時，AI 更新 `docs/features/` 裡那個功能的檔案。接著，一個沒參與實作的 AI 在應用程式上逐條驗證完成條件與受影響的情境。這個 AI 留下驗證的證據。AI 把證據發布到這張 issue 的證據 release。最後，AI 讓 PR 同步預設 branch、把 PR 準備好，並等 PR 的檢查通過。這段不需要你看。想看進度時，你可以隨時打開那個 session。
-4. **Gate：驗收**。AI 貼 Gate 卡。卡片寫出 AI 理解的目標、每條完成條件的結果、AI 自己做的決定。卡片連到交付報告。issue 新增或改變畫面時，卡片也連到畫面設計。報告的每條變更都附上它改到的呈現在變更前後的截圖或實際輸出，以及證明。只改文件的變更不附截圖，因為 diff 已經顯示它。報告另有驗證摘要、AI 自己做的決定與受影響範圍。你看過每條變更。沒有問題時，你核准。
+3. **開發**：AI 在同一個 session 接著開發，依工作類型實作。issue 或 repo 的指示要求畫面設計時，AI 先用假資料做出畫面設計並 commit，不等你核准。修 bug 時，AI 先重現問題。新增或改變行為時，AI 先寫測試。只改結構時，AI 先確認測試固定了不能變的行為。變更改到使用者看得到的行為時，AI 更新 `docs/features/` 裡那個功能的檔案。接著，一個沒參與實作的 AI 在應用程式上逐條驗證完成條件與受影響的情境。這個 AI 留下驗證的證據。AI 把證據發布到這張 issue 的證據 release。最後，AI 讓 PR 同步預設 branch、把 PR 準備好，並等 PR 的檢查通過。這段不需要你看。想看進度時，你可以隨時打開那個 session。
+4. **Gate：驗收**。AI 貼 Gate 卡。卡片寫出 AI 理解的目標、每條完成條件的結果、AI 自己做的決定。卡片連到交付報告。AI 做了畫面設計時，卡片也連到它。報告的每條變更都附上它改到的呈現在變更前後的截圖或實際輸出，以及證明。只改文件的變更不附截圖，因為 diff 已經顯示它。報告另有驗證摘要、AI 自己做的決定與受影響範圍。你看過每條變更。沒有問題時，你核准。
 5. **上線**：你核准後，AI 在同一個 session 依序 merge、發 release、部署，再執行一次唯讀的 smoke test（上線後檢查），以及 Gate 卡列出的上線後測試。全部成功時，AI 關閉 issue。
 
 任何時候發生例外，AI 就貼一張「例外卡」。例外的例子是只有你能決定的問題、開發時才發現要做資料遷移，或上線失敗。例外卡列出 1 到 3 個處理方式讓你選。
@@ -67,7 +67,7 @@ s10x 是一個指令列工具。它讓 AI（Claude Code 或 Codex）照固定流
 | 階段 | AI 做什麼 | 你做什麼 | 主要產出 | 結束時 |
 | --- | --- | --- | --- | --- |
 | 待辦 | 發現問題時建立 issue，建立前先查有沒有重複。排程執行 `s10x triage` 時，判斷新的或內容有更新的 issue，啟動可以開始的 issue | 建立 issue，或執行 `s10x next 42` 表示「要做這張」 | issue、判斷留言 | — |
-| 開發 `stage:building` | 讀 issue 與現況 → issue 沒有完成條件時，`sharpen` 自己決定能決定的事，只有你能決定的問題才貼例外卡 → 建立 draft PR → issue 新增或改變畫面時先做畫面設計 → 依工作類型實作 → `tidy` → 沒有驗證 skill 時貼例外卡，你同意後建立 → 行為改變時更新 `docs/features/` → lint → review（在應用程式上驗證）與修正：修正包含找出同類問題。修了 blocking 問題時再 review 一次，重複到沒有 blocking 問題。每次 review 後發布證據到證據 release → 交付報告 → 同步預設 branch → PR 改成 ready → 等 CI 並修正失敗的檢查 | — | 程式碼、測試、feature file、證據、PR 說明 | **Gate：驗收** |
+| 開發 `stage:building` | 讀 issue 與現況 → issue 沒有完成條件時，`sharpen` 自己決定能決定的事，只有你能決定的問題才貼例外卡 → 建立 draft PR → issue 或 repo 的指示要求時先做畫面設計 → 依工作類型實作 → `tidy` → 沒有驗證 skill 時貼例外卡，你同意後建立 → 行為改變時更新 `docs/features/` → lint → review（在應用程式上驗證）與修正：修正包含找出同類問題。修了 blocking 問題時再 review 一次，重複到沒有 blocking 問題。每次 review 後發布證據到證據 release → 交付報告 → 同步預設 branch → PR 改成 ready → 等 CI 並修正失敗的檢查 | — | 程式碼、測試、feature file、證據、PR 說明 | **Gate：驗收** |
 | 上線 `stage:shipping` | 確認 PR 是 Gate 核准的版本 → 同步預設 branch 並自己解衝突 → 等 CI → merge → release → 部署 → smoke test → 上線後測試 → 關閉 issue | — | release、檢查結果 | 完成。失敗時貼例外卡。有設定 rollback、而且沒有資料遷移時，先 rollback 再貼例外卡。同一個 workflow 對這張 issue 的變更之前的 commit 也失敗時，這次失敗是共同阻礙：它擋住的所有 issue 只給你一張例外卡，下一次成功的 release 會把它們一起完成 |
 
 - **一張 issue 對應一條 branch、一個 PR，過一次 Gate。** AI 自己決定 commit 的時機，commit 到同一條 branch。commit message 寫出這個 commit 完成的完成條件。中斷後，AI 依 branch 的 commit、狀態留言寫的下一步與完成條件，判斷從哪裡繼續。s10x 不另外建立 sub-issue。你只驗收整張 issue。
@@ -75,7 +75,7 @@ s10x 是一個指令列工具。它讓 AI（Claude Code 或 Codex）照固定流
 
 ## 1. 核心原則
 
-1. **不先寫規格**：issue 本文就是需求，裡面有完成條件與決定紀錄。使用者看得到的行為記在 `docs/features/`，只有行為改變時才更新。設計直接寫成程式的結構。commit 記錄進度。s10x 不另外寫需求文件、設計文件和工作清單。例外：issue 新增或改變畫面時，AI 在寫 production code 之前先做畫面設計。
+1. **不先寫規格**：issue 本文就是需求，裡面有完成條件與決定紀錄。使用者看得到的行為記在 `docs/features/`，只有行為改變時才更新。設計直接寫成程式的結構。commit 記錄進度。s10x 不另外寫需求文件、設計文件和工作清單。例外：issue 或 repo 的指示要求畫面設計時，AI 在寫 production code 之前先做出來。
 2. **狀態只放在 issue 上**：所有產出都要寫進 issue 或 repo。產出不能只留在 AI 對話裡或某一台機器上。這樣換機器、換 session 都能繼續進行。例外：驗證證據每次 review 後才發布到證據 release。review 進行中的證據只在本機，所以換機器時不會跟著過去。
 3. **你看結果，不看程式碼**：Gate 只設在一個地方：做完確認結果。AI 只在自己無法決定時，才另外貼例外卡。你不用逐行讀 diff。
 4. **你讀卡片，不讀 AI 的對話紀錄**：每張 issue 有一則持續更新的狀態留言。需要你時，AI 才貼卡片。
@@ -198,7 +198,7 @@ s10x 核心不綁 Remote Control。只要你看得到 launcher 啟動的 session
 ```text
 🟡 需要你：驗收 gate #42 登入頁改用 magic link（約 10 分鐘）
 下一步：打開交付報告，看每條變更與它的證據，並決定要不要推翻 AI 的決定：交付報告（連結）
-畫面設計：畫面設計（連結）
+畫面設計：畫面設計（連結）   （只在 AI 做了畫面設計時）
 推薦：核准（理由一句話）
 依據版本：PR 最新的 commit abc1234
 回覆：執行 s10x next 42，輸入「核准」或意見
@@ -435,7 +435,7 @@ bug 跟哪張 issue 有關，由人在檢討時確認。檢討要註明統計到
 | --- | --- | --- |
 | 核心 | s10x 本身 | 流程、卡片格式、停止規則、安全規則。**不能覆寫** |
 | Repo | `<repo>/.s10x.toml` | 核准者名單（沒填時是 repo owner）；setup（安裝依賴）、test、build、lint、preview、smoke、上線監控指令；部署和 rollback 的 CI 觸發方式；branch 名稱範本。s10x 從 git remote 判斷 tracker。自架 GitLab 用自訂網域時，要手動指定 tracker |
-| Repo（給 AI 的指示） | `AGENTS.md`（init 寫入的 `## s10x` 段落，以及你自己加的 `## s10x: <階段>` 小節） | 這個專案在各階段的額外指示。這些指示只能追加。`## s10x: build` 可以指定畫面設計的形式，以及 Gate 卡連到設計的位置。沒有指定時，設計是證據裡的一張截圖 |
+| Repo（給 AI 的指示） | `AGENTS.md`（init 寫入的 `## s10x` 段落，以及你自己加的 `## s10x: <階段>` 小節） | 這個專案在各階段的額外指示。這些指示只能追加。`## s10x: build` 可以要求做畫面設計，並指定設計的形式與 Gate 卡連到設計的位置。沒有指定形式時，設計是證據裡的一張截圖 |
 | Clone（給 AI 的指示） | repo 主目錄的 `.s10x/rules/`，每條常設規則一個檔案 | 這個 repo 在這台機器上、不進 git 的指示。這些指示只能追加 |
 | Profile | `~/.config/s10x/profile.toml` | launcher 範本（含要不要開啟 Remote Control）；接上 session 的指令範本 `attach`；把標準輸入送進目前 session 輸入的指令 `send`（交接與更新顯示名稱用）；各 AI 工具的啟動方式；推播 webhook 檔案的路徑 `push_webhook_file`；各 AI 工具的帳號；憑證從哪裡取得；`stale_hours`；`s10x triage` 和 run 同時正在工作的 session 上限 `max_sessions`（預設 2）；run 的 issue 沒有進展多久後 orchestrator 介入的 `stall_minutes`（預設 60）；依名稱列出這台機器 Claude Code 設定目錄的 `[agent_profiles]` |
 | Profile（給 AI 的指示） | 該 profile 的使用者層 `CLAUDE.md` 或 `AGENTS.md` | 回覆語言、寫作風格 |
