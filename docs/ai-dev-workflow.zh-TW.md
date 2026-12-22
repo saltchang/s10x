@@ -559,7 +559,7 @@ v1 只做 GitHub（`gh`）。GitLab（`glab`）在 v1 之後。PR、MR 和 commi
 
 | 用途 | 預設 |
 | --- | --- |
-| 釐清需求 | **sharpen**：`create-issue` 每次都執行它。`build` 只在 issue 沒有 `Completion conditions` 時執行它。能從程式碼、文件與慣例得出答案的問題，AI 自己決定。能以實驗定案的問題，AI 做成 prototype 後依結果決定。在 `create-issue` 裡，這兩種決定中會改變你得到的結果的，成為完成條件，issue 會標示它們由 AI 加上。在 `build` 裡，這兩種決定寫進執行它的 commit 訊息，並列在交付報告的 Decisions。只有你能決定的問題，AI 附上建議答案問你：`create-issue` 開 issue 之前在 session 裡問，`build` 貼例外卡問。沒有這種問題時，`create-issue` 不等待，直接開 issue |
+| 釐清需求 | **sharpen**：`create-issue` 每次都執行它。`build` 只在 issue 沒有 `Completion conditions` 時執行它。能從程式碼、文件與慣例得出答案的問題，AI 自己決定。能以實驗定案的問題，AI 做成 prototype 後依結果決定。在 `create-issue` 裡，這兩種決定中會改變你得到的結果的，成為完成條件，issue 會標示它們由 AI 加上。在 `build` 裡，這兩種決定寫進執行它的 commit 訊息，並列在交付報告的 Decisions。只有你能決定的問題，AI 附上建議答案問你：`create-issue` 開 issue 之前在 session 裡問，`build` 貼例外卡問 |
 | 需求與情境 | issue 本文是需求，格式寫在 `skills/create-issue/SKILL.md`。`docs/features/` 每個功能一個檔，記錄使用者看得到的行為與驗收情境。s10x 不寫 `proposal.md`、`design.md`、`tasks.md` |
 | 建立 PR 或 MR、建立 issue | `create-pr`、`create-issue`：skill 只寫內容。s10x 決定送到 GitHub 還是 GitLab，所以這兩個 skill 各只有一份 |
 | 交付報告 | `delivery-report`：開發做完時寫交付報告，當作 PR 說明的主體。報告的讀者是沒參與開發的工程師，主文要能在兩分鐘內讀完。報告的段落寫在 `skills/delivery-report/SKILL.md` |

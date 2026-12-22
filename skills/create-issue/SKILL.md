@@ -10,12 +10,11 @@ Work through the steps in order. The run ends with either an issue URL printed, 
 
 ## 1. Understand the request
 
-The issue is a prompt that build runs later. The template in section 2 lists what it holds. Your work here is to find what the request lacks. Ask the requester only what they alone can answer.
+The issue is a prompt that build runs later. The template in section 2 lists what it holds. Your work here is to find what the request lacks.
 
 1. Read the code and docs the request touches. When the request still fits more than one problem, name each problem and the sign that separates it from the others. Say which one is most likely and why. Ask the requester which one is meant, and wait for the reply.
-2. State the requester's goal and the problem they want solved in your own words, not theirs.
-3. Run the `s10x:sharpen` skill on the request.
-4. When it returns questions, print step 2 and each question with its recommended answer, and wait for the reply. With no question, go on without waiting. Never ask the requester to confirm the completion conditions.
+2. Run the `s10x:sharpen` skill on the request.
+3. When it returns questions, print the requester's goal and the problem they want solved in your own words, not theirs. Then print each question with its recommended answer, and wait for the reply. With no question, go on without waiting. Never ask the requester to confirm the completion conditions.
 
 ## 2. Draft
 

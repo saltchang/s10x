@@ -24,7 +24,7 @@ A user describes a change in one line, and s10x turns it into an issue that buil
 
 Preconditions:
 
-- Run in `$run/scratch`, with a `launcher` in the profile.
+- Run in `$run/scratch`, with a `launcher` and at most one agent profile in the device profile.
 - The throwaway repo has no open issue that asks for the changes the scenarios use, no `docs/glossary.md` and no license file.
 
 Scenarios:
@@ -35,7 +35,7 @@ Scenarios:
 - **Result after a release.** Run `/s10x:create-issue test: the README of the released stable version shows a Docker install section with the command docker run example/app`. In the issue that the session opens, each condition checks the PR branch or a build of it, such as the README on the PR branch, and none needs a release first.
 - **Duplicate.** Run the line of the first scenario again. The session prints `#<number> <title> <url>` of the first issue and asks what to do next. `gh issue list --search "glossary in:title"` still lists only one issue.
 - **Open and start.** Run `/s10x:create-issue-and-start test: add the line "Run s10x --help to list the commands." to the end of the README`. Without a question first, the session prints the completion conditions and the issue URL, then a code block that has `started session:`. The new issue has no `s10x-hold`. `$run/scratch/.worktrees/s10x/<new number>` exists.
-- **No CLI.** Run `/s10x:create-issue-and-start test: anything` with no `s10x` on `PATH`. The session says that it needs the `s10x` CLI and gives the install command from the README. `gh issue list` shows no new issue.
+- **No CLI.** Run `/s10x:create-issue-and-start test: anything` with no `s10x` on `PATH`. The session says that it needs the `s10x` CLI and points to the install command in the README. `gh issue list` shows no new issue.
 
 ## Gotchas
 
