@@ -45,7 +45,7 @@ Paths in this section are relative to the repo's main working tree, even when yo
 
 Make the smallest change that meets the completion conditions. Mark each deliberate simplification that may need work later with a `shortcut:` comment that states its limit.
 
-Make a screen design only when the issue or the feedback asks for one, or when the repo's instructions under `## s10x: build` set one for the screens the issue changes. Otherwise go straight to the production code. A screen is a GUI, or a terminal program that redraws the whole screen. The screen design shows each screen that the issue adds or changes, with made-up data.
+Make a screen design only when the issue or the feedback asks for one, or when the repo's instructions under `## s10x: build` set one for the screens the issue changes. When this issue already has a screen design, feedback that changes the screen also changes the design. Otherwise go straight to the production code. A screen is a GUI, or a terminal program that redraws the whole screen. The screen design shows each screen that the issue adds or changes, with made-up data.
 
 1. Make the screen design in the form those instructions set. When they set no form, make one static page and save a screenshot of the whole page as `.s10x/evidence/<n>/design.png`.
 2. Commit the screen design before any production code. Go on without waiting for approval.
