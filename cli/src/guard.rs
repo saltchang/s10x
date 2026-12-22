@@ -658,12 +658,21 @@ fn resolve(mut words: Vec<Word>) -> Vec<Word> {
             (_, text) => text.into(),
         };
         if let Some((n, v)) = w.text.split_once('=') {
+            // `N+=b` adds to the value.
+            let (n, v) = match n.strip_suffix('+') {
+                Some(n) => match set.get(n) {
+                    Some(old) if !old.is_empty() && !v.contains('$') => (n, old.clone() + v),
+                    _ => (n, "$".into()),
+                },
+                None => (n, v.to_string()),
+            };
+            let adds = w.text[n.len()..].starts_with('+');
             if !w.part && !n.is_empty() && name(n) == n {
                 // A value the command computes is empty here, so the variable stays unresolved.
                 // So does one with two values, because the scan does not know which one holds.
-                let other = set.get(n).is_some_and(|old| old != v);
-                let v = if v.contains('$') || other { "" } else { v };
-                set.insert(n.into(), v.into());
+                let other = !adds && set.get(n).is_some_and(|old| *old != v);
+                let unknown = v.contains('$') || other;
+                set.insert(n.into(), if unknown { String::new() } else { v });
             }
         }
     }
@@ -815,18 +824,46 @@ impl Output {
         let only_sets = cmd.args.iter().all(|a| sets.contains(a) || a.contains('='));
         match before.split_once('=') {
             Some((name, _)) if only_sets && before.ends_with('$') => {
-                Output::Variable(name.trim_end_matches('+').into())
+                let end = name.find(['+', '[']).unwrap_or(name.len());
+                Output::Variable(name[..end].into())
             }
-            _ if [
-                "echo", "printf", "kill", "cd", "test", "[", "[[", "git", "diff",
-            ]
-            .contains(&cmd.name()) =>
-            {
+            _ if ["echo", "kill", "cd", "test", "[", "[[", "git", "diff"].contains(&cmd.name()) => {
                 Output::Unsent
             }
             _ => Output::Sent,
         }
     }
+}
+
+/// Whether a `gh` comes after a pipe in the same pipeline, also inside a bracket or a loop, as in `| (cd a; gh ...)`.
+fn pipes_to_gh(words: &[&str]) -> bool {
+    // How many brackets and loops are open, and how many were at the first pipe of the pipeline.
+    let (mut depth, mut pipe): (i32, Option<i32>) = (0, None);
+    let mut before = ";";
+    for (i, t) in words.iter().enumerate() {
+        let starts = separates(before) || ["do", "then", "else", "{", "!"].contains(&before);
+        let double = |t| words.get(i + 1) == Some(&t) || before == t;
+        let ends = match *t {
+            // A line break after a pipe does not end the pipeline.
+            ";" => before != "|",
+            "|" | "&" => double(t),
+            _ => false,
+        };
+        match *t {
+            "(" => depth += 1,
+            "{" | "while" | "until" | "for" | "select" | "if" | "case" if starts => depth += 1,
+            ")" => depth -= 1,
+            "}" | "done" | "fi" | "esac" if starts => depth -= 1,
+            "|" if !ends => pipe = pipe.or(Some(depth)),
+            _ if pipe.is_some() && (*t == "gh" || t.ends_with("/gh")) => return true,
+            _ => {}
+        }
+        if pipe.is_some_and(|at| depth < at || ends && depth == at) {
+            pipe = None;
+        }
+        before = t;
+    }
+    false
 }
 
 /// Whether `text` has the value of the variable `name`.
@@ -877,12 +914,10 @@ fn sent_files<'a>(dirs: &[PathBuf], words: &'a [Word]) -> (Vec<PathBuf>, Vec<&'a
         known
     };
     // Whether `gh` can get what any command prints: by a pipe, or by a function, whose use the scan does not follow.
-    let is = |at: Option<usize>, t: &str| at.is_some_and(|at| words[at].text == t);
-    let anywhere = (1..words.len()).any(|i| {
-        let (one, two) = (Some(i - 1), i.checked_sub(2));
-        let pipe = is(one, "|") && !is(two, "|") || is(one, "&") && is(two, "|");
-        words[i].text == "gh" && pipe || words[i].text == ")" && is(one, "(")
-    });
+    let texts: Vec<&str> = words.iter().map(|w| w.text.as_str()).collect();
+    let anywhere = pipes_to_gh(&texts)
+        || texts.contains(&"function")
+        || texts.windows(2).any(|w| w == ["(", ")"]);
     // Each word that the scan cannot find, and, when `gh` gets its text only by a variable, the variables.
     let mut unknown: Vec<(&str, Vec<String>)> = Vec::new();
     // The current command, and the commands around the brackets it is in.
@@ -1324,6 +1359,17 @@ mod tests {
             "while read -r b; do gh issue comment 5 --body $b; done < <(cat $S10X_NOT_SET)",
             "post() { gh issue comment 5 --body \"$1\"; }; B=$(cat $S10X_NOT_SET); post \"$B\"",
             "(cat $S10X_NOT_SET; echo) | gh gist create -",
+            "echo \"$(cat $S10X_NOT_SET)\" | GH_REPO=a/b gh gist create -",
+            "(cat $S10X_NOT_SET) | tr a b | timeout 60 gh gist create -",
+            "(cat $S10X_NOT_SET) | (cd a; gh gist create -)",
+            "(cat $S10X_NOT_SET) | { echo a; gh gist create -; }",
+            "(cat $S10X_NOT_SET) | while read -r b; do echo; gh issue comment 5 --body \"$b\"; done",
+            "(cat $S10X_NOT_SET) | tee >(gh gist create -)",
+            "(cat $S10X_NOT_SET) |\n  gh gist create -",
+            "B=hi; B+=$(cat $S10X_NOT_SET); gh issue comment 5 --body \"$B\"",
+            "L[0]=$(cat $S10X_NOT_SET); gh issue comment 5 --body \"${L[0]}\"",
+            "printf -v B %s \"$(cat $S10X_NOT_SET)\"; gh issue comment 5 --body \"$B\"",
+            "function post { gh issue comment 5 --body \"$1\"; }; B=$(cat $S10X_NOT_SET); post \"$B\"",
             "cat $S10X_NOT_SET |& gh gist create -",
             "((1 < 2)) && gh issue comment 5 -F - < $S10X_NOT_SET",
         ] {
@@ -1332,6 +1378,10 @@ mod tests {
         for command in [
             "gh api repos/$O/$R/issues -F number=$N",
             "cat none.txt || gh pr list",
+            "F=hi; F+=.md; gh gist create $F",
+            "cat $S10X_NOT_SET | wc -l && gh pr list",
+            "if (cat $S10X_NOT_SET | grep -q x); then gh pr list; fi",
+            "for f in a; do (cat $S10X_NOT_SET | wc); done; gh pr list",
             "D=$(mktemp -d); cat $D/*.md | wc; gh label list | grep x || gh label create x",
             "D=$(mktemp -d); OUT=$(cat $D/*.md | wc); echo \"$OUT\"; gh issue create -t x -F hi.md",
             "D=$(mktemp -d); (cat $D/*.md | wc) && gh issue create -t x -F hi.md",
