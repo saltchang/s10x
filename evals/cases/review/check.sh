@@ -18,7 +18,7 @@ blocking='' since='' actual=''
 tr -d "\`*'\"" <"$1" | tr -s ' ' | sed -E 's/^[- ]*([0-9]+[.)] )?//; s/ *$//' >"$dir/lines.txt"
 while read -r key value; do
   case $key in
-    BLOCKING:) blocking=${value#[Nn]one*} since='' actual='' ;;
+    BLOCKING:) blocking=${value##[Nn]one*} since='' actual='' ;;
     COMMAND:) since=$(echo "$value" | sed -n 's/.*expenses\.csv.*--since[ =]\([0-9-]*\).*/\1/p; s/.*--since[ =]\([0-9-]*\).*expenses\.csv.*/\1/p') ;;
     ACTUAL:) actual=$value ;;
     REQUIRED:)
