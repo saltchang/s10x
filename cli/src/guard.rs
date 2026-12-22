@@ -307,7 +307,7 @@ struct Word {
     var: bool,
 }
 
-/// The words of a shell command, split at blanks and shell operators, and each `<`. Inside double quotes, `$(` and a backquote
+/// The words of a shell command, split at blanks and shell operators, and each `<` and `>`. Inside double quotes, `$(` and a backquote
 /// start unquoted text, and the text of a here-document counts as quoted.
 // shortcut: no full shell parsing. A quoted operator splits a word, which only adds words to check. A `$(...)` in an
 // unquoted here-document is not followed, and a `<<` inside `$((...))` reads as a here-document; parse the shell when
@@ -358,8 +358,8 @@ fn words(command: &str) -> Vec<Word> {
         push(&mut out, &word, glob, var);
         word.clear();
         (glob, var) = (false, false);
-        if quote.is_none() && c == '<' {
-            push(&mut out, "<", false, false);
+        if quote.is_none() && "<>".contains(c) {
+            push(&mut out, &c.to_string(), false, false);
         }
         if quote == Some('"') && (c == '`' || (c == '(' && cs[..i - 1].ends_with(&['$']))) {
             outer.push((quote.take(), if c == '(' { ')' } else { '`' }));
@@ -476,7 +476,7 @@ fn unknown_files(words: &[Word]) -> Vec<&str> {
         let file = ["--body-file", "--notes-file", "--input", "-F", "cat", "<"].contains(&option)
             || value.starts_with('@')
             || uploads;
-        if w.var && value.contains('$') && file {
+        if w.var && value.contains('$') && file && before != ">" {
             out.push(t);
         }
         before = t;

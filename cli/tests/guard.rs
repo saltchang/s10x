@@ -291,6 +291,7 @@ fn blocks_a_file_whose_name_it_cannot_tell() {
         "gh api repos/$O/$R/issues -F number=$N",
         "gh pr create --title x --body \"$(cat <<'EOF'\nRun cat $FILE\nEOF\n)\"",
         "gh issue comment 7 --body 'Run cat $FILE'",
+        "cat > $S10X_NOT_SET/body.md <<'EOF'\nx\nEOF\ngh gist list >> $S10X_NOT_SET/list",
         "gh issue comment 7 --body \"$S10X_NOT_SET: cat $FILE\"",
     ] {
         assert_eq!(guard(&t, command), "", "{command}");
