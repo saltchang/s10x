@@ -1219,7 +1219,7 @@ fn wait_reports_a_slot_each_time_it_becomes_free() {
     h.add(issue(13, "Thirteen", "o", &[]));
     h.start(&[], &[13]);
     listed_ago(&mut h, 11);
-    let free = "#13: can start but did not start for 11 minutes; max_sessions is 1, and no session takes a slot | next: start the issue\n";
+    let free = "#13: can start but did not start for 11 minutes; max_sessions is 1, and no session takes a slot | next: start the issue when the section \"Advance\" allows it\n";
     assert_eq!(h.wait(), free);
     // Another repo takes the slot before the orchestrator starts the issue.
     other_repo(&mut h, 70);

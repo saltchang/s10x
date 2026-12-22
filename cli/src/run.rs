@@ -743,7 +743,7 @@ impl Run {
         let next = if full {
             "do nothing when this line names sessions and each works normally; otherwise follow the section \"Step in\""
         } else {
-            "start the issue"
+            "start the issue when the section \"Advance\" allows it"
         };
         let line = format!(
             "#{n}: can start but did not start for {minutes} minutes; {slots} | next: {next}"
