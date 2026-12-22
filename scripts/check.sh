@@ -1,5 +1,5 @@
 #!/bin/sh
-# Runs every repo check; see CONTRIBUTING.md. CI also sets PR_TITLE and PR_BODY, and BASE on a push.
+# Runs every repo check; see CONTRIBUTING.md. CI also sets BASE on a push.
 set -u
 cd "$(dirname "$0")/.." || exit 1
 base=${BASE:-origin/main}
