@@ -20,7 +20,7 @@ This leaves the default repo of `gh` in the clone unchanged, so `gh` commands th
 
 ## Run the tests
 
-The `s10x` CLI in `cli/` and the repo checks in `checks/` need the [Rust toolchain](https://www.rust-lang.org/tools/install). `checks/` holds the rule check and the tests of the repo's scripts. s10x does not install it. Build the CLI and run the tests from the repo root:
+The `s10x` CLI in `cli/` and the repo checks in `checks/` need the [Rust toolchain](https://www.rust-lang.org/tools/install). `checks/` holds the rule check and the tests of the repo's scripts. s10x does not install it. On a Mac, the CLI tests also need `python3`. Build the CLI and run the tests from the repo root:
 
 ```sh
 cargo build --manifest-path cli/Cargo.toml
@@ -28,13 +28,13 @@ cargo test --manifest-path cli/Cargo.toml
 cargo test --manifest-path checks/Cargo.toml
 ```
 
-Before you open a pull request, run `git fetch origin`, then every check from the repo root. CI runs the same script on each pull request and on each push to `main`. Commit messages and gitleaks cover the commits in `origin/main..HEAD`. On a push to `main`, CI checks the commits since the previous tip of `main`, unless the push creates or rewrites `main`.
+Before you open a pull request, run `git fetch origin`, then every check from the repo root. CI runs the same script when a pull request opens, on each push to it and on each push to `main`. On the same events, CI also runs the CLI tests on an Apple Silicon Mac. A separate workflow, `pr-text`, checks the title and the description of a pull request, also after each edit. Commit messages and gitleaks cover the commits in `origin/main..HEAD`. On a push to `main`, CI checks the commits since the previous tip of `main`, unless the push creates or rewrites `main`.
 
 ```sh
 scripts/check.sh
 ```
 
-Install Rust through rustup, which then installs the version in `rust-toolchain.toml`. Also install [ShellCheck](https://github.com/koalaman/shellcheck) 0.10.0, [gitleaks](https://github.com/gitleaks/gitleaks) 8.30.1 and [rumdl](https://github.com/rvben/rumdl) 0.3.10. When a tool is missing, the script fails.
+Install Rust through rustup, which then installs the version in `rust-toolchain.toml`. Also install [ShellCheck](https://github.com/koalaman/shellcheck) 0.10.0, [gitleaks](https://github.com/gitleaks/gitleaks) 8.30.1, [rumdl](https://github.com/rvben/rumdl) 0.3.10 and [jq](https://jqlang.org). When a tool is missing, the script fails.
 
 ## Test a skill
 

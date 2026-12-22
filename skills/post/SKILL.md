@@ -87,7 +87,7 @@ A card is a Gate card or an exception card. An issue comment is a card only when
 - High risk means auth, payments, data migration or public API changes.
 - A reposted card lists only what changed since the previous card, with a blank line after the list. It links to the previous card. These parts still appear in full:
   - the next step;
-  - the link to the screen design;
+  - the link to the screen design, when build made one;
   - the items not tested and the tests after the release;
   - the recommendation;
   - the commit it is based on;

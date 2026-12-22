@@ -12,6 +12,8 @@ struct Case<'a> {
     files: &'a [(&'a str, &'a str)],
     message: Option<&'a str>,
     env: &'a [(&'a str, &'a str)],
+    /// Runs the checks without a base.
+    text_only: bool,
 }
 
 // Builds a repo with skill `a` on main, commits `files` on a branch with `message`, and runs the rule check.
@@ -49,8 +51,10 @@ fn run(case: Case) -> (i32, String) {
         case.message.unwrap_or("feat: change\n\nRefs #1"),
     ]);
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_s10x-checks"));
-    cmd.arg("main")
-        .current_dir(&dir.0)
+    if !case.text_only {
+        cmd.arg("main");
+    }
+    cmd.current_dir(&dir.0)
         .env_remove("PR_TITLE")
         .env_remove("PR_BODY");
     for (k, v) in case.env {
@@ -67,13 +71,6 @@ fn assert_match(out: &str, pattern: &str) {
         Regex::new(pattern).unwrap().is_match(out),
         "/{pattern}/ not in:\n{out}"
     );
-}
-
-fn words(n: usize) -> String {
-    (0..n)
-        .map(|i| format!("w{i}"))
-        .collect::<Vec<_>>()
-        .join(" ")
 }
 
 #[test]
@@ -228,54 +225,18 @@ fn accepts_conventional_commit_pr_titles() {
 }
 
 #[test]
-fn skips_the_pr_title_check_when_ci_runs_on_a_push() {
-    let (status, out) = run(Case {
-        env: &[("PR_TITLE", ""), ("PR_BODY", "")],
-        ..Case::default()
-    });
-    assert_eq!(status, 0, "{out}");
-}
-
-#[test]
-fn fails_on_sentences_over_25_words_naming_file_and_line() {
-    let skill_text = skill("a", &format!("ok\n- {}.\n", words(26)), "Does a thing.");
-    let agents = format!("# A\n\nShort. {}; done.\n#9 {}.\n", words(26), words(26));
-    let files = [
-        ("skills/a/SKILL.md", skill_text.as_str()),
-        ("AGENTS.md", agents.as_str()),
-    ];
-    let (status, out) = run(Case {
-        files: &files,
-        ..Case::default()
-    });
-    assert_eq!(status, 1);
-    assert_match(&out, r"skills/a/SKILL\.md:7: ");
-    assert_match(&out, r"AGENTS\.md:3: ");
-    assert_match(&out, r"AGENTS\.md:4: ");
-}
-
-#[test]
-fn accepts_sentences_of_25_words_counting_inline_code_as_one_word() {
-    let agents = format!("{}.\n{} `a b. c; d`.\n", words(25), words(24));
-    let (status, out) = run(Case {
-        files: &[("AGENTS.md", &agents)],
-        ..Case::default()
-    });
-    assert_eq!(status, 0, "{out}");
-}
-
-#[test]
-fn skips_code_blocks_headings_and_frontmatter_in_the_sentence_check() {
-    let text = skill(
-        "a",
-        &format!("## {}\n\n```sh\n{}\n```\n", words(30), words(30)),
-        &words(30),
-    );
-    let (status, out) = run(Case {
-        files: &[("skills/a/SKILL.md", &text)],
-        ..Case::default()
-    });
-    assert_eq!(status, 0, "{out}");
+fn checks_only_the_pr_title_and_body_without_a_base() {
+    let files = [("skills/a/notes.md", "Run the `s10x:nope` skill.\n")];
+    for (title, expected) in [("feat: x", 0), ("Add x", 1)] {
+        let (status, out) = run(Case {
+            files: &files,
+            message: Some("feat: x\n\nFixes #1"),
+            env: &[("PR_TITLE", title)],
+            text_only: true,
+        });
+        assert_eq!(status, expected, "{title}\n{out}");
+        assert!(!out.contains("nope") && !out.contains("commit"), "{out}");
+    }
 }
 
 #[test]

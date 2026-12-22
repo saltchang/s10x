@@ -24,17 +24,18 @@ if ! git log --format=%s "${last:+$last..}origin/main" | grep -Eq '^(feat|fix)(\
 fi
 
 # Prints none, pending, passed or failed for the newest run of each check on the PR's head commit.
+# None means that the check "checks" has no run: an edit of the PR by hand starts only pr-text.
 # It reads the commit, because gh pr checks leaves out a run started by hand.
 checks() {
   gh api "repos/{owner}/{repo}/commits/$head/check-runs?per_page=100" --jq '
     [.check_runs | group_by(.name)[] | max_by(.id)] |
-    if . == [] then "none"
+    if all(.name != "checks") then "none"
     elif any(.status != "completed") then "pending"
     elif all(.conclusion == "success" or .conclusion == "skipped" or .conclusion == "neutral") then "passed"
     else "failed" end'
 }
 
-# GitHub runs no workflow for a PR that the workflow token opened or updated, so the checks run by hand on its head when it has none.
+# GitHub runs no workflow for a PR that the workflow token opened or updated, so the checks run by hand when its head has no run of them.
 state=$(checks)
 [ "$state" != none ] || gh workflow run checks.yml --ref "$branch"
 tries=0

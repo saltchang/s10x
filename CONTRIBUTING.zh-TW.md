@@ -20,7 +20,7 @@ s10x 是一個附帶 CLI 的 Claude Code plugin。repo 根目錄有 `.claude-plu
 
 ## 執行測試
 
-`cli/` 裡的 `s10x` CLI 與 `checks/` 裡的 repo 檢查需要 [Rust toolchain](https://www.rust-lang.org/tools/install)。`checks/` 放規則檢查與 repo 腳本的測試。s10x 不會幫你安裝 Rust。在 repo 根目錄編譯 CLI 並執行測試：
+`cli/` 裡的 `s10x` CLI 與 `checks/` 裡的 repo 檢查需要 [Rust toolchain](https://www.rust-lang.org/tools/install)。`checks/` 放規則檢查與 repo 腳本的測試。s10x 不會幫你安裝 Rust。在 Mac 上，CLI 的測試還需要 `python3`。在 repo 根目錄編譯 CLI 並執行測試：
 
 ```sh
 cargo build --manifest-path cli/Cargo.toml
@@ -28,13 +28,13 @@ cargo test --manifest-path cli/Cargo.toml
 cargo test --manifest-path checks/Cargo.toml
 ```
 
-開 pull request 前，先執行 `git fetch origin`，再在 repo 根目錄執行所有檢查。CI 在每個 pull request 與每次推送到 `main` 時執行同一個腳本。commit 訊息與 gitleaks 檢查 `origin/main..HEAD` 的 commit。推送到 `main` 時，CI 檢查 `main` 上一個最新 commit 之後的 commit，除非這次推送建立或改寫 `main`。
+開 pull request 前，先執行 `git fetch origin`，再在 repo 根目錄執行所有檢查。CI 在 pull request 開啟時、每次推送到 pull request 時與每次推送到 `main` 時執行同一個腳本。在相同的時機，CI 也在 Apple Silicon Mac 上執行 CLI 的測試。另一個 workflow `pr-text` 檢查 pull request 的標題與說明，每次編輯後也會檢查。commit 訊息與 gitleaks 檢查 `origin/main..HEAD` 的 commit。推送到 `main` 時，CI 檢查 `main` 上一個最新 commit 之後的 commit，除非這次推送建立或改寫 `main`。
 
 ```sh
 scripts/check.sh
 ```
 
-用 rustup 安裝 Rust，rustup 會安裝 `rust-toolchain.toml` 指定的版本。另外安裝 [ShellCheck](https://github.com/koalaman/shellcheck) 0.10.0、[gitleaks](https://github.com/gitleaks/gitleaks) 8.30.1 與 [rumdl](https://github.com/rvben/rumdl) 0.3.10。缺少任一個工具時，腳本會失敗。
+用 rustup 安裝 Rust，rustup 會安裝 `rust-toolchain.toml` 指定的版本。另外安裝 [ShellCheck](https://github.com/koalaman/shellcheck) 0.10.0、[gitleaks](https://github.com/gitleaks/gitleaks) 8.30.1、[rumdl](https://github.com/rvben/rumdl) 0.3.10 與 [jq](https://jqlang.org)。缺少任一個工具時，腳本會失敗。
 
 ## 測試 skill
 

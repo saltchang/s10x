@@ -2,7 +2,7 @@ mod common;
 use common::{calls, fake_tools, repo_root, TempDir};
 use std::{os::unix::fs::symlink, process::Command};
 
-const TOOLS: [&str; 5] = ["git", "cargo", "rumdl", "shellcheck", "gitleaks"];
+const TOOLS: [&str; 6] = ["git", "cargo", "rumdl", "shellcheck", "gitleaks", "jq"];
 
 // Runs check.sh with only fake `tools` (plus dirname and xargs) on PATH.
 fn run(tools: &[&str], failing: &[&str]) -> (i32, String, Vec<String>) {
