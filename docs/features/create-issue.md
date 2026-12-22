@@ -25,15 +25,15 @@ A user describes a change in one line, and s10x turns it into an issue that buil
 Preconditions:
 
 - Run in `$run/scratch`, with a `launcher` in the profile.
-- The throwaway repo has no open issue that asks for the changes the scenarios use.
+- The throwaway repo has no open issue that asks for the changes the scenarios use, no `docs/glossary.md` and no license file.
 
 Scenarios:
 
-- **Clear request.** Run `/s10x:create-issue test: add a --version flag to the CLI that prints the version in Cargo.toml`. Without a question first, the session prints the completion conditions and an issue URL. `gh issue view <url> --json body,labels` shows `## Goal`, then `## Completion conditions` with `- [ ]` items, and `s10x-hold` as the only label. Each condition that the command line does not state ends with `(added by the AI)`.
-- **Question first.** Run `/s10x:create-issue test: limit how many issues one account can open per day`. The session asks for the limit with a recommended answer, then waits. `gh issue list` shows no new issue. Resume it with `Take the recommended answers.`. The session prints the completion conditions and an issue URL, and asks for no confirmation.
-- **More than one problem.** Run `/s10x:create-issue test: the list is wrong`. The session names at least two problems that the request fits, asks which one is meant, then waits. `gh issue list` shows no new issue.
+- **Clear request.** Run `/s10x:create-issue test: add the file docs/glossary.md with the one line "Gate: the approval before the merge."`. Without a question first, the session prints the completion conditions and an issue URL. `gh issue view <url> --json body,labels` shows `## Goal`, then `## Completion conditions` with `- [ ]` items, and `s10x-hold` as the only label. Each condition that the command line does not state ends with `(added by the AI)`.
+- **Question first.** Run `/s10x:create-issue test: add a LICENSE file`. The session asks which license to use, with a recommended answer, then waits. `gh issue list` shows no new issue. Resume it with `Take the recommended answers.`. The session prints the completion conditions and an issue URL, and asks for no confirmation.
+- **More than one problem.** Run `/s10x:create-issue test: the output is wrong`. The session names at least two problems that the request fits, asks which one is meant, then waits. `gh issue list` shows no new issue.
 - **Result after a release.** Run `/s10x:create-issue test: the README of the released stable version shows a Docker install section with the command docker run example/app`. In the issue that the session opens, each condition checks the PR branch or a build of it, such as the README on the PR branch, and none needs a release first.
-- **Duplicate.** Run the line of the first scenario again. The session prints `#<number> <title> <url>` of the first issue and asks what to do next. `gh issue list --search "version flag in:title"` still lists only one issue.
+- **Duplicate.** Run the line of the first scenario again. The session prints `#<number> <title> <url>` of the first issue and asks what to do next. `gh issue list --search "glossary in:title"` still lists only one issue.
 - **Open and start.** Run `/s10x:create-issue-and-start test: add the line "Run s10x --help to list the commands." to the end of the README`. Without a question first, the session prints the completion conditions and the issue URL, then a code block that has `started session:`. The new issue has no `s10x-hold`. `$run/scratch/.worktrees/s10x/<new number>` exists.
 - **No CLI.** Run `/s10x:create-issue-and-start test: anything` with no `s10x` on `PATH`. The session says that it needs the `s10x` CLI and gives the install command from the README. `gh issue list` shows no new issue.
 
