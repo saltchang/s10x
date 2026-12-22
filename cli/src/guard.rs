@@ -124,6 +124,10 @@ fn content(f: &Path) -> R<Vec<u8>> {
     Ok(bytes)
 }
 
+/// The `git log` options that keep the user's git config from hiding text: gitleaks cannot read a coloured diff, and a
+/// text conversion changes what it reads.
+const DIFF: &str = "--text --no-color --no-ext-diff --no-textconv";
+
 /// Scans the commits that the `git log` arguments `revs` select: with gitleaks, which reads the diffs of files, then the
 /// text it leaves out.
 fn scan_commits(dir: &Path, revs: &str) -> R<()> {
@@ -133,7 +137,7 @@ fn scan_commits(dir: &Path, revs: &str) -> R<()> {
         "--no-color",
         "--redact",
         "-v",
-        &format!("--log-opts=--text {revs}"),
+        &format!("--log-opts={DIFF} {revs}"),
     ];
     gitleaks(dir, &args, b"")?;
     let args = ["stdin", "--no-banner", "--no-color", "--redact", "-v"];
@@ -144,9 +148,9 @@ fn scan_commits(dir: &Path, revs: &str) -> R<()> {
 /// parent, and the added lines in UTF-16, without their zero bytes.
 fn left_out(dir: &Path, revs: &str) -> R<Vec<u8>> {
     let mut child = Command::new("git")
-        .args(["log", "-p", "--cc", "-U0", "--text", "--no-color"])
-        .args(["--no-ext-diff", "--no-textconv", "--format=%x01%n%B"])
-        .args(revs.split(' '))
+        // Each line of a message starts with a blank, so none reads as the start of a diff.
+        .args(["log", "-p", "--cc", "-U0", "--format=%x01%n%w(0,1,1)%B"])
+        .args(DIFF.split(' ').chain(revs.split(' ')))
         .current_dir(dir)
         .stdout(Stdio::piped())
         .spawn()
@@ -167,9 +171,7 @@ fn left_out(dir: &Path, revs: &str) -> R<Vec<u8>> {
             merge = !line.starts_with(b"diff --git ");
         } else if message || merge && line.starts_with(b"++") {
             out.extend(&line);
-        } else if line.starts_with(b"+")
-            && line.iter().filter(|b| **b == 0).count() * 3 >= line.len()
-        {
+        } else if line.starts_with(b"+") && has_utf16_ascii(&line) {
             out.extend(line.iter().filter(|b| **b != 0));
         }
         line.clear();
@@ -210,6 +212,15 @@ pub fn pre_push() -> R<()> {
         _ => format!("{} --not --remotes", ids.join(" ")),
     };
     scan_commits(&dir, &revs).map_err(|e| format!("{LEAK} the commits to push: {e}"))
+}
+
+/// Whether `line` holds at least 8 ASCII characters in a row in UTF-16, as every token does.
+fn has_utf16_ascii(line: &[u8]) -> bool {
+    line.windows(16).any(|w| {
+        let zeros = |from: usize| w.iter().skip(from).step_by(2).all(|b| *b == 0);
+        let none = |from: usize| w.iter().skip(from).step_by(2).all(|b| *b != 0);
+        zeros(0) && none(1) || none(0) && zeros(1)
+    })
 }
 
 /// The git pre-push hook that `s10x init` writes.
@@ -303,27 +314,35 @@ struct Word {
     text: String,
     /// It holds a glob character or a brace outside quotes, the only place where the shell expands one.
     glob: bool,
-    /// The shell expands a `$` in it, and it is not a part of a longer quoted text.
+    /// The shell expands a `$` in it.
     var: bool,
+    /// It is only a part of a quoted text, or it is text of a here-document.
+    part: bool,
 }
 
-/// The words of a shell command, split at blanks and shell operators, and each `<` and `>`. Inside double quotes, `$(` and a backquote
-/// start unquoted text, and the text of a here-document counts as quoted.
-// shortcut: no full shell parsing. A quoted operator splits a word, which only adds words to check. A `$(...)` in an
-// unquoted here-document is not followed, and a `<<` inside `$((...))` reads as a here-document; parse the shell when
-// such commands matter.
+const OPERATORS: &str = "|;&()<>`";
+
+/// The words of a shell command, and each operator outside quotes; a line break is a `;`. A quoted text with blanks or
+/// operators is one word, followed by its parts, because the text can be a command, as in `sh -c '...'`. Inside double
+/// quotes, `$(` and a backquote start unquoted text. A word with such a substitution ends in `$` where that starts.
+// shortcut: no full shell parsing. A `$(...)` in an unquoted here-document is not followed, and a `<<` inside
+// `$((...))` reads as a here-document; parse the shell when such commands matter.
 fn words(command: &str) -> Vec<Word> {
     let cs: Vec<char> = command.chars().chain([' ']).collect();
     let mut out = Vec::new();
-    let push = |out: &mut Vec<Word>, word: &str, glob: bool, var: bool| {
-        let text = word.trim_end_matches('$').to_string();
+    let push = |out: &mut Vec<Word>, text: &str, glob: bool, var: bool, part: bool| {
         if !text.is_empty() {
-            out.push(Word { text, glob, var });
+            out.push(Word {
+                text: text.into(),
+                glob,
+                var,
+                part,
+            });
         }
     };
-    let (mut word, mut glob, mut quote) = (String::new(), false, None);
-    // Whether the word has a `$` that the shell expands, and whether it started inside a quoted text.
-    let (mut var, mut inner) = (false, false);
+    let (mut word, mut glob, mut var, mut quote) = (String::new(), false, false, None);
+    // The quoted text so far, up to its last blank or operator, and the place of its first part in `out`.
+    let (mut whole, mut start) = (String::new(), 0);
     // The quote that a `$(` or a backquote inside double quotes left, with the character that restores it.
     let mut outer: Vec<(Option<char>, char)> = Vec::new();
     // The delimiters of the here-documents whose text starts at the next line.
@@ -349,19 +368,49 @@ fn words(command: &str) -> Vec<Word> {
             quote = None;
             continue;
         }
-        if !c.is_whitespace() && !"|;&()<>`".contains(c) {
+        if !c.is_whitespace() && !OPERATORS.contains(c) {
             glob |= quote.is_none() && "*?[{".contains(c);
-            var |= c == '$' && quote != Some('\'') && !inner;
+            var |= c == '$' && quote != Some('\'');
             word.push(c);
             continue;
         }
-        push(&mut out, &word, glob, var);
-        word.clear();
-        (glob, var) = (false, false);
-        if quote.is_none() && "<>".contains(c) {
-            push(&mut out, &c.to_string(), false, false);
+        let substitution =
+            quote == Some('"') && (c == '`' || (c == '(' && cs[..i - 1].ends_with(&['$'])));
+        if substitution && c == '`' {
+            word.push('$');
+            var = true;
         }
-        if quote == Some('"') && (c == '`' || (c == '(' && cs[..i - 1].ends_with(&['$']))) {
+        if whole.is_empty() {
+            start = out.len();
+        }
+        let quoted = quote.is_some() && !substitution;
+        push(&mut out, &word, glob, var, quoted || !whole.is_empty());
+        whole += &word;
+        word.clear();
+        if quoted {
+            whole.push(c);
+            continue;
+        }
+        if out.get(start).is_some_and(|w| w.part) {
+            let text = std::mem::take(&mut whole);
+            let part = false;
+            out.insert(
+                start,
+                Word {
+                    text,
+                    glob,
+                    var,
+                    part,
+                },
+            );
+        }
+        whole.clear();
+        (glob, var) = (false, false);
+        if c == '\n' || OPERATORS.contains(c) {
+            let c = if c == '\n' { ';' } else { c };
+            push(&mut out, &c.to_string(), false, false, false);
+        }
+        if substitution {
             outer.push((quote.take(), if c == '(' { ')' } else { '`' }));
         } else if quote.is_none() && outer.last().is_some_and(|o| o.1 == c) {
             quote = outer.pop().and_then(|o| o.0);
@@ -380,7 +429,7 @@ fn words(command: &str) -> Vec<Word> {
             let mut d = String::new();
             while let Some(&c) = cs
                 .get(i)
-                .filter(|c| !c.is_whitespace() && !"|;&()<>`".contains(**c))
+                .filter(|c| !c.is_whitespace() && !OPERATORS.contains(**c))
             {
                 if !"'\"\\".contains(c) {
                     d.push(c);
@@ -400,13 +449,12 @@ fn words(command: &str) -> Vec<Word> {
                     if line.trim_start_matches('\t') == d {
                         break;
                     }
-                    for w in line.split(|c: char| c.is_whitespace() || "|;&()<>`".contains(c)) {
-                        push(&mut out, w, false, false);
+                    for w in line.split(|c: char| c.is_whitespace() || OPERATORS.contains(c)) {
+                        push(&mut out, w, false, false, true);
                     }
                 }
             }
         }
-        inner = quote.is_some();
     }
     out
 }
@@ -453,7 +501,7 @@ fn resolve(mut words: Vec<Word>) -> Vec<Word> {
         }
         w.text = out + rest;
         if let Some((n, v)) = w.text.split_once('=') {
-            if !n.is_empty() && name(n) == n {
+            if !w.part && !n.is_empty() && name(n) == n {
                 // A value the command computes is empty here, so the variable stays unresolved.
                 let v = if v.contains('$') { "" } else { v };
                 set.insert(n.into(), v.into());
@@ -463,20 +511,65 @@ fn resolve(mut words: Vec<Word>) -> Vec<Word> {
     words
 }
 
-/// The words in the place of a file whose name holds a variable that `resolve` does not know.
+/// The words in the place of a file whose name holds a variable or a `{1..3}` that the scan does not follow.
 // shortcut: it knows the options and commands below; add the others that send a file when such commands matter.
 fn unknown_files(words: &[Word]) -> Vec<&str> {
-    let has = |t: &str| words.iter().any(|w| w.text == t);
-    let uploads = has("gist") || has("release") && has("upload");
-    let mut before = "";
+    let mut before = ";";
+    // What the current command is: `cat` or alike, `grep`, whose `-F` takes no file, or one that uploads the files it
+    // names, with how many names come before the first file.
+    let (mut reads, mut greps, mut uploads) = (false, false, None);
     let mut out = Vec::new();
-    for w in words {
+    for w in words.iter().filter(|w| !w.part) {
         let t = w.text.as_str();
-        let (option, value) = t.split_once('=').unwrap_or((before, t));
-        let file = ["--body-file", "--notes-file", "--input", "-F", "cat", "<"].contains(&option)
-            || value.starts_with('@')
-            || uploads;
-        if w.var && value.contains('$') && file && before != ">" {
+        if ["|", ";", "&", "(", ")", "`"].contains(&t) {
+            (reads, greps) = (false, false);
+            if ["|", ";", "&"].contains(&t) {
+                uploads = None;
+            }
+            before = t;
+            continue;
+        }
+        if ["|", ";", "&", "(", "`"].contains(&before) {
+            reads = ["cat", "head", "tail"].contains(&t);
+            greps = t == "grep";
+        }
+        // The value of an option is no file, except for the options below.
+        let named = !t.starts_with('-')
+            && before != ">"
+            && (!before.starts_with('-')
+                || before.contains('=')
+                || before[1..].bytes().all(|b| b.is_ascii_digit())
+                || [
+                    "--",
+                    "--public",
+                    "-p",
+                    "--draft",
+                    "--prerelease",
+                    "--latest",
+                    "--clobber",
+                ]
+                .contains(&before));
+        let (flag, arg) = match t.strip_prefix("-F") {
+            Some(arg) if !arg.is_empty() => ("-F", arg),
+            _ => (before, t),
+        };
+        let (option, value) = arg.split_once('=').unwrap_or((flag, arg));
+        let mut file = ["--body-file", "--notes-file", "--input", "--add", "<"].contains(&option)
+            || option == "-F" && !greps
+            || ["-F", "--field"].contains(&flag) && value.starts_with('@')
+            || reads && named;
+        match &mut uploads {
+            Some(0) => file |= named,
+            Some(skip) if named => *skip -= 1,
+            _ => {}
+        }
+        match (before, t) {
+            ("gist", "create") => uploads = Some(0),
+            ("release", "create" | "upload") => uploads = Some(1),
+            _ => {}
+        }
+        let range = w.glob && value.contains('{') && value.contains("..");
+        if file && (w.var && value.contains('$') || range) {
             out.push(t);
         }
         before = t;
@@ -499,7 +592,7 @@ fn dirs(cwd: &Path, words: &[String]) -> Vec<PathBuf> {
         }
         let target = words[i + 1..].iter().find(|a| !a.starts_with('-'));
         let next = match target.map(String::as_str) {
-            None | Some("~") => home.clone(),
+            None | Some("~" | "|" | ";" | "&" | "(" | ")" | "<" | ">" | "`") => home.clone(),
             Some(t) => match t.strip_prefix("~/") {
                 Some(rest) => home.join(rest),
                 None => here.join(t),
@@ -537,7 +630,7 @@ fn files(dir: &Path, words: &[Word]) -> Vec<PathBuf> {
 }
 
 /// The words that the braces in `word` stand for, as `{a,b}.md` stands for `a.md` and `b.md`.
-// shortcut: no nested braces and no `{1..3}`; add them when such commands matter.
+// shortcut: no nested braces; add them when such commands matter.
 fn braces(word: &str) -> Vec<String> {
     let parts = word.split_once('{').and_then(|(head, rest)| {
         let (list, tail) = rest.split_once('}')?;
@@ -557,28 +650,33 @@ fn braces(word: &str) -> Vec<String> {
 }
 
 /// The paths a word names under `dir`: the word itself, or, when `glob` is set, the files its glob matches.
-// shortcut: only the last path component may hold a glob, which covers the files the skills post.
 fn expand(dir: &Path, word: &str, glob: bool) -> Vec<PathBuf> {
-    let path = dir.join(word);
-    let name = path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or_default();
-    if !glob || !name.contains(['*', '?', '[']) {
-        return vec![path];
+    if !glob {
+        return vec![dir.join(word)];
     }
-    let parent = path.parent().unwrap_or(dir);
-    let Ok(entries) = fs::read_dir(parent) else {
-        return Vec::new();
+    let root = if word.starts_with('/') {
+        Path::new("/")
+    } else {
+        dir
     };
-    entries
-        .flatten()
-        .filter(|e| {
-            let n = e.file_name().to_string_lossy().into_owned();
-            (name.starts_with('.') || !n.starts_with('.')) && matches(name.as_bytes(), n.as_bytes())
-        })
-        .map(|e| e.path())
-        .collect()
+    let mut paths = vec![root.to_path_buf()];
+    for part in word.split('/').filter(|p| !p.is_empty()) {
+        if !part.contains(['*', '?', '[']) {
+            paths.iter_mut().for_each(|p| p.push(part));
+            continue;
+        }
+        let entries = paths.iter().filter_map(|p| fs::read_dir(p).ok()).flatten();
+        paths = entries
+            .flatten()
+            .filter(|e| {
+                let n = e.file_name().to_string_lossy().into_owned();
+                (part.starts_with('.') || !n.starts_with('.'))
+                    && matches(part.as_bytes(), n.as_bytes())
+            })
+            .map(|e| e.path())
+            .collect();
+    }
+    paths
 }
 
 /// Whether `name` matches the shell pattern `pat`, with `*`, `?` and `[...]` (`!` or `^` negates a class).

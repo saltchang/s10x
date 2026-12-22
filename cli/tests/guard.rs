@@ -243,11 +243,18 @@ fn blocks_a_file_it_cannot_scan() {
 fn scans_a_file_named_as_the_shell_expands_it() {
     let t = repo();
     t.write("body.md", &format!("key {}\n", token()));
+    t.write("my body.md", &format!("key {}\n", token()));
+    t.write("my dir/sub.md", &format!("key {}\n", token()));
     let home = t.repo.display().to_string();
     for command in [
         "D=.; gh gist create \"$D/body.md\"",
         "gh gist create \"$PWD/body.md\"",
         "gh gist create {other,body}.md",
+        "gh gist create \"my body.md\"",
+        "F='my body.md'; gh pr create --title x --body-file=\"$F\"",
+        "sh -c 'gh gist create body.md'",
+        "cd 'my dir' && gh gist create ../body.md",
+        "gh gist create m*/s?b.md",
         &format!("export D={home} && gh pr create --body-file ${{D}}/body.md"),
     ] {
         let out = guard(&t, command);
@@ -280,6 +287,12 @@ fn blocks_a_file_whose_name_it_cannot_tell() {
         "gh api x -F body=@$S10X_NOT_SET",
         "gh issue comment 7 --body-file - < $S10X_NOT_SET",
         "for f in a b; do gh gist create $f; done",
+        "gh pr create --body-file \"$(git rev-parse --show-toplevel)/body.md\"",
+        "gh pr create --body-file \"my $S10X_NOT_SET.md\"",
+        "gh pr create -F$S10X_NOT_SET/body.md",
+        "gh release create v1 --title \"$T\" $S10X_NOT_SET/a.md",
+        "gh issue comment 7 --body \"$(head -5 $S10X_NOT_SET)\"",
+        "gh gist create body{1..2}.md",
     ] {
         let out = guard(&t, command);
         assert!(
@@ -291,6 +304,11 @@ fn blocks_a_file_whose_name_it_cannot_tell() {
         "gh api repos/$O/$R/issues -F number=$N",
         "gh pr create --title x --body \"$(cat <<'EOF'\nRun cat $FILE\nEOF\n)\"",
         "gh issue comment 7 --body 'Run cat $FILE'",
+        "TAG=$(git describe); gh release upload \"$TAG\" hi.md",
+        "gh release create \"$TAG\" --title \"$TAG\" --notes \"cat $x\"",
+        "gh gist list --limit $N",
+        "gh pr diff 5 | grep -F $UNK",
+        "gh gist create hi.md --desc \"@bob costs $x\"",
         "cat > $S10X_NOT_SET/body.md <<'EOF'\nx\nEOF\ngh gist list >> $S10X_NOT_SET/list",
         "gh issue comment 7 --body \"$S10X_NOT_SET: cat $FILE\"",
     ] {
@@ -407,6 +425,14 @@ fn a_push_in_a_script_is_scanned() {
         assert!(!ok && out.contains("s10x blocked this push"), "{out}");
         assert!(!out.contains(&token()), "{out}");
     }
+    // The user's git config does not hide a leak.
+    for (key, value) in [("color.ui", "always"), ("diff.x.textconv", "echo hidden #")] {
+        t.write(".git/info/attributes", "* diff=x\n");
+        t.sh(&t.repo, &format!("git config {key} '{value}'"));
+        assert!(!push(&t, "origin leak").0, "{key}");
+        assert!(denied(&guard(&t, "git push origin leak")), "{key}");
+        t.sh(&t.repo, &format!("git config --unset {key}"));
+    }
     // A leak on another branch does not stop a push that leaves it out.
     let (ok, out) = push(&t, "origin clean");
     assert!(ok, "{out}");
@@ -448,9 +474,16 @@ fn a_push_is_scanned_for_what_a_plain_diff_leaves_out() {
         .chain(line.encode_utf16())
         .flat_map(u16::to_le_bytes)
         .collect();
+    let cjk: Vec<u8> = "\u{4e2d}"
+        .repeat(120)
+        .encode_utf16()
+        .chain(line.encode_utf16())
+        .flat_map(u16::to_le_bytes)
+        .collect();
     let nul = [b"a\0b\n", line.as_bytes()].concat();
     for (branch, attributes, bytes) in [
         ("utf16", "", utf16),
+        ("cjk", "", cjk),
         ("nul", "", nul),
         ("attr", "k -diff\n", line.clone().into_bytes()),
     ] {
@@ -465,7 +498,7 @@ fn a_push_is_scanned_for_what_a_plain_diff_leaves_out() {
     }
     t.sh(
         &t.repo,
-        &format!("git checkout -q main && git checkout -qb message && git commit -q --allow-empty -m '{}'", line.trim()),
+        &format!("git checkout -q main && git checkout -qb message && git commit -q --allow-empty -m x -m 'diff --git a\n{}'", line.trim()),
     );
     assert!(!push(&t, "origin message").0);
     // A leak that a merge commit adds; then a clean merge of a leak that the remote already has.

@@ -6,14 +6,14 @@ The scan does not see these:
 
 - A `gh` command inside a script. The plugin's hook reads only the words of the command that Claude Code runs, and git has no hook for `gh`.
 - A file that the same command writes before `gh` reads it.
-- The text inside a compressed file, and the message of an annotated tag.
+- The text inside a compressed file, the message of an annotated tag, and a tag that points to a file instead of a commit.
 - A line of a commit that has a `gitleaks:allow` comment.
 
 ## Sub-features
 
 - `scan-push`: before `git push`, scans the commits that no remote has yet, with their messages and with what a merge commit adds. When git cannot list those commits, it blocks the command.
-- `scan-post`: before a `gh` command, scans the command itself and the files it names, such as `--body-file body.md`, `--body-file=body.md` or `-F body=@body.md`. A glob outside quotes, such as `--body-file b?dy.md` or `gh gist create b?dy.md`, names the files it matches, as the shell expands it. A glob in quoted text, such as `--body '* done'`, names no file.
-- `scan-file`: scans a text file also when it is not UTF-8. It finds a file named with `~`, with braces, or with a variable that the command or the environment sets. It blocks a command that names a file larger than 10 MB, a file it cannot read, or a file through a variable it does not know.
+- `scan-post`: before a `gh` command, scans the command itself and the files it names, such as `--body-file body.md`, `--body-file=body.md` or `-F body=@body.md`. It finds each file as the shell does: with `~`, with a name in quotes, with a glob or braces outside quotes, or with a variable that the command or the environment sets. A glob in quoted text, such as `--body '* done'`, names no file. When a variable it does not know is in the place of a file, it blocks the command.
+- `scan-file`: scans a text file also when it is not UTF-8. It blocks a command that names a file larger than 10 MB, or a file it cannot read.
 - `scan-cd`: when the command changes directory with `cd`, `pushd` or `git -C`, checks each directory it changes to as well as the working directory. A `git push` or `gh` command after `cd <an s10x repo>` is scanned, from any working directory.
 - `scan-missing`: blocks `git push` and `gh` commands when gitleaks is missing, `s10x` is not on `PATH`, `s10x` has no `_guard`, or the hook cannot parse its input. Other commands still run.
 - `scan-pre-push`: the git `pre-push` hook that `s10x init` writes scans each push, also one that a script or a person runs. It scans the commits of that push as `scan-push` does. When the scan fails or `s10x` is not on `PATH`, git sends nothing. A `pre-push` hook that was there before still runs after the scan. When `core.hooksPath` is set, the user adds the scan to their own hook with the line that `s10x doctor` gives.
