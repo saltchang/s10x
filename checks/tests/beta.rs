@@ -3,7 +3,7 @@ use common::{calls, fake_tools, repo_root, TempDir};
 use std::{fs, os::unix::fs::PermissionsExt, process::Command};
 
 /// Runs beta.sh on a repo with a feat commit and an open release PR. The fake `gh` gives the next of
-/// `states` each time the script reads the checks, and refuses the merge until the commit has a status, as the ruleset does.
+/// `states` each time the script reads the checks. A state in JSON goes through the script's own jq filter. It refuses the merge until the commit has a status, as the ruleset does.
 fn beta(states: &str, args: &[&str]) -> (i32, String, Vec<String>) {
     let dir = TempDir::new("beta");
     let (bin, log, left) = (dir.0.join("bin"), dir.0.join("log"), dir.0.join("states"));
@@ -18,7 +18,10 @@ case "$1 $2" in
 "repo view") echo "https://example.com/r" ;;
 "pr merge") [ -e "{status}" ] ;;
 "api repos/{{owner}}/{{repo}}/statuses/abc123") touch "{status}" ;;
-"api "*) head -n 1 "{left}"; [ "$(wc -l < "{left}")" -eq 0 ] || sed -i.bak 1d "{left}" ;;
+"api "*)
+  state=$(head -n 1 "{left}")
+  case $state in {{*) echo "$state" | jq -r "$4" ;; *) echo "$state" ;; esac
+  [ "$(wc -l < "{left}")" -eq 0 ] || sed -i.bak 1d "{left}" ;;
 esac
 "#,
             log = log.display(),
@@ -70,6 +73,19 @@ fn runs_the_checks_by_hand_waits_for_them_and_releases() {
     );
     assert!(ran(&calls, "gh workflow run release.yml"), "{calls:?}");
     assert!(ran(&calls, "gh workflow run canary.yml"), "{calls:?}");
+}
+
+#[test]
+fn runs_the_checks_by_hand_when_the_commit_has_only_other_checks() {
+    let run = |name: &str| {
+        format!(r#"{{"id":1,"name":"{name}","status":"completed","conclusion":"success"}}"#)
+    };
+    let only_text = format!(r#"{{"check_runs":[{}]}}"#, run("pr-text"));
+    let both = format!(r#"{{"check_runs":[{},{}]}}"#, run("pr-text"), run("checks"));
+    let (status, out, calls) = beta(&format!("{only_text} {both}"), &[]);
+    assert_eq!(status, 0, "{out}");
+    assert!(ran(&calls, "gh workflow run checks.yml"), "{calls:?}");
+    assert!(out.contains("beta: merged release PR #7"), "{out}");
 }
 
 #[test]

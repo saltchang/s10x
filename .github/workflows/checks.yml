@@ -2,7 +2,6 @@ name: checks
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, edited]
   push:
     branches: [main]
   # The beta workflow runs the checks on the release PR, which GitHub starts no workflow for.
@@ -11,7 +10,7 @@ on:
 permissions:
   contents: read
 
-# A newer push or edit of the same PR cancels the run it replaces. Each push to main gets its own group, because its run checks only the commits of that push.
+# A newer push to the same PR cancels the run it replaces. Each push to main gets its own group, because its run checks only the commits of that push.
 concurrency:
   group: checks-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
@@ -42,8 +41,6 @@ jobs:
       - name: Run the checks
         run: scripts/check.sh
         env:
-          PR_TITLE: ${{ github.event.pull_request.title }}
-          PR_BODY: ${{ github.event.pull_request.body }}
           # On a push to main, origin/main is HEAD, so check the commits since the previous tip instead.
           # A push that creates main or rewrites it has no previous tip in the history, so it keeps origin/main.
           BASE: ${{ github.event_name == 'push' && !github.event.created && !github.event.forced && github.event.before || 'origin/main' }}

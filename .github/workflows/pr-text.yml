@@ -1,0 +1,28 @@
+name: pr-text
+
+# Checks only a PR's title and description. An edit can fix them, so they have a check of their own: an edit then neither cancels nor hides the result of the checks workflow.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+# A newer push or edit of the same PR cancels the run it replaces.
+concurrency:
+  group: pr-text-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  pr-text:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Check the title and the description
+        run: cargo run --quiet --locked --manifest-path checks/Cargo.toml
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
