@@ -21,7 +21,7 @@ The goal: at any moment, you know within 3 seconds whether anything needs you.
 ### Issues and stages
 
 - **One issue has one branch, one pull request and one Gate, without sub-issues.** You accept the issue as a whole.
-- **`create-issue` does not ask you to confirm the completion conditions.** A clear request would only wait for a confirmation. The issue marks each condition the AI added, so you can check those afterwards.
+- **`create-issue` does not ask you to confirm the completion conditions.** For a clear request, a confirmation only adds a wait. The issue marks each condition the AI added, so you can check those afterwards.
 - **The AI hands off to a new session after a compaction.** After a compaction, the AI easily forgets earlier decisions, stops following rules and drifts from the reply language.
 - **A finished session stays open.** You can look back at what the AI did.
 - **The AI updates one status comment in place.** A new comment for each update would notify you each time.

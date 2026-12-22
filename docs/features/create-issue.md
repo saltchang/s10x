@@ -41,6 +41,6 @@ Scenarios:
 
 - Each scenario opens a real issue in the throwaway repo. At cleanup, close each one as not planned.
 - The AI writes the titles and the conditions. Check the structure and the labels, not the exact words.
-- A closed issue from an earlier run can already record the license as decided. The session can then open the issue in "Question first" without asking, and that run proves nothing. Repeat the scenario with another choice that no issue records.
+- A closed issue from an earlier run can already record the license as decided. The session can then open the issue in "Question first" without asking, and that run proves nothing. Repeat the scenario with `test: translate the README into one more language`, which leaves the language to the requester.
 - Open-and-start starts a real session. End it through the launcher, using the session name it printed.
 - The installed `s10x` can sit in the same directory as tools that the session needs, such as `~/.cargo/bin`. For the no-CLI scenario, build `PATH` only from directories without `s10x`. When the session cannot start without that directory, the scenario fails, with that reason.
