@@ -31,7 +31,6 @@ Scenarios:
 
 - **All pass.** Run `scripts/check.sh`. Each check prints its `== <name>`, and the last line is `all checks passed`. The exit code is `0`.
 - **Skill that does not exist.** Follow "The repo checks" in `verify-s10x`. Standard error has `s10x:nope has no skills/nope/SKILL.md`, and the exit code is `1`.
-- **Long sentence.** In a worktree made the same way, add a sentence of 60 words to `skills/next/SKILL.md` and to `AGENTS.md` instead, then run the rule check. It prints nothing, and the exit code is `0`.
 - **PR title.** Run `PR_TITLE='Add stuff' cargo run --quiet --manifest-path checks/Cargo.toml -- origin/main`. Standard error has `PR title: "Add stuff" is not a Conventional Commit: <type>[(<scope>)][!]: <description>`, and the exit code is `1`.
 - **Closing keyword.** Run the same command with `PR_BODY='Closes #1'` instead. Standard error has `PR body:1: keyword that closes an issue; use Refs #<n>`.
 - **Missing tools.** Link only `git` and `dirname` into `$run/bin`, then run `env PATH="$run/bin" /bin/sh scripts/check.sh`. Standard error is `missing tools: cargo rumdl shellcheck gitleaks`, and the exit code is `1`.
