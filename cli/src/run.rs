@@ -378,8 +378,8 @@ fn around<'a>(text: &'a str, heading: &str, last: bool) -> Option<(&'a str, &'a 
 struct Authorization {
     /// The kinds of card, from the marker.
     reply: Vec<String>,
-    /// The kinds of card, from the line for a reader.
-    shown: Option<String>,
+    /// The kinds of card, from each line for a reader.
+    shown: Vec<String>,
     fix: String,
 }
 
@@ -405,7 +405,8 @@ impl Version {
                 reply: list_of(words.as_deref().unwrap_or_default(), "reply="),
                 shown: head
                     .lines()
-                    .find_map(|l| Some(l.strip_prefix(REPLY_LINE)?.trim().to_string())),
+                    .filter_map(|l| Some(l.strip_prefix(REPLY_LINE)?.trim().to_string()))
+                    .collect(),
                 fix: clean(fix),
             },
             words,
@@ -501,7 +502,6 @@ impl Run {
             Some("s10x cannot read every version of the board body")
         } else if versions
             .iter()
-            .chain([&now])
             .any(|v| v.authorization != first.authorization)
         {
             Some("The authorization in the board body was changed after the run started")

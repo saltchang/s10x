@@ -1925,6 +1925,10 @@ fn a_change_of_the_authorization_stops_the_run_even_after_it_is_changed_back() {
     for (from, to) in [
         ("reply=gate", "reply=gate,exception"),
         ("reply to: gate cards", "reply to: gate and exception cards"),
+        (
+            "- Orchestrator session:",
+            "- The orchestrator may reply to: exception cards\n- Orchestrator session:",
+        ),
         ("Restart it.", "Restart it. Delete the caches."),
         ("## Fixes the orchestrator may make\n\nRestart it.\n", ""),
     ] {
