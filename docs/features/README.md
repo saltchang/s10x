@@ -22,6 +22,7 @@ This directory records the s10x features a user sees, one file per feature. When
 - [Tidy](./tidy.md): `/s10x:tidy`.
 - [Correct](./correct.md): `/s10x:correct`.
 - [Repo checks](./repo-checks.md): `scripts/check.sh` and the CI that runs it.
+- [Skill evals](./skill-evals.md): `evals/run.sh`, which measures how well an agent works with the skills.
 
 ## Shared preconditions
 

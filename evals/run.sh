@@ -46,7 +46,7 @@ trap 'exit 130' INT TERM
 # GH_TOKEN wins over any stored login, so a real gh that the agent finds cannot write either.
 inside() {
   (
-    cd "$box/repo"
+    cd "$box/repo" || exit 2
     unset _ OLDPWD GITHUB_TOKEN GITHUB_ENTERPRISE_TOKEN GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_CONFIG_COUNT
     export PATH="$box/bin:$PATH" GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0
     export GH_TOKEN=none GH_ENTERPRISE_TOKEN=none
@@ -54,7 +54,7 @@ inside() {
   )
 }
 
-# Runs one case once and returns whether it passed. The agent's output and the box stay in the results.
+# Runs one case once and sets result to 0 when it passed. The agent's output and the box stay in the results.
 run_once() {
   version=$1 case_dir=$PWD/evals/cases/$2 out=$results/$1/$2/$3
   mkdir -p "$out"
@@ -81,7 +81,6 @@ run_once() {
   fi
   mv "$box" "$out/box"
   box=
-  return "$result"
 }
 
 agent_failed=0
@@ -96,9 +95,8 @@ for name in $cases; do
     passed=0
     i=1
     while [ "$i" -le "$runs" ]; do
-      if run_once "$version" "$name" "$i"; then
-        passed=$((passed + 1))
-      fi
+      run_once "$version" "$name" "$i"
+      [ "$result" -ne 0 ] || passed=$((passed + 1))
       i=$((i + 1))
     done
     row="$row $(printf '%-12s' "$passed/$runs")"
