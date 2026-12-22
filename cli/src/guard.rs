@@ -370,8 +370,9 @@ fn words(command: &str, whole: &mut bool) -> Vec<Word> {
     let (mut text, mut start) = (String::new(), 0);
     // For each open bracket or backquote, the quote around it and the character that ends it.
     let mut outer: Vec<(Option<char>, char)> = Vec::new();
-    // The delimiters of the here-documents whose text starts at the next line, and whether the shell expands the text.
-    let mut docs: Vec<(String, bool)> = Vec::new();
+    // The delimiters of the here-documents whose text starts at the next line, whether the shell expands the text,
+    // and the place of the `<<` in `out`.
+    let mut docs: Vec<(String, bool, usize)> = Vec::new();
     let mut i = 0;
     while i < cs.len() {
         let c = cs[i];
@@ -469,18 +470,10 @@ fn words(command: &str, whole: &mut bool) -> Vec<Word> {
             let raw: String = cs[i..].iter().take_while(|c| !blank(**c)).collect();
             i += raw.chars().count();
             let name = raw.replace(['\'', '"', '\\'], "");
-            docs.push((name.clone(), name == raw));
+            docs.push((name.clone(), name == raw, out.len() - 1));
         } else if c == '\n' {
-            // Whether a shell runs the text, as in `bash <<EOF` and `cat <<EOF | bash`.
-            let line = out[..out.len() - 1].iter().filter(|w| !w.part);
-            let line = line
-                .rev()
-                .take_while(|w| w.text == "|" || !separates(&w.text));
-            let line: Vec<&Word> = line.collect();
-            let runs = line
-                .split(|w| w.text == "|")
-                .any(|c| c.iter().any(|w| is_shell(&w.text)) && !c.iter().any(|w| w.text == "gh"));
-            for (name, expands) in docs.drain(..) {
+            for (name, expands, at) in docs.drain(..) {
+                let runs = shell_gets(&out, at);
                 let mut body = String::new();
                 let mut ended = false;
                 while i < cs.len() && !ended {
@@ -514,6 +507,7 @@ fn with_inner_commands(list: Vec<Word>, whole: &mut bool) -> Vec<Word> {
     let mut out: Vec<Word> = Vec::new();
     // Whether the current command is a shell, and the text it runs, once an `eval` or a `-c` came.
     let (mut shell, mut posts, mut runs): (bool, bool, Option<String>) = (false, false, None);
+    let mut after_shell = false;
     for w in list {
         let t = w.text.as_str();
         if separates(t) {
@@ -529,8 +523,12 @@ fn with_inner_commands(list: Vec<Word>, whole: &mut bool) -> Vec<Word> {
                 runs = Some(String::new());
             }
             // In `gh issue create --label bash`, it is no shell.
+            if after_shell && is_script(t) {
+                shell = false;
+            }
             posts |= t == "gh";
-            shell |= is_shell(t) && !posts;
+            after_shell = is_shell(t) && !posts;
+            shell |= after_shell;
         }
         out.push(w);
     }
@@ -539,6 +537,42 @@ fn with_inner_commands(list: Vec<Word>, whole: &mut bool) -> Vec<Word> {
         out.extend(with_inner_commands(inner, whole));
     }
     out
+}
+
+/// Whether a shell runs the here-document whose `<<` is at `at`, as in `bash <<EOF` and `cat <<EOF | bash`.
+fn shell_gets(words: &[Word], at: usize) -> bool {
+    // The `&` of `2>&1` ends no command.
+    let ends = |i: &usize| {
+        separates(&words[*i].text)
+            && !(words[*i].text == "&" && *i > 0 && words[*i - 1].text == ">")
+    };
+    let mut start = (0..at).rev().find(ends).map_or(0, |i| i + 1);
+    loop {
+        let end = (start..words.len()).find(ends).unwrap_or(words.len());
+        let command: Vec<&str> = words[start..end]
+            .iter()
+            .filter(|w| !w.part)
+            .map(|w| w.text.as_str())
+            .collect();
+        // In `gh issue create --label bash`, it is no shell. A shell with a script file or a `-c` runs that instead.
+        let shell = command.iter().position(|t| is_shell(t));
+        if let Some(i) = shell.filter(|i| !command[..*i].contains(&"gh")) {
+            let runs_other = command.get(i + 1).is_some_and(|t| is_script(t))
+                || command[i..].iter().any(|t| is_short(t) && t.contains('c'));
+            if !runs_other {
+                return true;
+            }
+        }
+        if words.get(end).is_none_or(|w| w.text != "|") {
+            return false;
+        }
+        start = end + 1;
+    }
+}
+
+/// Whether `t` after the name of a shell is the script it runs, not an option or a redirection.
+fn is_script(t: &str) -> bool {
+    !t.starts_with(['-', '<', '>']) && !t.bytes().all(|b| b.is_ascii_digit())
 }
 
 /// Whether the operator `t` ends a command.
@@ -603,11 +637,14 @@ fn resolve(mut words: Vec<Word>) -> Vec<Word> {
         w.text = out + rest;
         if separates(&w.text) {
             reads = false;
-        } else if reads || ["for", "-v"].contains(&before.as_str()) {
+        } else if reads || ["for", "select", "printf -v"].contains(&before.as_str()) {
             set.insert(w.text.clone(), String::new());
         }
-        reads |= w.text == "read" && !w.part;
-        before.clone_from(&w.text);
+        reads |= !w.part && ["read", "mapfile", "readarray"].contains(&w.text.as_str());
+        before = match (before.as_str(), w.text.as_str()) {
+            ("printf", "-v") => "printf -v".into(),
+            (_, text) => text.into(),
+        };
         if let Some((n, v)) = w.text.split_once('=') {
             if !w.part && !n.is_empty() && name(n) == n {
                 // A value the command computes is empty here, so the variable stays unresolved.
@@ -913,7 +950,7 @@ fn files(dir: &Path, words: &[Word]) -> Vec<PathBuf> {
             texts.into_iter().flat_map(|t| {
                 let value = t.rsplit(['=', '@']).next().unwrap_or_default();
                 // As `-Fbody.md` and, in `gh release`, `body.md#label`, also in a quoted text.
-                let attached = value.split_once('F').filter(|_| is_short(value));
+                let attached = value.split_once(['F', 'T']).filter(|_| is_short(value));
                 let attached = attached.map_or(value, |(_, f)| f);
                 let name = t.split('#').next().unwrap_or_default();
                 [t.as_str(), value, attached, name]
@@ -1104,6 +1141,10 @@ mod tests {
             "su x --command 'gh release upload v1 body.md#Notes'",
             "cat <<'EOF' | bash\ngh gist create b?dy.md\nEOF",
             "bash <<< 'gh gist create b?dy.md'",
+            "bash <<'EOF' > log.txt 2>&1\ngh gist create b?dy.md\nEOF",
+            "bash -s <<'EOF' && echo done\ngh gist create b?dy.md\nEOF",
+            "cat <<'EOF' | bash 2>&1 | tail -5\ngh gist create b?dy.md\nEOF",
+            "gh pr create -t x -dTbody.md",
             "gh release create v1 'my body.md#Notes'",
             "gh pr create --title x --body-file - <<EOF\nIt's $(cat b?dy.md)\nEOF",
             "cd 'my dir' && gh gist create ../body.md",
@@ -1145,6 +1186,8 @@ mod tests {
             "F=hi; for F in body hi; do gh gist create $F.md; done",
             "F=hi.md; while read -r F; do gh gist create $F; done < list",
             "F=hi.md; read -rp 'which one' F; gh gist create $F",
+            "F=hi.md; select F in a b; do gh gist create $F; done",
+            "F=hi.md; mapfile -t F < list; gh gist create $F",
             "F=hi.md; printf -v F %s body.md; gh gist create $F",
             "if a; then F=body.md; else F=hi.md; fi; gh gist create $F",
             "find . -name '*.md' | xargs gh gist create",
@@ -1164,6 +1207,11 @@ mod tests {
             "TAG=$(git describe); gh release upload \"$TAG\" hi.md",
             "gh release create \"$TAG\" --title \"$TAG\" --notes \"cat $x\"",
             "gh gist list --limit $N",
+            "F=hi.md; ls | grep -v F; gh gist create $F",
+            "bash run.sh <<< \"it's\"; gh pr list",
+            "cat > new.md <<'EOF' && bash -n run.sh\nIt's\nEOF\ngh gist create new.md",
+            "bash post.sh 5 <<'EOF'\nIt's\nEOF\ngh pr list",
+            "bash -c 'gh issue comment 5 -F -' <<'EOF'\nIt's\nEOF",
             "gh issue create -t x --label bash --body-file - <<'EOF'\nIt's done\nEOF",
             "gh pr create -t x --template pull_request_template.md",
             "(cd $S10X_NOT_SET/sub && gh pr list)",
