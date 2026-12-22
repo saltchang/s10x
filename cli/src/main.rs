@@ -12,7 +12,6 @@
 mod agent;
 mod checks;
 mod doctor;
-mod evidence;
 mod github;
 mod guard;
 mod inbox;
@@ -29,6 +28,7 @@ mod session;
 mod triage;
 mod update;
 mod util;
+mod verification;
 mod version;
 mod worktree;
 
@@ -213,16 +213,12 @@ enum Cmd {
         #[arg(long)]
         start: bool,
     },
-    #[command(name = "_evidence-publish", hide = true)]
-    EvidencePublish {
+    #[command(name = "_verification-report", hide = true)]
+    VerificationReport {
         #[arg(value_parser = issue_arg)]
         n: String,
-        dir: String,
-    },
-    #[command(name = "_evidence-list", hide = true)]
-    EvidenceList {
-        #[arg(value_parser = issue_arg)]
-        n: String,
+        /// The report to post; without it, print the link of the posted one
+        file: Option<String>,
     },
     #[command(name = "_wait-checks", hide = true)]
     WaitChecks {
@@ -413,8 +409,9 @@ fn main() {
         Cmd::Card { n, skill, file } => here().and_then(|d| issue_ops::card(&d, &n, &skill, &file)),
         Cmd::Reply { n, reply } => here().and_then(|d| issue_ops::reply(&d, &n, &reply.join(" "))),
         Cmd::Issue { n, start } => here().and_then(|d| issue_ops::issue(&d, &n, start)),
-        Cmd::EvidencePublish { n, dir } => here().and_then(|d| evidence::publish(&d, &n, &dir)),
-        Cmd::EvidenceList { n } => here().and_then(|d| evidence::list(&d, &n)),
+        Cmd::VerificationReport { n, file } => {
+            here().and_then(|d| verification::report(&d, &n, file.as_deref()))
+        }
         Cmd::WaitChecks {
             pr,
             timeout,

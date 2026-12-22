@@ -46,6 +46,6 @@ Scenarios:
 
 - An issue comment is not a reply. Only text in the session, or text after `/s10x:next <n>`, counts as a reply.
 - When the account `gh` is signed in as is not an approver, `/s10x:next` stops at the start. With no second account that is not an approver, the not-an-approver scenario fails, with that reason.
-- The session output of the secret-in-the-reply scenario has the fake token. Replace it with `<fake token>` before storing the evidence. Otherwise gitleaks blocks the evidence when it is published.
+- The session output of the secret-in-the-reply scenario has the fake token. Replace it with `<fake token>` before storing the evidence. Otherwise gitleaks blocks the verification report that quotes it.
 - After an option is picked, build does real work on the branch `s10x/<n>`. Once the labels and the reply comment are recorded, end the session. Remove the branch and the PR as `verify-s10x` says.
 - A card file not written from the template still posts, but the session may not read its options. Write it from the template.

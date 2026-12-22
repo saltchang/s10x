@@ -60,15 +60,15 @@ A test resource is anything you create on GitHub only to get evidence. Examples 
 
 Whenever the run ends, delete the directory.
 
-## Evidence
+## Verification report
 
-Publish `.s10x/evidence/<n>/` to the issue's evidence release, a GitHub draft release:
+Post the verification report as a comment on the issue's open PR:
 
 ```sh
-s10x _evidence-publish <n> .s10x/evidence/<n>
+s10x _verification-report <n> .s10x/evidence/<n>/verification-report.md
 ```
 
-Run the command in the foreground and wait for it to exit. The command scans every file with gitleaks first. When it fails, stop and tell the requester what it printed. In cards and the status comment, link to the repo's releases page, `https://<host>/<owner>/<repo>/releases`, never to the evidence release, whose URL can change.
+The command scans the report with gitleaks first. A PR has one report comment: a later report replaces the text of the earlier one. The command prints the comment's URL. When it fails, stop and tell the requester what it printed. In cards and the status comment, link to that URL as the evidence. The other files in `.s10x/evidence/<n>/` stay in the worktree.
 
 ## Cards
 

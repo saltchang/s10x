@@ -81,11 +81,11 @@ Commit when you see fit. Write `Refs #<n>` in each commit message, and the compl
    - When the command, a tool, a dependency or the network is unavailable, post an exception card. Its only option is to rerun once the requester has it ready.
    - Otherwise fix the errors this change causes: those the same command does not report on `origin/<default>`. Run it there in a temporary detached worktree, then remove the worktree. Unless the issue asks for it, never loosen lint: change no lint command, script or config, and add no rule-disabling comment or marker.
    - When only errors the default branch also reports are left, post an exception card. Its options are fixing them too, or leaving them and going on. Recommend the latter. After the requester leaves them, post no such card again while only such errors are left.
-5. Commit and push with the `s10x:post` skill. Run the `s10x:review` skill, then publish `.s10x/evidence/<n>/` with the `s10x:post` skill.
+5. Commit and push with the `s10x:post` skill. Run the `s10x:review` skill, then post the verification report with the `s10x:post` skill.
 6. For content it reports as deletable or mergeable, apply the items that keep the behaviour and stay within the issue's scope.
 7. Fix the blocking problems. For each one, look for the same problem elsewhere. Fix the other problems that need work too. Fix each problem within the issue's scope. Never open an issue.
 8. When you fixed a blocking problem, commit, push with the `s10x:post` skill and return to step 4.
-9. When you changed only other things, commit and push with the `s10x:post` skill. Run the repo's tests and the lint of step 4 again. When the change touches code that a verified completion condition or scenario covers, run the `s10x:review` skill again. Then publish the evidence again with the `s10x:post` skill. A completion condition or scenario that fails there is a blocking problem: return to step 7.
+9. When you changed only other things, commit and push with the `s10x:post` skill. Run the repo's tests and the lint of step 4 again. When the change touches code that a verified completion condition or scenario covers, run the `s10x:review` skill again. Then post the verification report again with the `s10x:post` skill. A completion condition or scenario that fails there is a blocking problem: return to step 7.
 10. Run the `s10x:delivery-report` skill.
 
 ## 5. Sync and post the Gate card
