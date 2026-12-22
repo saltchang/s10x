@@ -53,6 +53,11 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
+      - name: Install gitleaks
+        run: |
+          curl -sSfLo gitleaks.tar.gz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_darwin_arm64.tar.gz
+          echo 'b40ab0ae55c505963e365f271a8d3846efbc170aa17f2607f13df610a9aeb6a5  gitleaks.tar.gz' | shasum -a 256 -c
+          sudo tar -xzf gitleaks.tar.gz -C /usr/local/bin gitleaks
       # --no-fail-fast, so one run shows every test that fails on macOS.
       - name: Run the CLI tests
         run: cargo test --manifest-path cli/Cargo.toml --no-fail-fast

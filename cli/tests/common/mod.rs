@@ -75,6 +75,23 @@ cat "$FAKE/curl.code" 2>/dev/null || printf 204
 "#;
 const GITLEAKS: &str = "#!/bin/sh\necho 8.30.1\n";
 
+/// Turns the `script -q[ef]c <command> <file>` of Linux, which the tests use, into the form macOS takes.
+const MACOS_SCRIPT: &str = r#"#!/bin/sh
+exec /usr/bin/script -qe "$3" /bin/sh -c "$2"
+"#;
+
+/// Puts a `script` that takes Linux's options into the fake tools in `bin` on macOS.
+pub fn script_tool(bin: &Path) {
+    if cfg!(target_os = "macos") {
+        write_tool(&bin.join("script"), MACOS_SCRIPT);
+    }
+}
+
+fn write_tool(p: &Path, body: &str) {
+    fs::write(p, body).unwrap();
+    fs::set_permissions(p, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
 /// A profile with a `launcher`, an `attach` and a `send`, which doctor needs to pass.
 pub const PROFILE: &str =
     "launcher = '{command}'\nattach = 'zmx attach {session}'\nsend = 'cat >/dev/null'\n";
@@ -129,6 +146,7 @@ impl T {
         ] {
             t.tool(name, body);
         }
+        script_tool(&t.root.join("bin"));
         // zmx is not installed unless a test says so.
         t.missing("zmx");
         t.sh(&t.root, "git init -q --bare origin.git && git clone -q https://github.com/o/r.git repo 2>/dev/null && cd repo && echo '# r' > README.md && git add . && git commit -qm init && git push -q origin main");
@@ -151,9 +169,7 @@ impl T {
     }
 
     pub fn tool(&self, name: &str, body: &str) {
-        let p = self.root.join("bin").join(name);
-        fs::write(&p, body).unwrap();
-        fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
+        write_tool(&self.root.join("bin").join(name), body);
     }
 
     /// Makes `name` fail as if it were not installed.
