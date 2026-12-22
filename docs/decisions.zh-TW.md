@@ -1,0 +1,83 @@
+# 決策與 roadmap
+
+[English](decisions.md)
+
+這份文件只放程式碼和 skill 說不出來的內容：核心原則、決策與理由、已知限制、roadmap。[feature file](features/README.md) 說明 s10x 做什麼。[設定](configuration.zh-TW.md)說明 s10x 的設定。設計背後的研究在[研究筆記](ai-development-workflow-research.zh-TW.md)。
+
+## 核心原則
+
+目標：你隨時能在 3 秒內知道有沒有事情需要你。
+
+1. **只把正常路徑做好。** 遇到異常狀況時，AI 停下來用卡片問你。s10x 不為每種狀況各寫一條規則。
+2. **不先寫規格。** issue 就是需求，設計直接寫成程式的結構。
+3. **狀態只放在 issue 和 repo 上。** 產出不會只留在 AI 對話裡或某一台機器上，所以換機器、換 session 都能繼續進行。例外是報告與報告截圖以外的驗證證據，因為它們只用來驗收一次變更。
+4. **你看結果，不看程式碼。** 固定的停頓只有一個：驗收做完的結果。
+5. **你讀卡片，不讀 AI 的對話紀錄。**
+6. **核心不綁環境。** 跟機器、工具或組織有關的設定放在設定檔。
+7. **給人讀的文字依同一套寫作原則撰寫。**
+
+## 決策
+
+### Issue 與階段
+
+- **一張 issue 對應一條 branch、一個 PR，過一次 Gate，不建立 sub-issue。** 你驗收的是整張 issue。
+- **session 被壓縮後，AI 交接給新的 session。** 壓縮後，AI 容易忘記先前的決定、不再遵守規則，回覆語言也會偏離設定。
+- **做完的 session 保持開著。** 你可以回頭看 AI 做了什麼。
+- **AI 就地更新同一則狀態留言。** 每次更新都發新留言時，你每次都會收到通知。
+- **測試的變更由程式計算，不由 AI 計算。** 變更的作者不回報自己改了哪些測試。
+- **上線時，預設 branch 上其他還沒發布的變更一起上線，AI 不另外問你。** 一次 release 不能只挑一張 issue 的變更，而且你已經驗收過其他變更。先前上線失敗留下的變更是例外。
+- **套件更新不經過 s10x。** 套件更新交給 Dependabot 或 Renovate。
+
+### Session
+
+- **s10x 不實作 launcher。** 互動式 session 需要終端機，而每個人提供終端機的方式不同。
+- **指令範本只填入 s10x 自己產生的值。** issue 或回覆的文字放進 shell 指令時，可能會被當成指令執行。
+- **s10x 不設定 AI 工具的權限。** AI 工具自己的設定管理權限。
+- **你自己啟動的 session 不計入 `max_sessions`。** 你已經決定要啟動它。
+
+### Run
+
+- **帶目標的 run 要明確指定模型與 effort。** Claude Code 的預設值可能隨更新改變，在很長的 run 途中也一樣。
+- **issue 等你時，run 保持開著。** 等待不使用 token。
+- **orchestrator 可以回覆的卡片種類在 run 途中不變。** orchestrator 用你的帳號發文，所以 s10x 分不出是它改的還是你改的。
+
+### 安全
+
+- **issue 留言一律不算回覆。** AI 使用你的帳號，所以它可能貼出假冒你的留言。
+- **核准者名單只從預設 branch 讀取。** 否則 PR 可以加入自己的核准者。
+- **常設規則不進 git。** 只有能在這台機器寫檔的人能加規則。
+- **部署和 rollback 只在 CI 執行。** AI 只觸發它們並讀取結果，所以 AI 的環境不需要能寫入正式環境的憑證。不要給它這種憑證。
+- **profile 不放憑證。** 這樣你可以把 profile 放進 dotfiles 同步。推播 webhook 的網址也算憑證，所以放在獨立的檔案。
+- **推播只讀 issue。** 它的 token 只需要讀取權限。兩台機器不小心都推播時，最多就是重複通知。
+
+## 已知限制
+
+- **只回一句「核准」，很容易變成沒有檢查就核准。** s10x 分不出這兩種核准。
+- **規則越多，AI 越不照做。** 加一條規則之前，先看能不能刪一條。
+- **s10x 看不到其他機器上的 session。** 兩台機器可能同時做同一張 issue。commit 衝突時，git 會拒絕後到的 push，但兩邊都可能貼卡。
+- **`needs:human` 不說明由誰處理 issue。** 多人使用同一個 repo 時，你們要自己約定。
+- **s10x 沒有在只能用公司內部模型的 AI 工具上驗證過。** 這類工具能不能載入 skill，目前不知道。
+- **session 異常終止時不會馬上通知你。** 超過 `stale_hours` 後，`s10x inbox` 才把 issue 列為卡住。session 在部署之後、smoke test 之前終止時，s10x 不會發現服務故障。請用你自己的 CI 排程 workflow 監控已部署的服務。
+- **做完的 session 會占用記憶體，直到 s10x 結束它。**
+- **worktree 放在 repo 裡。** AI 在 worktree 工作時，也會讀到主目錄的 `CLAUDE.md` 和 `AGENTS.md`。issue 正在改這些檔時，AI 會同時看到新舊兩版。
+- **Gate 能防止流程出錯，防止不了被劫持的 AI。** build 與 ship 會略過核准者以外的帳號在 issue 上寫的內容。prompt injection 仍然可能經由其他內容（例如 repo 裡的檔案）進到 AI。session 使用你帳號的 token，所以這時 AI 可以假冒你的回覆或直接 merge。分支保護防止不了，因為 AI 和你用同一個帳號。根本解法是 roadmap 列出的身份分離。
+- **s10x 不限制 session 的 token 能存取什麼。** 要減少 AI 被劫持時的損害，請使用只能存取你工作所在 repo 的 token。
+- **CI 只保留一個等候中的上線。** 一次上線正在執行、一次在等候時再觸發，CI 會取消等候中的那一次。被取消的上線，它的 ship 階段會看到 `cancelled`。它的變更有沒有跟著下一次上線，沒有實測。實測紀錄在[設定](configuration.zh-TW.md#ci-如何排隊上線)。
+- **GitHub Free 的私人 repo 不能設分支保護。** 這時 GitHub 不會強制 CI 通過才能 merge。
+
+## Roadmap
+
+這些項目沒有先後順序，也沒有日期：
+
+- GitLab，包含 `glab` 與 GitLab CI。
+- Codex：plugin、用 Codex 啟動 session，以及實測它能不能在不跳過權限詢問的情況下操作 git。Codex 的 session 不支援 Remote Control。
+- Jira、Notion，以及 Backlog.md 這類 local tracker。
+- 一台機器有多個 profile，例如個人和工作各一個。
+- 阻止兩台機器做同一張 issue。
+- 在不屬於 run 的 session，AI 結束前檢查有沒有留下狀態。
+- 你回覆了 issue、但沒有 session 繼續做時，inbox 列出這張 issue。
+- 貼卡後太快核准時，把核准標成未驗證。
+- 額度管理與本機健康檢查排程。
+- 交叉 review：Claude 寫的給 Codex 審，反過來也一樣。
+- Claude Code 雲端 session（它不能完整使用 `gh`），以及不支援 plugin 的 AI 工具。
+- 身份分離：AI 改用沒有核准權限的帳號，你直接在 issue 上回覆核准。

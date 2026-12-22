@@ -24,4 +24,4 @@ Report problems in the `s10x` CLI, the s10x plugin's skills and hooks, `install.
 - s10x accepts a reply or a card from an account that is not an approver.
 - Text in an issue makes a session run a command that the requester did not ask for.
 
-`docs/ai-dev-workflow.md` lists known limits under "Known limits". A known limit is not a vulnerability.
+`docs/decisions.md` lists known limits under "Known limits". A known limit is not a vulnerability.

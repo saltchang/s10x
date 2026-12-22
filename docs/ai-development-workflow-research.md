@@ -2,7 +2,7 @@
 
 [繁體中文](ai-development-workflow-research.zh-TW.md)
 
-> These are research notes written before the design. Where they differ from the plan, [ai-dev-workflow.md](ai-dev-workflow.md) is the one that holds.
+> These are research notes written before the design. Where they differ from [the decisions](decisions.md), the decisions hold.
 
 Checked on 2026-10-29. The "recommendations" below are flow designs derived from the sources. They do not mean that the tools themselves guarantee quality.
 

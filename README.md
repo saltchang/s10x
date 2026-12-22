@@ -4,11 +4,11 @@
 
 s10x is a lightweight AI development workflow for Claude Code and GitHub. You open an issue, and the AI builds it, verifies it on the running app and ships it, with no spec written first. The AI stops only at cards on the issue that need you: one Gate card to accept the result, and an exception card when it cannot decide on its own. The issue holds all state, so the work can go on from any session or machine.
 
-**Status:** s10x is in early development, before version 1.0. It supports Claude Code and GitHub only. Commands, skills and the card format can change between versions. `s10x next` runs only issues an approver opened, and on those issues, build and ship read only what approvers wrote. The AI session uses your own GitHub account, so a prompt injection that reaches the AI can act as you: see "Known limits" in [docs/ai-dev-workflow.md](docs/ai-dev-workflow.md).
+**Status:** s10x is in early development, before version 1.0. It supports Claude Code and GitHub only. Commands, skills and the card format can change between versions. `s10x next` runs only issues an approver opened, and on those issues, build and ship read only what approvers wrote. The AI session uses your own GitHub account, so a prompt injection that reaches the AI can act as you: see "Known limits" in [docs/decisions.md](docs/decisions.md#known-limits).
 
 The name: "Scale Everything 10×" sounds cool, but really, I just wanted to put my name and 10x together.
 
-The design and its reasons are in [docs/ai-dev-workflow.md](docs/ai-dev-workflow.md). To contribute, read [CONTRIBUTING.md](CONTRIBUTING.md). For help, see [SUPPORT.md](SUPPORT.md). To report a security problem, follow [SECURITY.md](SECURITY.md).
+The decisions with their reasons and the roadmap are in [docs/decisions.md](docs/decisions.md). The settings are in [docs/configuration.md](docs/configuration.md). To contribute, read [CONTRIBUTING.md](CONTRIBUTING.md). For help, see [SUPPORT.md](SUPPORT.md). To report a security problem, follow [SECURITY.md](SECURITY.md).
 
 ## Install
 
@@ -194,7 +194,7 @@ reply = ["gate"]
 fix = "Restart the test database."
 ```
 
-[The workflow document](docs/ai-dev-workflow.md#7-inbox-and-push-notifications) describes the run under "A run toward a goal".
+[The feature file](docs/features/run.md) describes what a run does.
 
 ### Measure the flow
 
