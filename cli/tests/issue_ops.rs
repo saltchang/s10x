@@ -18,10 +18,11 @@ case "$1 $2" in
 "api user") cat "$FAKE/login" ;;
 "issue view") cat "$FAKE/labels" ;;
 "label list") cat "$FAKE/repo_labels" 2>/dev/null; true ;;
-"label create"|"issue edit") ;;
+"label create") ;;
+"issue edit") [ ! -f "$FAKE/fail$4" ] || { echo "cannot undo" >&2; exit 1; }; [ ! -f "$FAKE/fail_edit" ] || { echo "cannot edit" >&2; exit 1; } ;;
 "api --paginate") cat "$FAKE/comments" 2>/dev/null; true ;;
-"issue comment") cat "$5" > "$FAKE/posted"; echo "https://github.com/o/r/issues/7#issuecomment-9" ;;
-"api graphql") cat "$FAKE/releases" 2>/dev/null; true ;;
+"issue comment") [ ! -f "$FAKE/fail_comment" ] || { echo "cannot comment" >&2; exit 1; }; cat "$5" > "$FAKE/posted"; echo posted >> "$FAKE/posts"; echo "https://github.com/o/r/issues/7#issuecomment-9" ;;
+"api graphql") [ ! -f "$FAKE/fail_hide" ] || { echo "cannot hide" >&2; exit 1; }; cat "$FAKE/releases" 2>/dev/null; true ;;
 "api -X") [ "$3 $4" = "POST repos/o/r/releases" ] && echo 5; true ;;
 "api repos/o/r/releases/5") printf 'https://github.com/o/r/releases/tag/untagged-1\nhttps://uploads.github.com/repos/o/r/releases/5/assets{?name,label}\n'; cat "$FAKE/assets" 2>/dev/null; true ;;
 *) echo "unexpected: gh $*" >&2; exit 1 ;;
@@ -286,6 +287,69 @@ fn hides_only_earlier_cards_of_the_same_stage_by_an_approver() {
     let hidden = t.gh_log("gh api graphql");
     assert_eq!(hidden.len(), 1, "{hidden:?}");
     assert!(hidden[0].ends_with("id=G2"), "{hidden:?}");
+}
+
+#[test]
+fn a_card_that_cannot_add_needs_human_is_posted_only_by_the_next_run() {
+    let t = T::new();
+    t.repo("", "o");
+    t.set("labels", "stage:building");
+    let f = t.card("🟡 Gate\n");
+    t.set("fail_edit", "");
+    let (ok, out) = t.s10x(&["_card", "7", "build", &f]);
+    assert!(!ok && out.contains("cannot edit"), "{out}");
+    assert!(t.posted().is_none(), "{out}");
+    fs::remove_file(t.fake.join("fail_edit")).unwrap();
+    let (ok, out) = t.s10x(&["_card", "7", "build", &f]);
+    assert!(ok, "{out}");
+    let posts = fs::read_to_string(t.fake.join("posts")).unwrap();
+    assert_eq!(posts, "posted\n", "one new card");
+}
+
+#[test]
+fn a_card_that_cannot_be_posted_leaves_the_labels_as_they_were() {
+    for (labels, removed) in [
+        ("stage:building", true),
+        ("stage:building,needs:human", false),
+    ] {
+        let t = T::new();
+        t.repo("", "o");
+        t.set("labels", labels);
+        t.set("fail_comment", "");
+        let f = t.card("🟡 Gate\n");
+        let (ok, out) = t.s10x(&["_card", "7", "build", &f]);
+        assert!(!ok && out.contains("cannot comment"), "{out}");
+        let edits = t.gh_log("gh issue edit");
+        let last = edits.last().map(String::as_str);
+        let undone = last == Some("gh issue edit 7 --remove-label needs:human");
+        assert_eq!(undone, removed, "{labels}: {edits:?}");
+    }
+}
+
+#[test]
+fn a_card_that_cannot_undo_its_label_says_so() {
+    let t = T::new();
+    t.repo("", "o");
+    t.set("labels", "stage:building");
+    t.set("fail_comment", "");
+    t.set("fail--remove-label", "");
+    let f = t.card("🟡 Gate\n");
+    let (ok, out) = t.s10x(&["_card", "7", "build", &f]);
+    assert!(!ok && out.contains("cannot comment"), "{out}");
+    let undo = "needs:human was not removed from #7 again: cannot undo";
+    assert!(out.contains(undo), "{out}");
+}
+
+#[test]
+fn a_posted_card_succeeds_when_an_earlier_card_cannot_be_hidden() {
+    let t = T::new();
+    t.repo("", "o");
+    t.comments(&[["card", "G1", "o", "<!-- s10x-card stage=build -->"]]);
+    t.set("fail_hide", "");
+    let f = t.card("🟡 Gate again\n");
+    let (ok, out) = t.s10x(&["_card", "7", "build", &f]);
+    assert!(ok, "{out}");
+    assert!(out.contains("an earlier card was not hidden"), "{out}");
 }
 
 #[test]

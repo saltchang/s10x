@@ -1,6 +1,9 @@
 //! `s10x triage`: one round that has the `s10x:triage` skill judge the repo's new issues and starts those that can start.
 //! `s10x triage --dry-run <n>...`: judge the given issues and print the results, writing nothing.
-use crate::{issue_ops::Repo, run, R};
+use crate::{
+    issue_ops::Repo,
+    util::{run, R},
+};
 use serde_json::{json, Value};
 use std::{
     env,
@@ -413,7 +416,7 @@ fn write(ctx: &Ctx, i: &Issue, digest: &str, v: &Verdict) -> R<()> {
     fs::create_dir_all(&state).map_err(|e| e.to_string())?;
     let file = state.join(format!("triage-{}.md", i.number));
     fs::write(&file, &body).map_err(|e| e.to_string())?;
-    let field = format!("body=@{}", crate::path_str(&file)?);
+    let field = format!("body=@{}", crate::util::path_str(&file)?);
     let (host, slug) = (ctx.repo.host.as_str(), ctx.repo.slug.as_str());
     let posted = match ctx.triage_comment(i) {
         Some((c, _)) => {
@@ -529,7 +532,7 @@ fn lock_file() -> R<PathBuf> {
 
 /// The profile's `max_sessions`: how many sessions may work at the same time, 2 by default.
 pub(crate) fn max_sessions() -> R<usize> {
-    let max = crate::profile()?.and_then(|p| p.get("max_sessions")?.as_integer());
+    let max = crate::profile::profile()?.and_then(|p| p.get("max_sessions")?.as_integer());
     Ok(max.unwrap_or(2).max(0) as usize)
 }
 
@@ -555,7 +558,7 @@ pub(crate) struct Running {
 /// The issues across the repo list whose latest session runs on this machine.
 pub(crate) fn running() -> R<Vec<Running>> {
     let mut all = Vec::new();
-    for dir in crate::repo_list_text()
+    for dir in crate::repo::repo_list_text()
         .lines()
         .map(str::trim)
         .filter(|l| !l.is_empty())
@@ -569,25 +572,25 @@ pub(crate) fn running() -> R<Vec<Running>> {
             .filter_map(|e| {
                 let name = e.file_name();
                 let n: u64 = name.to_str()?.strip_suffix(".session")?.parse().ok()?;
-                let (_, session, alive) = crate::sessions(dir, &n.to_string()).pop()?;
+                let (_, session, alive) = crate::session::sessions(dir, &n.to_string()).pop()?;
                 alive.then_some((n, session))
             })
             .collect();
         if sessions.is_empty() {
             continue;
         }
-        let slug = crate::origin(dir)?.1;
+        let slug = crate::github::origin(dir)?.1;
         let started = crate::inbox::started(dir)?;
         for (n, session) in sessions {
-            let unprompted = crate::unprompted_minutes(dir, &session);
+            let unprompted = crate::session::unprompted_minutes(dir, &session);
             let doing = match started.iter().find(|i| i.0 == n) {
                 // A session that received no first prompt does not wait for the requester, even when the card of its issue does.
                 Some((_, _, true)) if unprompted.is_none() => Doing::NoSlot,
                 Some((_, stage, _)) => Doing::Works(stage.clone()),
                 // Closed, or open with no sign that it started.
                 None => {
-                    let line = crate::issue_line(dir, &n.to_string())?;
-                    let [state, _, labels] = crate::issue_fields(&line);
+                    let line = crate::github::issue_line(dir, &n.to_string())?;
+                    let [state, _, labels] = crate::github::issue_fields(&line);
                     let mut labels = labels.split(',');
                     if state == "CLOSED" {
                         Doing::Closed
@@ -598,7 +601,7 @@ pub(crate) fn running() -> R<Vec<Running>> {
                 }
             };
             let doing = match doing {
-                Doing::Works(_) if !crate::started_by_s10x(dir, &session) => Doing::NoSlot,
+                Doing::Works(_) if !crate::session::started_by_s10x(dir, &session) => Doing::NoSlot,
                 Doing::Works(stage) => Doing::Works(unprompted.map_or(stage, |m| {
                     format!("received no first prompt for {m} minutes")
                 })),
@@ -629,25 +632,25 @@ pub(crate) fn slots(running: &[Running]) -> Vec<String> {
 
 /// `s10x triage`: one round in the current repo.
 pub fn triage(settings: crate::Settings) -> R<()> {
-    let dir = crate::main_dir(&crate::here()?)?;
-    if !crate::init_record(&dir)?.exists() {
-        return Err(crate::NOT_INIT.into());
+    let dir = crate::repo::main_dir(&crate::util::here()?)?;
+    if !crate::repo::init_record(&dir)?.exists() {
+        return Err(crate::repo::NOT_INIT.into());
     }
     let repo = Repo::read(&dir)?;
-    let login = crate::gh_account(&dir, &repo.host)?;
+    let login = crate::github::gh_account(&dir, &repo.host)?;
     if !repo.approves(&login) {
         return Err(format!(
             "the account {login} that gh is logged in as is not an approver: add it to approvers in .s10x.toml on the default branch"
         ));
     }
-    if crate::launcher()?.is_none() {
+    if crate::profile::launcher()?.is_none() {
         return Err(format!(
             "the profile has no launcher, so a scheduled run cannot start sessions: {}",
-            crate::PROFILE_DOCS
+            crate::profile::PROFILE_DOCS
         ));
     }
     // The issues triage starts are new, so none remembers an agent profile.
-    crate::agent_profile(settings.agent_profile.as_deref(), None)?;
+    crate::profile::agent_profile(settings.agent_profile.as_deref(), None)?;
     let path = lock_file()?;
     fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
     let lock = File::create(&path).map_err(|e| e.to_string())?;
@@ -696,7 +699,7 @@ fn start(ctx: &Ctx, ready: &[Ready], settings: &crate::Settings) -> R<usize> {
     let mut failed = 0;
     for r in ready {
         let n = r.0;
-        if crate::sessions(&ctx.dir, &n.to_string())
+        if crate::session::sessions(&ctx.dir, &n.to_string())
             .pop()
             .is_some_and(|s| s.2)
         {
@@ -716,8 +719,8 @@ fn start(ctx: &Ctx, ready: &[Ready], settings: &crate::Settings) -> R<usize> {
                 continue;
             }
         }
-        let started = crate::start_auto(&n.to_string(), "", settings.clone());
-        match started.and_then(|s| s.as_ref().map_or(Ok(()), crate::print_started)) {
+        let started = crate::session::start_auto(&n.to_string(), "", settings.clone());
+        match started.and_then(|s| s.as_ref().map_or(Ok(()), crate::session::print_started)) {
             Ok(()) => busy += 1,
             Err(e) => {
                 failed += 1;
@@ -760,7 +763,7 @@ fn recheck(ctx: &Ctx, ready: &Ready) -> R<bool> {
 
 /// `s10x triage --dry-run <n>...`: judge each issue and print the result, writing nothing.
 pub fn dry_run(numbers: &[String]) -> R<()> {
-    let dir = crate::main_dir(&crate::here()?)?;
+    let dir = crate::repo::main_dir(&crate::util::here()?)?;
     let ctx = Ctx::load(&dir)?;
     for n in numbers {
         let n: u64 = n

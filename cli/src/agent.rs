@@ -1,5 +1,5 @@
 //! The agents the CLI runs in the background: `claude -p` with only read tools, the s10x plugin, no MCP server and a JSON schema for its output.
-use crate::{run, R};
+use crate::util::{run, R};
 use serde_json::Value;
 use std::{
     fs::{self, File},
@@ -8,6 +8,12 @@ use std::{
     thread::sleep,
     time::{Duration, Instant},
 };
+
+/// The array that `claude <args>` prints as JSON, or an empty one when it prints none.
+pub fn claude_list(dir: &Path, args: &[&str]) -> Vec<Value> {
+    let text = run(dir, "claude", args).unwrap_or_default();
+    serde_json::from_str(&text).unwrap_or_default()
+}
 
 /// The agent's structured output, or why there is none. `plugin` is from `plugin_dir`; `name` names the agent in each error; `tmp` plus `.in` and `.out` hold the prompt and the output while it runs.
 pub fn ask(
@@ -74,7 +80,7 @@ fn run_agent(
     output: &Path,
 ) -> R<()> {
     let mut c = Command::new("claude");
-    for v in crate::SESSION_VARS {
+    for v in crate::session::SESSION_VARS {
         c.env_remove(v);
     }
     c.args([
