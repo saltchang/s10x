@@ -45,7 +45,6 @@ The goal: at any moment, you know within 3 seconds whether anything needs you.
 
 - **An issue comment never counts as a reply.** The AI uses your account, so it could post a comment that pretends to be you.
 - **The list of approvers comes only from the default branch.** Otherwise a pull request could add its own approver.
-- **Standing rules stay out of git.** Only someone who can write files on the machine can add one.
 - **Deployments and rollbacks run only in CI.** The AI triggers them and reads the results, so its environment needs no credentials that can write to production. Give it none.
 - **The profile holds no credentials.** You can then sync it with your dotfiles. The URL of the push webhook counts as a credential, so it has its own file. Keep the credentials of a scheduled command in a file that only you can read, and out of your dotfiles.
 - **A push only reads issues.** Its token needs only read access. When two machines push by mistake, the worst result is duplicate notifications.
@@ -53,15 +52,15 @@ The goal: at any moment, you know within 3 seconds whether anything needs you.
 ## Known limits
 
 - **A bare `approve` easily becomes an approval without a check.** s10x does not tell the two apart.
-- **The more rules, the less the AI follows them.** Before you add a rule, see whether you can delete one.
-- **s10x does not see sessions on other machines.** Two machines can work on the same issue at once. When their commits conflict, git rejects the later push, but both sides can post cards.
+- **The more rules, the less the AI follows them.**
+- **s10x does not see sessions on other machines.** Two machines can work on the same issue at once. When their commits conflict, git rejects the later push, but both sides can post cards. Schedule `s10x triage` for a repo on one machine only.
 - **`needs:human` does not say who handles the issue.** When several people work on a repo, agree on that yourselves.
 - **s10x is not verified with AI tools limited to a company's internal models.** Whether they can load the skills is unknown.
 - **A session that ends abnormally does not notify you right away.** `s10x inbox` lists the issue as stuck only after `stale_hours`. When the session ends between a deployment and its smoke test, s10x does not find a broken service. Monitor a deployed service with a scheduled CI workflow of your own.
 - **`s10x triage` can judge an issue wrongly.** Before you schedule it, judge past issues with `s10x triage --dry-run <issue>...` and compare the results with what you did.
 - **`s10x triage` does not remove a blocked-by relation it added.** When a judgement changes, remove the relation on GitHub yourself.
 - **A finished session uses memory until s10x ends it.**
-- **GitHub keeps each attachment of a pull request.** On a public repo, anyone can see the screenshots of the delivery report, also after the issue closes. Check them at the Gate.
+- **You cannot take back a screenshot that the delivery report uploaded.** Check the screenshots at the Gate, above all on a public repo.
 - **The worktree lives inside the repo.** The AI in a worktree also reads `CLAUDE.md` and `AGENTS.md` of the main working tree. When an issue changes these files, the AI sees both versions.
 - **The Gate prevents mistakes in the flow, not a hijacked AI.** build and ship leave out what accounts other than approvers wrote on the issue. A prompt injection can still reach the AI through other content, such as the repo's files. The session uses your account's token, so the AI can then fake your reply or merge directly. Branch protection cannot prevent this, because the AI and you use the same account. The real fix is separate identities, which the roadmap lists.
 - **s10x does not limit what the session's token can reach.** To limit the damage of a hijacked AI, use a token that reaches only the repos you work on.

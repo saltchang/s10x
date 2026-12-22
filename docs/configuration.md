@@ -10,7 +10,7 @@
 | Clone (instructions for the AI) | `.s10x/rules/` in the repo's main working tree, one file per standing rule | Instructions for this repo on this machine that stay out of git. These instructions can only add |
 | Profile | `~/.config/s10x/profile.toml` | The settings of this machine, listed under [The profile](#the-profile) |
 | Profile (instructions for the AI) | The user-level `CLAUDE.md` or `AGENTS.md` | Reply language, writing style |
-| Authorization | `~/.config/s10x/authorization.toml` | What the orchestrator of a run may do without asking. The [README](../README.md#run-issues-toward-a-goal) describes it |
+| Authorization | `~/.config/s10x/authorization.toml` | What the orchestrator of a run may do without asking. `reply` lists the kinds of card it may reply to: `gate`, `exception` or both. `fix` says what it may fix. The [README](../README.md#run-issues-toward-a-goal) has an example |
 
 ## The profile
 

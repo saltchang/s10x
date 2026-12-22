@@ -45,7 +45,6 @@
 
 - **issue 留言一律不算回覆。** AI 使用你的帳號，所以它可能貼出假冒你的留言。
 - **核准者名單只從預設 branch 讀取。** 否則 PR 可以加入自己的核准者。
-- **常設規則不進 git。** 只有能在這台機器寫檔的人能加規則。
 - **部署和 rollback 只在 CI 執行。** AI 只觸發它們並讀取結果，所以 AI 的環境不需要能寫入正式環境的憑證。不要給它這種憑證。
 - **profile 不放憑證。** 這樣你可以把 profile 放進 dotfiles 同步。推播 webhook 的網址也算憑證，所以放在獨立的檔案。排程指令用的憑證放在只有你能讀的檔案，不要放進 dotfiles。
 - **推播只讀 issue。** 它的 token 只需要讀取權限。兩台機器不小心都推播時，最多就是重複通知。
@@ -53,15 +52,15 @@
 ## 已知限制
 
 - **只回一句「核准」，很容易變成沒有檢查就核准。** s10x 分不出這兩種核准。
-- **規則越多，AI 越不照做。** 加一條規則之前，先看能不能刪一條。
-- **s10x 看不到其他機器上的 session。** 兩台機器可能同時做同一張 issue。commit 衝突時，git 會拒絕後到的 push，但兩邊都可能貼卡。
+- **規則越多，AI 越不照做。**
+- **s10x 看不到其他機器上的 session。** 兩台機器可能同時做同一張 issue。commit 衝突時，git 會拒絕後到的 push，但兩邊都可能貼卡。同一個 repo 的 `s10x triage` 只在一台機器上排程。
 - **`needs:human` 不說明由誰處理 issue。** 多人使用同一個 repo 時，你們要自己約定。
 - **s10x 沒有在只能用公司內部模型的 AI 工具上驗證過。** 這類工具能不能載入 skill，目前不知道。
 - **session 異常終止時不會馬上通知你。** 超過 `stale_hours` 後，`s10x inbox` 才把 issue 列為卡住。session 在部署之後、smoke test 之前終止時，s10x 不會發現服務故障。請用你自己的 CI 排程 workflow 監控已部署的服務。
 - **`s10x triage` 可能判斷錯誤。** 排程執行之前，先用 `s10x triage --dry-run <issue>...` 判斷過去的 issue，跟你當時的做法比較。
 - **`s10x triage` 不移除它加上的 blocked by 關係。** 判斷結果改變時，你在 GitHub 上自己移除。
 - **做完的 session 會占用記憶體，直到 s10x 結束它。**
-- **GitHub 會保留 PR 的每個附件。** 在公開 repo 上，任何人都看得到交付報告的截圖，issue 關閉後也一樣。請在 Gate 檢查截圖。
+- **交付報告上傳的截圖無法收回。** 請在 Gate 檢查截圖，公開 repo 上尤其要檢查。
 - **worktree 放在 repo 裡。** AI 在 worktree 工作時，也會讀到主目錄的 `CLAUDE.md` 和 `AGENTS.md`。issue 正在改這些檔時，AI 會同時看到新舊兩版。
 - **Gate 能防止流程出錯，防止不了被劫持的 AI。** build 與 ship 會略過核准者以外的帳號在 issue 上寫的內容。prompt injection 仍然可能經由其他內容（例如 repo 裡的檔案）進到 AI。session 使用你帳號的 token，所以這時 AI 可以假冒你的回覆或直接 merge。分支保護防止不了，因為 AI 和你用同一個帳號。根本解法是 roadmap 列出的身份分離。
 - **s10x 不限制 session 的 token 能存取什麼。** 要減少 AI 被劫持時的損害，請使用只能存取你工作所在 repo 的 token。

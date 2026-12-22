@@ -10,7 +10,7 @@
 | Clone（給 AI 的指示） | repo 主目錄的 `.s10x/rules/`，每條常設規則一個檔案 | 這個 repo 在這台機器上、不進 git 的指示。這些指示只能追加 |
 | Profile | `~/.config/s10x/profile.toml` | 這台機器的設定，列在 [Profile](#profile) |
 | Profile（給 AI 的指示） | 使用者層的 `CLAUDE.md` 或 `AGENTS.md` | 回覆語言、寫作風格 |
-| 授權 | `~/.config/s10x/authorization.toml` | run 的 orchestrator 不必問你就可以做的事。[README](../README.zh-TW.md#朝一個目標跑-issue) 說明它 |
+| 授權 | `~/.config/s10x/authorization.toml` | run 的 orchestrator 不必問你就可以做的事。`reply` 列出它可以回覆的卡片種類：`gate`、`exception` 或兩者。`fix` 說明它可以修什麼。[README](../README.zh-TW.md#朝一個目標跑-issue) 有範例 |
 
 ## Profile
 
