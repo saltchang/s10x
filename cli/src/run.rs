@@ -741,7 +741,7 @@ impl Run {
         let key = format!("unstarted {n} {}", if full { "full" } else { "free" });
         let minutes = waited / 60;
         let next = if full {
-            "do nothing when each session named here works normally; otherwise follow the section \"Step in\""
+            "do nothing when this line names sessions and each works normally; otherwise follow the section \"Step in\""
         } else {
             "start the issue"
         };

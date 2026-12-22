@@ -1201,7 +1201,7 @@ fn wait_reports_an_issue_that_can_start_and_does_not() {
     listed_ago(&mut h, 11);
     assert_eq!(
         h.wait(),
-        "#13: can start but did not start for 11 minutes; max_sessions is 1, and these sessions take a slot: o/q#70 session q-70-x: building | next: do nothing when each session named here works normally; otherwise follow the section \"Step in\"\n"
+        "#13: can start but did not start for 11 minutes; max_sessions is 1, and these sessions take a slot: o/q#70 session q-70-x: building | next: do nothing when this line names sessions and each works normally; otherwise follow the section \"Step in\"\n"
     );
     assert_eq!(h.wait(), "", "reported once");
     // The time counts from the close of the issue that blocked it.
