@@ -240,6 +240,64 @@ fn blocks_a_file_it_cannot_scan() {
 }
 
 #[test]
+fn scans_a_file_named_as_the_shell_expands_it() {
+    let t = repo();
+    t.write("body.md", &format!("key {}\n", token()));
+    let home = t.repo.display().to_string();
+    for command in [
+        "D=.; gh gist create \"$D/body.md\"",
+        "gh gist create \"$PWD/body.md\"",
+        "gh gist create {other,body}.md",
+        &format!("export D={home} && gh pr create --body-file ${{D}}/body.md"),
+    ] {
+        let out = guard(&t, command);
+        assert!(
+            denied(&out) && out.contains("found a leak"),
+            "{command}: {out}"
+        );
+    }
+    let mut child = t
+        .cmd("sh", &t.repo)
+        .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/../hooks/guard.sh"))
+        .env("HOME", &t.repo)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let text = input("gh gist create ~/body.md $HOME/body.md");
+    child.stdin.take().unwrap().write_all(&text).unwrap();
+    let out = child.wait_with_output().unwrap().stdout;
+    assert!(denied(&String::from_utf8_lossy(&out)));
+}
+
+#[test]
+fn blocks_a_file_whose_name_it_cannot_tell() {
+    let t = repo();
+    for command in [
+        "D=$(mktemp -d); gh pr create --body-file \"$D/body.md\"",
+        "gh pr create --body-file=$S10X_NOT_SET",
+        "gh pr create --body \"$(cat $S10X_NOT_SET/body.md)\"",
+        "gh api x -F body=@$S10X_NOT_SET",
+        "gh issue comment 7 --body-file - < $S10X_NOT_SET",
+        "for f in a b; do gh gist create $f; done",
+    ] {
+        let out = guard(&t, command);
+        assert!(
+            denied(&out) && out.contains("which file"),
+            "{command}: {out}"
+        );
+    }
+    for command in [
+        "gh api repos/$O/$R/issues -F number=$N",
+        "gh pr create --title x --body \"$(cat <<'EOF'\nRun cat $FILE\nEOF\n)\"",
+        "gh issue comment 7 --body 'Run cat $FILE'",
+        "gh issue comment 7 --body \"$S10X_NOT_SET: cat $FILE\"",
+    ] {
+        assert_eq!(guard(&t, command), "", "{command}");
+    }
+}
+
+#[test]
 fn blocks_when_s10x_cannot_run_the_scan() {
     let t = repo();
     let blocked = |cwd: &std::path::Path, command: &str| {
@@ -252,6 +310,7 @@ fn blocks_when_s10x_cannot_run_the_scan() {
     };
     // Not on PATH, then a version without `_guard`.
     std::fs::remove_file(t.root.join("bin/s10x")).unwrap();
+    std::fs::create_dir(t.root.join("other")).unwrap();
     for _ in 0..2 {
         for command in [
             "git push",
@@ -264,8 +323,19 @@ fn blocks_when_s10x_cannot_run_the_scan() {
         for command in ["ls", "git status", "cat high.txt ghost", "cargo test"] {
             assert!(!blocked(&t.repo, command), "{command}");
         }
-        assert!(blocked(&t.root, "cd repo && git push"));
-        assert!(blocked(&t.root, "git -C repo push"));
+        for command in [
+            "cd repo && git push",
+            "git -C repo push",
+            "cd \"repo\" && git push",
+            "cd -- 'repo' && gh pr list",
+            "git -C other status && cd repo && git push",
+            "cd other; cd ../repo; gh pr list",
+        ] {
+            assert!(blocked(&t.root, command), "{command}");
+        }
+        // Only the command counts, not the description that Claude Code sends with it.
+        let described = r#"{"tool_input":{"description":"Run gh","command":"ls \"a\"","description":"List gh files before git push"}}"#;
+        assert_eq!(hook(&t, &t.repo, described.as_bytes()).0, 0);
         // A directory that is not in a repo s10x init ran in.
         assert!(!blocked(&t.root, "git push && gh pr list"));
         t.tool(
@@ -281,6 +351,7 @@ fn blocks_input_it_cannot_parse() {
     for (text, code) in [
         (r#"{"tool_input":{"command":"gh pr create --title "x"#, 2),
         (r#"{"tool_input":{"command":"git push"#, 2),
+        (r#"{"tool_input":{"command":"ls "x" && git push"}}"#, 2),
         (r#"{"tool_input":{"command":"ls "x"#, 0),
     ] {
         let (got, out) = hook(&t, &t.repo, text.as_bytes());
@@ -344,6 +415,67 @@ fn a_push_in_a_script_is_scanned() {
     std::fs::remove_file(t.root.join("bin/s10x")).unwrap();
     let (ok, out) = push(&t, "origin clean");
     assert!(!ok && out.contains("s10x is not on PATH"), "{out}");
+}
+
+#[test]
+fn a_push_is_blocked_when_git_cannot_list_its_commits() {
+    let t = with_pre_push(None);
+    t.write("config.txt", &format!("key = \"{}\"\n", token()));
+    t.sh(
+        &t.repo,
+        "git checkout -qb leak && git add . && git commit -qm c",
+    );
+    // gitleaks ends with exit code 0 when its `git log` writes to standard error.
+    t.write("../push.sh", "GIT_TRACE=1 git push origin leak\n");
+    let mut c = t.cmd("sh", &t.repo);
+    c.arg("../push.sh");
+    let (ok, out) = common::output(c);
+    assert!(!ok && out.contains("s10x blocked this push"), "{out}");
+    t.write(
+        ".git/refs/remotes/origin/gone",
+        "1234567812345678123456781234567812345678\n",
+    );
+    assert!(!push(&t, "origin leak").0);
+    assert!(denied(&guard(&t, "git push origin leak")));
+}
+
+#[test]
+fn a_push_is_scanned_for_what_a_plain_diff_leaves_out() {
+    let t = with_pre_push(None);
+    let line = format!("key {}\n", token());
+    let utf16: Vec<u8> = std::iter::once(0xfeff)
+        .chain(line.encode_utf16())
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    let nul = [b"a\0b\n", line.as_bytes()].concat();
+    for (branch, attributes, bytes) in [
+        ("utf16", "", utf16),
+        ("nul", "", nul),
+        ("attr", "k -diff\n", line.clone().into_bytes()),
+    ] {
+        t.sh(
+            &t.repo,
+            &format!("git checkout -q main && git checkout -qb {branch}"),
+        );
+        t.write(".gitattributes", attributes);
+        std::fs::write(t.repo.join("k"), bytes).unwrap();
+        t.sh(&t.repo, "git add . && git commit -qm c");
+        assert!(!push(&t, &format!("origin {branch}")).0, "{branch}");
+    }
+    t.sh(
+        &t.repo,
+        &format!("git checkout -q main && git checkout -qb message && git commit -q --allow-empty -m '{}'", line.trim()),
+    );
+    assert!(!push(&t, "origin message").0);
+    // A leak that a merge commit adds; then a clean merge of a leak that the remote already has.
+    t.sh(&t.repo, "git checkout -q main && git checkout -qb side && echo s > s && git add . && git commit -qm s");
+    t.sh(&t.repo, "git checkout -q main && git checkout -qb merge && echo m > m && git add . && git commit -qm m && git merge -q --no-commit side");
+    t.write("k", &line);
+    t.sh(&t.repo, "git add . && git commit -qm merge");
+    assert!(!push(&t, "origin merge").0);
+    t.sh(&t.repo, "git push -q --no-verify origin merge && git checkout -q side && echo t > t && git add . && git commit -qm t && git merge -q -m again merge");
+    let (ok, out) = push(&t, "origin side");
+    assert!(ok, "{out}");
 }
 
 #[test]

@@ -5,10 +5,12 @@
 use crate::{git, init_record, main_dir, R};
 use serde_json::{json, Value};
 use std::{
+    collections::HashMap,
     fs,
-    io::Read,
+    io::{BufRead, BufReader, Read},
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
+    process::{Command, Stdio},
 };
 
 /// The most megabytes of a file the scan reads into memory; a command that names a larger file is blocked.
@@ -26,8 +28,8 @@ pub fn guard() -> R<()> {
     let command = v["tool_input"]["command"]
         .as_str()
         .ok_or("cannot parse the hook's input: it has no command")?;
-    let globs = words(command);
-    let words: Vec<String> = globs.iter().map(|(w, _)| w.clone()).collect();
+    let parsed = resolve(words(command));
+    let words: Vec<String> = parsed.iter().map(|w| w.text.clone()).collect();
     let dirs = dirs(Path::new(v["cwd"].as_str().unwrap_or(".")), &words);
     let named = |name: &str| {
         let suffix = format!("/{name}");
@@ -65,8 +67,13 @@ pub fn guard() -> R<()> {
         }
     }
     if posts {
+        for w in unknown_files(&parsed) {
+            problems.push(format!(
+                "cannot tell which file {w} names, so write its path without a variable"
+            ));
+        }
         let mut text = command.as_bytes().to_vec();
-        for f in dirs.iter().flat_map(|d| files(d, &globs)) {
+        for f in dirs.iter().flat_map(|d| files(d, &parsed)) {
             match content(&f) {
                 Ok(bytes) => {
                     text.push(b'\n');
@@ -117,7 +124,8 @@ fn content(f: &Path) -> R<Vec<u8>> {
     Ok(bytes)
 }
 
-/// Scans the commits that the `git log` arguments `revs` select.
+/// Scans the commits that the `git log` arguments `revs` select: with gitleaks, which reads the diffs of files, then the
+/// text it leaves out.
 fn scan_commits(dir: &Path, revs: &str) -> R<()> {
     let args = [
         "git",
@@ -125,9 +133,51 @@ fn scan_commits(dir: &Path, revs: &str) -> R<()> {
         "--no-color",
         "--redact",
         "-v",
-        &format!("--log-opts={revs}"),
+        &format!("--log-opts=--text {revs}"),
     ];
-    gitleaks(dir, &args, b"")
+    gitleaks(dir, &args, b"")?;
+    let args = ["stdin", "--no-banner", "--no-color", "--redact", "-v"];
+    gitleaks(dir, &args, &left_out(dir, revs)?)
+}
+
+/// The text of the commits that `gitleaks git` does not read: the messages, the lines that a merge commit adds to every
+/// parent, and the added lines in UTF-16, without their zero bytes.
+fn left_out(dir: &Path, revs: &str) -> R<Vec<u8>> {
+    let mut child = Command::new("git")
+        .args(["log", "-p", "--cc", "-U0", "--text", "--no-color"])
+        .args(["--no-ext-diff", "--no-textconv", "--format=%x01%n%B"])
+        .args(revs.split(' '))
+        .current_dir(dir)
+        .stdout(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("cannot run git: {e}"))?;
+    let mut lines = BufReader::new(child.stdout.take().unwrap());
+    let (mut out, mut line) = (Vec::new(), Vec::new());
+    // What the current line is part of: a message, the diff of a merge commit, or another diff.
+    let (mut message, mut merge) = (false, false);
+    while lines
+        .read_until(b'\n', &mut line)
+        .map_err(|e| e.to_string())?
+        > 0
+    {
+        if line == b"\x01\n" {
+            message = true;
+        } else if line.starts_with(b"diff --") {
+            message = false;
+            merge = !line.starts_with(b"diff --git ");
+        } else if message || merge && line.starts_with(b"++") {
+            out.extend(&line);
+        } else if line.starts_with(b"+")
+            && line.iter().filter(|b| **b == 0).count() * 3 >= line.len()
+        {
+            out.extend(line.iter().filter(|b| **b != 0));
+        }
+        line.clear();
+    }
+    match child.wait() {
+        Ok(status) if status.success() => Ok(out),
+        _ => Err("git log failed".into()),
+    }
 }
 
 /// Runs as git's pre-push hook: standard input has one line for each ref, `<local ref> <local id> <remote ref> <remote id>`.
@@ -237,7 +287,8 @@ pub fn write_pre_push(path: &Path) -> R<()> {
 /// Runs gitleaks with `input` on stdin; the error holds its redacted report.
 fn gitleaks(dir: &Path, args: &[&str], input: &[u8]) -> R<()> {
     let o = crate::issue_ops::piped(dir, "gitleaks", args, input)?;
-    if o.status.success() {
+    // gitleaks also ends with exit code 0 when it logs an error, such as when its `git log` failed and it scanned nothing.
+    if o.status.success() && !String::from_utf8_lossy(&o.stderr).contains(" ERR ") {
         return Ok(());
     }
     Err(format!(
@@ -247,22 +298,32 @@ fn gitleaks(dir: &Path, args: &[&str], input: &[u8]) -> R<()> {
     ))
 }
 
-/// The words of a shell command, split at blanks and shell operators, without quotes, each with whether it holds a
-/// glob character outside quotes. The shell expands a glob only there. Inside double quotes, `$(` and a backquote
+/// A word of a shell command, without quotes.
+struct Word {
+    text: String,
+    /// It holds a glob character or a brace outside quotes, the only place where the shell expands one.
+    glob: bool,
+    /// The shell expands a `$` in it, and it is not a part of a longer quoted text.
+    var: bool,
+}
+
+/// The words of a shell command, split at blanks and shell operators, and each `<`. Inside double quotes, `$(` and a backquote
 /// start unquoted text, and the text of a here-document counts as quoted.
 // shortcut: no full shell parsing. A quoted operator splits a word, which only adds words to check. A `$(...)` in an
 // unquoted here-document is not followed, and a `<<` inside `$((...))` reads as a here-document; parse the shell when
 // such commands matter.
-fn words(command: &str) -> Vec<(String, bool)> {
+fn words(command: &str) -> Vec<Word> {
     let cs: Vec<char> = command.chars().chain([' ']).collect();
     let mut out = Vec::new();
-    let push = |out: &mut Vec<(String, bool)>, word: &str, glob: bool| {
-        let w = word.trim_matches('$');
-        if !w.is_empty() {
-            out.push((w.to_string(), glob));
+    let push = |out: &mut Vec<Word>, word: &str, glob: bool, var: bool| {
+        let text = word.trim_end_matches('$').to_string();
+        if !text.is_empty() {
+            out.push(Word { text, glob, var });
         }
     };
     let (mut word, mut glob, mut quote) = (String::new(), false, None);
+    // Whether the word has a `$` that the shell expands, and whether it started inside a quoted text.
+    let (mut var, mut inner) = (false, false);
     // The quote that a `$(` or a backquote inside double quotes left, with the character that restores it.
     let mut outer: Vec<(Option<char>, char)> = Vec::new();
     // The delimiters of the here-documents whose text starts at the next line.
@@ -277,6 +338,10 @@ fn words(command: &str) -> Vec<(String, bool)> {
             continue;
         }
         if quote.is_none() && (c == '\'' || c == '"') {
+            // `$'` and `$"` start a quoted text too.
+            if word.ends_with('$') {
+                word.pop();
+            }
             quote = Some(c);
             continue;
         }
@@ -285,13 +350,17 @@ fn words(command: &str) -> Vec<(String, bool)> {
             continue;
         }
         if !c.is_whitespace() && !"|;&()<>`".contains(c) {
-            glob |= quote.is_none() && "*?[".contains(c);
+            glob |= quote.is_none() && "*?[{".contains(c);
+            var |= c == '$' && quote != Some('\'') && !inner;
             word.push(c);
             continue;
         }
-        push(&mut out, &word, glob);
+        push(&mut out, &word, glob, var);
         word.clear();
-        glob = false;
+        (glob, var) = (false, false);
+        if quote.is_none() && c == '<' {
+            push(&mut out, "<", false, false);
+        }
         if quote == Some('"') && (c == '`' || (c == '(' && cs[..i - 1].ends_with(&['$']))) {
             outer.push((quote.take(), if c == '(' { ')' } else { '`' }));
         } else if quote.is_none() && outer.last().is_some_and(|o| o.1 == c) {
@@ -332,11 +401,85 @@ fn words(command: &str) -> Vec<(String, bool)> {
                         break;
                     }
                     for w in line.split(|c: char| c.is_whitespace() || "|;&()<>`".contains(c)) {
-                        push(&mut out, w, false);
+                        push(&mut out, w, false, false);
                     }
                 }
             }
         }
+        inner = quote.is_some();
+    }
+    out
+}
+
+/// The words with a leading `~`, and each variable that the command or the environment sets, replaced by its value.
+/// `$PWD` becomes `.`, because each file is looked up from every directory the command changes to.
+fn resolve(mut words: Vec<Word>) -> Vec<Word> {
+    let mut set: HashMap<String, String> = HashMap::new();
+    let name = |s: &str| {
+        let end = s
+            .find(|c: char| c != '_' && !c.is_ascii_alphanumeric())
+            .unwrap_or(s.len());
+        s[..end].to_string()
+    };
+    for w in &mut words {
+        if w.text == "~" || w.text.starts_with("~/") {
+            w.text.replace_range(..1, "$HOME");
+        }
+        let mut out = String::new();
+        let mut rest = w.text.as_str();
+        while let Some(at) = rest.find('$') {
+            out += &rest[..at];
+            let tail = &rest[at + 1..];
+            let brace = tail.starts_with('{');
+            let n = name(&tail[usize::from(brace)..]);
+            let end = n.len() + usize::from(brace);
+            let whole = !brace || tail[end..].starts_with('}');
+            let value = match set.get(&n) {
+                _ if n.is_empty() || !whole => None,
+                Some(v) => Some(v.clone()),
+                None if n == "PWD" => Some(".".into()),
+                None => std::env::var(&n).ok(),
+            };
+            match value.filter(|v| !v.is_empty()) {
+                Some(v) => {
+                    out += &v;
+                    rest = &tail[end + usize::from(brace)..];
+                }
+                None => {
+                    out.push('$');
+                    rest = tail;
+                }
+            }
+        }
+        w.text = out + rest;
+        if let Some((n, v)) = w.text.split_once('=') {
+            if !n.is_empty() && name(n) == n {
+                // A value the command computes is empty here, so the variable stays unresolved.
+                let v = if v.contains('$') { "" } else { v };
+                set.insert(n.into(), v.into());
+            }
+        }
+    }
+    words
+}
+
+/// The words in the place of a file whose name holds a variable that `resolve` does not know.
+// shortcut: it knows the options and commands below; add the others that send a file when such commands matter.
+fn unknown_files(words: &[Word]) -> Vec<&str> {
+    let has = |t: &str| words.iter().any(|w| w.text == t);
+    let uploads = has("gist") || has("release") && has("upload");
+    let mut before = "";
+    let mut out = Vec::new();
+    for w in words {
+        let t = w.text.as_str();
+        let (option, value) = t.split_once('=').unwrap_or((before, t));
+        let file = ["--body-file", "--notes-file", "--input", "-F", "cat", "<"].contains(&option)
+            || value.starts_with('@')
+            || uploads;
+        if w.var && value.contains('$') && file {
+            out.push(t);
+        }
+        before = t;
     }
     out
 }
@@ -372,19 +515,45 @@ fn dirs(cwd: &Path, words: &[String]) -> Vec<PathBuf> {
 
 /// The regular files under `dir` that the words name, also as the value of `--flag=file`, `field=@file` or `@file`,
 /// and the files that a glob outside quotes matches.
-fn files(dir: &Path, words: &[(String, bool)]) -> Vec<PathBuf> {
+fn files(dir: &Path, words: &[Word]) -> Vec<PathBuf> {
     let mut found: Vec<PathBuf> = words
         .iter()
-        .flat_map(|(w, glob)| {
-            [w.as_str(), w.rsplit(['=', '@']).next().unwrap_or_default()]
-                .into_iter()
-                .flat_map(move |f| expand(dir, f, *glob))
+        .flat_map(|w| {
+            let texts = if w.glob {
+                braces(&w.text)
+            } else {
+                vec![w.text.clone()]
+            };
+            texts.into_iter().flat_map(|t| {
+                let value = t.rsplit(['=', '@']).next().unwrap_or_default();
+                [expand(dir, &t, w.glob), expand(dir, value, w.glob)].concat()
+            })
         })
         .filter(|f| fs::metadata(f).is_ok_and(|m| m.is_file()))
         .collect();
     found.sort();
     found.dedup();
     found
+}
+
+/// The words that the braces in `word` stand for, as `{a,b}.md` stands for `a.md` and `b.md`.
+// shortcut: no nested braces and no `{1..3}`; add them when such commands matter.
+fn braces(word: &str) -> Vec<String> {
+    let parts = word.split_once('{').and_then(|(head, rest)| {
+        let (list, tail) = rest.split_once('}')?;
+        Some((head, list, tail))
+    });
+    let Some((head, list, tail)) = parts else {
+        return vec![word.into()];
+    };
+    let tails = braces(tail);
+    let list: Vec<String> = match list.contains(',') {
+        true => list.split(',').map(String::from).collect(),
+        false => vec![format!("{{{list}}}")],
+    };
+    list.iter()
+        .flat_map(|item| tails.iter().map(move |t| format!("{head}{item}{t}")))
+        .collect()
 }
 
 /// The paths a word names under `dir`: the word itself, or, when `glob` is set, the files its glob matches.
@@ -495,7 +664,7 @@ mod tests {
     fn follows_each_cd_in_the_command() {
         let w: Vec<String> = words("cd a && gh x; pushd -q /b && cd ../c; git -C d push; cd e")
             .into_iter()
-            .map(|(w, _)| w)
+            .map(|w| w.text)
             .collect();
         assert_eq!(
             dirs(Path::new("/w"), &w),
