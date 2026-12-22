@@ -28,7 +28,7 @@ cargo test --manifest-path cli/Cargo.toml
 cargo test --manifest-path checks/Cargo.toml
 ```
 
-Before you open a pull request, run `git fetch origin`, then every check from the repo root. CI runs the same script when a pull request opens, on each push to it and on each push to `main`. A separate workflow, `pr-text`, checks the title and the description of a pull request, also after each edit. Commit messages and gitleaks cover the commits in `origin/main..HEAD`. On a push to `main`, CI checks the commits since the previous tip of `main`, unless the push creates or rewrites `main`.
+Before you open a pull request, run `git fetch origin`, then every check from the repo root. CI runs the same script when a pull request opens, on each push to it and on each push to `main`. On the same events, CI also runs the CLI tests on an Apple Silicon Mac. To run them on a Mac yourself, install `python3` and gitleaks. A separate workflow, `pr-text`, checks the title and the description of a pull request, also after each edit. Commit messages and gitleaks cover the commits in `origin/main..HEAD`. On a push to `main`, CI checks the commits since the previous tip of `main`, unless the push creates or rewrites `main`.
 
 ```sh
 scripts/check.sh
