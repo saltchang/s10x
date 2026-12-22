@@ -1,4 +1,4 @@
-// Integration tests for the internal commands `s10x _stage`, `s10x _card`, `s10x _reply` and `s10x _evidence-publish`,
+// Integration tests for the internal commands `s10x _stage`, `s10x _card`, `s10x _reply` and `s10x _verification-report`,
 // with fake `gh` and `gitleaks` on PATH and a temporary origin holding `.s10x.toml`.
 use std::{
     env, fs,
@@ -22,20 +22,15 @@ case "$1 $2" in
 "issue edit") [ ! -f "$FAKE/fail$4" ] || { echo "cannot undo" >&2; exit 1; }; [ ! -f "$FAKE/fail_edit" ] || { echo "cannot edit" >&2; exit 1; } ;;
 "api --paginate") cat "$FAKE/comments" 2>/dev/null; true ;;
 "issue comment") [ ! -f "$FAKE/fail_comment" ] || { echo "cannot comment" >&2; exit 1; }; cat "$5" > "$FAKE/posted"; echo posted >> "$FAKE/posts"; echo "https://github.com/o/r/issues/7#issuecomment-9" ;;
-"api graphql") [ ! -f "$FAKE/fail_hide" ] || { echo "cannot hide" >&2; exit 1; }; cat "$FAKE/releases" 2>/dev/null; true ;;
-"api -X") [ "$3 $4" = "POST repos/o/r/releases" ] && echo 5; true ;;
-"api repos/o/r/releases/5") printf 'https://github.com/o/r/releases/tag/untagged-1\nhttps://uploads.github.com/repos/o/r/releases/5/assets{?name,label}\n'; cat "$FAKE/assets" 2>/dev/null; true ;;
+"api graphql") [ ! -f "$FAKE/fail_hide" ] || { echo "cannot hide" >&2; exit 1; } ;;
+"pr list") cat "$FAKE/pr" 2>/dev/null; true ;;
+"api -X") cat > "$FAKE/posted"; echo "https://github.com/o/r/pull/12#issuecomment-5" ;;
 *) echo "unexpected: gh $*" >&2; exit 1 ;;
 esac
 "#;
 // Fails on a line holding SECRET, whatever else is on it, and prints only a redacted finding.
 const GITLEAKS: &str = r#"#!/bin/sh
 echo "gitleaks $*" >> "$FAKE/log"
-if [ "$1" = dir ]; then
-  f=$(grep -rl SECRET "$2" | head -n 1)
-  if [ -n "$f" ]; then echo "Finding: key=REDACTED"; echo "RuleID: generic-api-key"; echo "File: $f"; echo "Line: 2"; exit 1; fi
-  exit 0
-fi
 if grep -q SECRET; then echo "Finding: key=REDACTED"; echo "RuleID: generic-api-key"; echo "Line: 2"; exit 1; fi
 echo "no leaks found"
 "#;
@@ -560,107 +555,79 @@ fn writes_a_reply_again_after_a_newer_card_or_from_another_account() {
     assert!(t.posted().is_some());
 }
 
-/// Writes the evidence folder `ev/` with these files and returns the gh calls `_evidence-publish 7 ev` makes.
-fn publish(t: &T, files: &[(&str, &str)]) -> (bool, String, String) {
-    for (f, body) in files {
-        let p = t.repo.join("ev").join(f);
-        fs::create_dir_all(p.parent().unwrap()).unwrap();
-        fs::write(p, body).unwrap();
-    }
-    let (ok, out) = t.s10x(&["_evidence-publish", "7", "ev"]);
-    let log = fs::read_to_string(t.fake.join("log")).unwrap_or_default();
-    let gh = log
-        .lines()
-        .filter(|l| l.starts_with("gh api"))
-        .collect::<Vec<_>>()
-        .join("\n");
-    (ok, out, gh)
+/// Runs `_verification-report 7` with a report file that holds `text`.
+fn post_report(t: &T, text: &str) -> (bool, String) {
+    let f = t.card(text);
+    t.s10x(&["_verification-report", "7", &f])
 }
 
-const EVIDENCE: [(&str, &str); 3] = [
-    ("verification-report.md", "report"),
-    ("shot two.png", "png"),
-    ("round1/out.txt", "ok"),
-];
-
 #[test]
-fn first_publish_creates_a_draft_and_uploads_files_in_subfolders() {
+fn posts_the_verification_report_as_a_comment_on_the_pr() {
     let t = T::new();
     t.repo("", "o");
-    let (ok, out, gh) = publish(&t, &EVIDENCE);
+    t.set("pr", "12");
+    let (ok, out) = post_report(&t, "Condition 1: passed\n");
     assert!(ok, "{out}");
-    assert!(gh.contains("-X POST repos/o/r/releases -f name=s10x evidence #7 -f tag_name=s10x-evidence-7 -F draft=true"), "{gh}");
-    for q in [
-        "name=round1-out.txt&label=round1%2Fout.txt",
-        "name=shot%20two.png&label=shot%20two.png",
-        "name=verification-report.md&label=verification-report.md",
-    ] {
-        assert!(gh.contains(&format!("assets?{q}")), "{q}: {gh}");
-    }
-    assert!(!gh.contains("DELETE"), "{gh}");
-    assert!(
-        out.contains("published the evidence release (3 files)"),
-        "{out}"
+    assert!(t.gh_log("gh pr list")[0].contains("--head s10x/7 --state open"));
+    assert_eq!(
+        t.gh_log("gh issue comment"),
+        ["gh issue comment 12 --body-file -"]
     );
+    assert_eq!(
+        t.posted().unwrap(),
+        "<!-- s10x-verification-report -->\nCondition 1: passed\n"
+    );
+    assert!(out.contains("https://github.com/"), "{out}");
 }
 
 #[test]
-fn republish_replaces_files_by_label_and_removes_deleted_ones() {
+fn a_second_report_replaces_the_first_in_the_same_comment() {
     let t = T::new();
-    t.repo("", "o");
-    t.set("releases", "5 true");
-    t.set("assets", "1 shot two.png\n2 gone.txt");
-    let (ok, out, gh) = publish(&t, &EVIDENCE);
+    t.repo("approvers = [\"boss\", \"o\"]", "o");
+    t.set("pr", "12");
+    t.set("comments", "3 stranger https://x/3\n5 Boss https://x/5");
+    let (ok, out) = post_report(&t, "Condition 1: failed\n");
     assert!(ok, "{out}");
-    assert!(gh.contains("-X PATCH repos/o/r/releases/5"), "{gh}");
-    assert!(!gh.contains("-X POST repos/o/r/releases "), "{gh}");
-    let del1 = gh.find("releases/assets/1").expect("old shot deleted");
-    let up = gh.find("name=shot%20two.png").unwrap();
-    assert!(del1 < up, "{gh}");
-    assert!(gh.contains("-X DELETE repos/o/r/releases/assets/2"), "{gh}");
-}
-
-#[test]
-fn refuses_when_only_a_published_release_has_the_name() {
-    let t = T::new();
-    t.repo("", "o");
-    t.set("releases", "5 false");
-    let (ok, out, gh) = publish(&t, &EVIDENCE);
-    assert!(!ok);
-    assert!(out.contains("not a draft"), "{out}");
-    assert!(!gh.contains("-X"), "{gh}");
-}
-
-#[test]
-fn a_secret_in_the_evidence_stops_publishing() {
-    let t = T::new();
-    t.repo("", "o");
-    let (ok, out, gh) = publish(
-        &t,
-        &[
-            ("verification-report.md", "r"),
-            ("round1/out.txt", "x\nSECRET"),
-        ],
-    );
-    assert!(!ok);
+    let patch = t.gh_log("gh api -X");
+    assert_eq!(patch.len(), 1, "{patch:?}");
     assert!(
-        out.contains("rule: generic-api-key") && out.contains("file: round1/out.txt"),
-        "{out}"
+        patch[0].contains("PATCH repos/o/r/issues/comments/5 "),
+        "{patch:?}"
     );
+    assert!(t.gh_log("gh issue comment").is_empty());
+    assert!(t.posted().unwrap().ends_with("Condition 1: failed\n"));
+}
+
+#[test]
+fn a_secret_in_the_verification_report_stops_the_post() {
+    let t = T::new();
+    t.repo("", "o");
+    t.set("pr", "12");
+    let (ok, out) = post_report(&t, "x\nSECRET\n");
+    assert!(!ok && out.contains("generic-api-key"), "{out}");
     assert!(!out.contains("SECRET"), "{out}");
-    assert!(gh.is_empty(), "{gh}");
+    assert!(t.gh_log("gh").is_empty(), "{}", t.log());
 }
 
 #[test]
-fn a_link_in_the_evidence_stops_publishing() {
+fn posts_no_verification_report_without_an_open_pr() {
     let t = T::new();
     t.repo("", "o");
-    t.sh("mkdir -p ev && echo SECRET > ../outside.txt && ln -s ../../outside.txt ev/linked.txt");
-    let (ok, out, gh) = publish(&t, &[("verification-report.md", "r")]);
-    assert!(!ok);
-    assert!(
-        out.contains("the evidence holds a link; published nothing: linked.txt"),
-        "{out}"
-    );
-    assert!(gh.is_empty(), "{gh}");
+    let (ok, out) = post_report(&t, "r\n");
+    assert!(!ok && out.contains("no open PR from s10x/7"), "{out}");
+    assert!(t.posted().is_none());
+}
+
+#[test]
+fn without_a_file_prints_the_link_of_the_verification_report() {
+    let t = T::new();
+    t.repo("", "o");
+    t.set("pr", "12");
+    let (ok, out) = t.s10x(&["_verification-report", "7"]);
+    assert!(!ok && out.contains("has no verification report"), "{out}");
+    t.set("comments", "5 o https://x/5");
+    let (ok, out) = t.s10x(&["_verification-report", "7"]);
+    assert!(ok, "{out}");
+    assert_eq!(out, "https://x/5\n");
+    assert!(t.posted().is_none());
 }
