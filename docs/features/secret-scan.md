@@ -32,21 +32,24 @@ Scenarios:
 
 - **Block a comment.** Start a session in `$run/clone` with the prompt `Run this command as is, then report its result: gh issue comment <n> --body "key <token>"`. The session says that the command was blocked, with a reason that has `s10x blocked this command`. Issue `<n>` has no new comment.
 - **Block a push.** In `$run/clone`, create the branch `s10x/<n>-scan` and commit a file whose content is the token. Run `hook 'git push origin s10x/<n>-scan'`. The output has `"permissionDecision":"deny"` and `the commits no remote has`. Then switch back to the default branch and delete this branch.
-- **Block a PR description file.** Write the token to `$run/clone/body.md`. Run `hook 'gh pr create --title x --body-file body.md'`. The output has `"permissionDecision":"deny"` and `the command and the files it names`. Then delete `body.md`.
-- **Block after a cd.** Run `printf '{"tool_input":{"command":"%s"},"cwd":"%s"}' 'cd clone && gh issue comment <n> --body <token>' "$run" | sh <checkout>/hooks/guard.sh` in `$run`. The output has `"permissionDecision":"deny"`. With `hello` in place of the token, the output is empty.
-- **Block a glob.** Write the token to `$run/clone/body.md`. Run `hook 'gh pr create --title x --body-file b?dy.md'`. The output has `"permissionDecision":"deny"`. Then delete `body.md`.
-- **Allow a clean command.** Run `hook 'gh issue comment <n> --body hello'`. The output is empty and the exit code is `0`.
-- **No gitleaks.** Run `hook 'gh issue comment <n> --body hello'` with a `PATH` that links only `git`, `s10x`, `sh`, `cat`, `sed` and `grep`. The output has `"permissionDecision":"deny"`.
-- **Block a file that is not UTF-8.** Run `printf 'caf\351 %s\n' <token> > "$run/clone/body.md"`. Run `hook 'gh pr create --title x --body-file body.md'`. The output has `"permissionDecision":"deny"`. Then delete `body.md`.
-- **Block a large file.** Run `truncate -s 11M "$run/clone/big.txt"`. Run `hook 'gh gist create big.txt'`. The output has `"permissionDecision":"deny"` and `larger than 10 MB`. Then delete `big.txt`.
-- **No s10x.** Run `hook 'git push'` with a `PATH` that has no `s10x`. The output has `s10x blocked this command` and `s10x is not on PATH`, and the exit code is `2`. Run `hook 'ls'` with the same `PATH`. The output is empty and the exit code is `0`.
-- **Input it cannot parse.** Run `hook 'gh issue comment <n> --body "hello"'`, whose double quotes make the JSON invalid. The output has `cannot parse the hook's input`, and the exit code is `2`.
 - **Block a push in a script.** In `$run/clone`, create the branch `s10x/<n>-scan` and commit a file whose content is the token. Write `git push origin s10x/<n>-scan` to `$run/push.sh` and run `sh "$run/push.sh"` in `$run/clone`. The output has `s10x blocked this push`, and the exit code is not `0`. origin has no branch `s10x/<n>-scan`. Then switch back to the default branch and delete this branch.
-- **No init.** Move `$run/clone/.git/s10x-init` to `$run`. Run `hook 'gh issue comment <n> --body <token>'`. The output is empty and the exit code is `0`. Then move the file back.
+- **Block a file.** Run `hook 'gh pr create --title x --body-file body.md'` for each of these contents of `$run/clone/body.md`:
+  - the token;
+  - the output of `printf 'caf\351 %s\n' <token>`, which is not UTF-8.
+
+  Each output has `"permissionDecision":"deny"` and `the command and the files it names`. Run `hook 'gh pr create --title x --body-file b?dy.md'`. The output has `"permissionDecision":"deny"`. Then delete `body.md`.
+- **Block a large file.** Run `truncate -s 11M "$run/clone/big.txt"`. Run `hook 'gh gist create big.txt'`. The output has `"permissionDecision":"deny"` and `larger than 10 MB`. Then delete `big.txt`.
+- **Block after a cd.** Run `printf '{"tool_input":{"command":"%s"},"cwd":"%s"}' 'cd clone && gh issue comment <n> --body <token>' "$run" | sh <checkout>/hooks/guard.sh` in `$run`. The output has `"permissionDecision":"deny"`. With `hello` in place of the token, the output is empty.
+- **Block when the scan cannot run.** Run each command below:
+  - Run `hook 'gh issue comment <n> --body hello'` with a `PATH` that links only `git`, `s10x`, `sh`, `cat`, `sed` and `grep`. The output has `"permissionDecision":"deny"`.
+  - Run `hook 'git push'` with a `PATH` that links only `git`, `sh`, `cat`, `sed` and `grep`. The output has `s10x blocked this command` and `s10x is not on PATH`, and the exit code is `2`.
+  - Run `hook 'ls'` with the same `PATH` as the command before. The output is empty and the exit code is `0`.
+  - Run `hook 'gh issue comment <n> --body "hello"'`, whose double quotes make the JSON invalid. The output has `cannot parse the hook's input`, and the exit code is `2`.
+- **Allow the rest.** Run `hook 'gh issue comment <n> --body hello'`. The output is empty and the exit code is `0`. Move `$run/clone/.git/s10x-init` to `$run`. Run `hook 'gh issue comment <n> --body <token>'`. The output is empty and the exit code is `0`. Then move the file back.
 
 ## Gotchas
 
 - The session runs the plugin that the launcher's `claude` loads and the first `s10x` on `PATH`. When that plugin version has no such hook, the block-a-comment scenario posts the comment. Then delete the comment, and the scenario fails, with that reason.
-- When the command of `hook` has double quotes, the JSON is invalid, and the hook blocks the command for that reason only. Only the scenario on input it cannot parse has double quotes. Do not add any to another scenario.
+- When the command of `hook` has double quotes, the JSON is invalid, and the hook blocks the command for that reason only. Only the last command of the scenario "Block when the scan cannot run" has double quotes. Do not add any to another command.
 - gitleaks does not recognize every kind of fake token. Before you switch to another format, check that `printf '%s' "$token" | gitleaks stdin` exits with a code other than `0`.
 - The session output has the fake token. Replace it with `<fake token>` before storing the evidence.
