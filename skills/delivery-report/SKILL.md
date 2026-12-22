@@ -66,6 +66,7 @@ Refs #<n>
   End each item with one line of proof: the test, CI run or command that shows it works, with a link to the CI run or the verification report.
 - **Verification**: a few lines, in this order:
   - each test or lint command you ran and its result, with a link to the CI run when there is one;
+  - the tests that the verification report leaves to CI, with a link to the CI run on the PR head as their evidence. Until that run passes, write that their result is pending;
   - when the PR branch's `.s10x.toml` sets no `lint` under `[build]`, that lint was skipped;
   - how many completion conditions and scenarios passed the verification on the app, with a link to the verification report;
   - each one not tested, with the reason;
