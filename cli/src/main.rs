@@ -268,6 +268,8 @@ enum Cmd {
     },
     #[command(name = "_guard", hide = true)]
     Guard,
+    #[command(name = "_pre-push", hide = true)]
+    PrePush,
     #[command(name = "_ready", hide = true)]
     Ready,
     #[command(name = "_stop", hide = true)]
@@ -476,6 +478,7 @@ fn main() {
             extra,
         } => start_claude(&dir, config_dir.as_deref(), &n, &session, &display, &extra),
         Cmd::Guard => guard::guard(),
+        Cmd::PrePush => guard::pre_push(),
         Cmd::Ready => ready(),
         Cmd::Stop => stop(),
         Cmd::Permission => run::permission(),

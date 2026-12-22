@@ -156,6 +156,12 @@ impl T {
         fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
     }
 
+    /// Puts the s10x under test on PATH, where the hooks look for it.
+    pub fn s10x_on_path(&self) {
+        let s10x = env!("CARGO_BIN_EXE_s10x");
+        self.tool("s10x", &format!("#!/bin/sh\nexec {s10x} \"$@\"\n"));
+    }
+
     /// Makes `name` fail as if it were not installed.
     pub fn missing(&self, name: &str) {
         self.tool(name, "#!/bin/sh\nexit 127\n");
@@ -341,6 +347,11 @@ impl T {
         self.sh(
             &self.repo,
             "touch \"$(git rev-parse --git-common-dir)/s10x-init\"",
+        );
+        // It counts as the hook init writes, but scans nothing, so the tests' own pushes need no s10x on PATH.
+        self.sh(
+            &self.repo,
+            "mkdir -p .git/hooks && printf '#!/bin/sh\\n# s10x _pre-push\\n' > .git/hooks/pre-push && chmod +x .git/hooks/pre-push",
         );
     }
 

@@ -1,23 +1,30 @@
 //! `s10x _guard`: the plugin's PreToolUse hook on Bash. In a repo `s10x init` ran in, it scans what a `git push` or a `gh`
-//! command would send with gitleaks and blocks the command on a finding, so a skipped scan step posts nothing either.
-use crate::{init_record, main_dir, R};
+//! command would send with gitleaks and blocks the command on a finding, so a skipped scan step posts nothing either. `hooks/guard.sh` runs it, and blocks the command when it fails.
+//! `s10x _pre-push`: the git pre-push hook that `s10x init` writes. It scans the commits of a push that a script runs too.
+use crate::{git, init_record, main_dir, R};
 use serde_json::{json, Value};
 use std::{
     fs,
     io::Read,
+    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
 };
 
-/// Files larger than this are not scanned; they are uploads such as screenshots, not text to post.
-const MAX_FILE: u64 = 10 << 20;
+/// The most megabytes of a file the scan reads into memory; a command that names a larger file is blocked.
+const MAX_MB: u64 = 10;
+/// The commits that no remote has yet, of any branch or a detached HEAD.
+const UNPUSHED: &str = "HEAD --branches --tags --not --remotes";
 
 pub fn guard() -> R<()> {
     let mut input = String::new();
     std::io::stdin()
         .read_to_string(&mut input)
         .map_err(|e| e.to_string())?;
-    let v: Value = serde_json::from_str(&input).unwrap_or_default();
-    let command = v["tool_input"]["command"].as_str().unwrap_or_default();
+    let v: Value =
+        serde_json::from_str(&input).map_err(|e| format!("cannot parse the hook's input: {e}"))?;
+    let command = v["tool_input"]["command"]
+        .as_str()
+        .ok_or("cannot parse the hook's input: it has no command")?;
     let globs = words(command);
     let words: Vec<String> = globs.iter().map(|(w, _)| w.clone()).collect();
     let dirs = dirs(Path::new(v["cwd"].as_str().unwrap_or(".")), &words);
@@ -50,24 +57,22 @@ pub fn guard() -> R<()> {
     let mut problems = Vec::new();
     // A push can send any branch or a detached HEAD, so every such commit no remote has yet is scanned.
     if pushes {
-        let args = [
-            "git",
-            "--no-banner",
-            "--no-color",
-            "--redact",
-            "-v",
-            "--log-opts=HEAD --branches --tags --not --remotes",
-        ];
         for (_, d) in &repos {
-            if let Err(e) = gitleaks(d, &args, "") {
-                problems.push(format!("the commits no remote has: {e}"));
+            if let Err(e) = scan_commits(d, UNPUSHED) {
+                problems.push(format!("{LEAK} the commits no remote has: {e}"));
             }
         }
     }
     if posts {
-        let mut text = command.to_string();
+        let mut text = command.as_bytes().to_vec();
         for f in dirs.iter().flat_map(|d| files(d, &globs)) {
-            text += &format!("\n{}", fs::read_to_string(f).unwrap_or_default());
+            match content(&f) {
+                Ok(bytes) => {
+                    text.push(b'\n');
+                    text.extend(bytes);
+                }
+                Err(e) => problems.push(format!("cannot scan {}: {e}", f.display())),
+            }
         }
         let args = [
             "stdin",
@@ -78,14 +83,14 @@ pub fn guard() -> R<()> {
             "-v",
         ];
         if let Err(e) = gitleaks(dir, &args, &text) {
-            problems.push(format!("the command and the files it names: {e}"));
+            problems.push(format!("{LEAK} the command and the files it names: {e}"));
         }
     }
     if problems.is_empty() {
         return Ok(());
     }
     let why = format!(
-        "s10x blocked this command: gitleaks found a leak or cannot run in {}. Remove the secret, then run the command again.",
+        "s10x blocked this command: {}. Remove the secret, or fix what stops the scan, then run the command again.",
         problems.join("; ")
     );
     // Claude Code blocks the command on this decision and shows the reason to the agent.
@@ -94,8 +99,142 @@ pub fn guard() -> R<()> {
     Ok(())
 }
 
+const LEAK: &str = "gitleaks found a leak or cannot run in";
+
+/// The bytes of `f` to scan. gitleaks reads no UTF-16, so a file with zero bytes is followed by its text without them.
+fn content(f: &Path) -> R<Vec<u8>> {
+    let len = fs::metadata(f).map_err(|e| e.to_string())?.len();
+    if len > MAX_MB << 20 {
+        return Err(format!("it is larger than {MAX_MB} MB"));
+    }
+    let mut bytes = fs::read(f).map_err(|e| e.to_string())?;
+    if bytes.contains(&0) {
+        let text: Vec<u8> = bytes.iter().copied().filter(|b| *b != 0).collect();
+        bytes.push(b'\n');
+        bytes.extend(text);
+    }
+    Ok(bytes)
+}
+
+/// Scans the commits that the `git log` arguments `revs` select.
+fn scan_commits(dir: &Path, revs: &str) -> R<()> {
+    let args = [
+        "git",
+        "--no-banner",
+        "--no-color",
+        "--redact",
+        "-v",
+        &format!("--log-opts={revs}"),
+    ];
+    gitleaks(dir, &args, b"")
+}
+
+/// Runs as git's pre-push hook: standard input has one line for each ref, `<local ref> <local id> <remote ref> <remote id>`.
+/// A shared hook that keeps those lines for other tools passes none, and every commit no remote has is scanned.
+pub fn pre_push() -> R<()> {
+    let dir = std::env::current_dir().map_err(|e| e.to_string())?;
+    if !init_record(&dir)?.exists() {
+        return Ok(());
+    }
+    let mut input = String::new();
+    std::io::stdin()
+        .read_to_string(&mut input)
+        .map_err(|e| e.to_string())?;
+    let mut ids = Vec::new();
+    for line in input.lines() {
+        // Counted from the end, because only the local ref can hold a blank, as in `HEAD^{/some text}`.
+        let id = line
+            .rsplit(' ')
+            .nth(2)
+            .filter(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_hexdigit()))
+            .ok_or(format!("cannot read what git pushes: {line}"))?;
+        // An id of zeros deletes the remote ref.
+        if id.bytes().any(|b| b != b'0') {
+            ids.push(id);
+        }
+    }
+    let revs = match (input.is_empty(), ids.is_empty()) {
+        (true, _) => UNPUSHED.to_string(),
+        (_, true) => return Ok(()),
+        _ => format!("{} --not --remotes", ids.join(" ")),
+    };
+    scan_commits(&dir, &revs).map_err(|e| format!("{LEAK} the commits to push: {e}"))
+}
+
+/// The git pre-push hook that `s10x init` writes.
+pub const PRE_PUSH: &str = include_str!("pre-push.sh");
+/// What the name of a pre-push hook that was there before gets at its end; `pre-push.sh` runs that hook after the scan.
+pub const PREVIOUS: &str = ".s10x-previous";
+
+/// The state of the git pre-push hook in a clone.
+pub enum PrePush {
+    /// It runs `s10x _pre-push`.
+    Installed,
+    /// `s10x init` writes it to this path, and keeps the hook that is there.
+    Missing(PathBuf),
+    /// Only the user can add the scan; holds why and the fix.
+    Manual(String, String),
+}
+
+/// Reads which pre-push hook git runs in the clone of `main`.
+// shortcut: it looks for the command in the hook file and, for a tool such as husky that generates the hook file, in the
+// file of the same name one directory up; a hook that runs s10x through another file still shows as missing.
+pub fn pre_push_hook(main: &Path) -> R<PrePush> {
+    let path = PathBuf::from(git(
+        main,
+        &[
+            "rev-parse",
+            "--path-format=absolute",
+            "--git-path",
+            "hooks/pre-push",
+        ],
+    )?);
+    let scans = |p: &Path| {
+        fs::read(p).is_ok_and(|t| String::from_utf8_lossy(&t).contains("s10x _pre-push"))
+    };
+    // git skips a hook that is not executable.
+    let runs = fs::metadata(&path).is_ok_and(|m| m.permissions().mode() & 0o111 != 0);
+    let shared = git(main, &["config", "--get", "core.hooksPath"]).is_ok();
+    let source = path
+        .parent()
+        .and_then(Path::parent)
+        .map(|d| d.join("pre-push"));
+    if runs && (scans(&path) || shared && source.is_some_and(|s| scans(&s))) {
+        return Ok(PrePush::Installed);
+    }
+    let why = if shared {
+        "core.hooksPath is set, so s10x init writes no hook"
+    } else if fs::symlink_metadata(previous(&path)).is_ok() {
+        "another tool replaced the hook that s10x init wrote"
+    } else {
+        return Ok(PrePush::Missing(path));
+    };
+    // The line lets a push through on a machine without s10x, because others can share the hook.
+    Ok(PrePush::Manual(
+        why.into(),
+        "add this line at the top of your own pre-push: if command -v s10x >/dev/null; then s10x _pre-push </dev/null || exit 1; fi".into(),
+    ))
+}
+
+/// Where `s10x init` keeps the hook that was at `path`.
+pub fn previous(path: &Path) -> PathBuf {
+    let mut p = path.as_os_str().to_owned();
+    p.push(PREVIOUS);
+    p.into()
+}
+
+/// Writes the pre-push hook to `path`; a hook that is there gets the name that `PRE_PUSH` runs.
+pub fn write_pre_push(path: &Path) -> R<()> {
+    let err = |e: std::io::Error| format!("cannot write {}: {e}", path.display());
+    if fs::symlink_metadata(path).is_ok() {
+        fs::rename(path, previous(path)).map_err(err)?;
+    }
+    crate::write_file(path, PRE_PUSH)?;
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).map_err(err)
+}
+
 /// Runs gitleaks with `input` on stdin; the error holds its redacted report.
-fn gitleaks(dir: &Path, args: &[&str], input: &str) -> R<()> {
+fn gitleaks(dir: &Path, args: &[&str], input: &[u8]) -> R<()> {
     let o = crate::issue_ops::piped(dir, "gitleaks", args, input)?;
     if o.status.success() {
         return Ok(());
@@ -240,7 +379,7 @@ fn files(dir: &Path, words: &[(String, bool)]) -> Vec<PathBuf> {
                 .into_iter()
                 .flat_map(move |f| expand(dir, f, *glob))
         })
-        .filter(|f| fs::metadata(f).is_ok_and(|m| m.is_file() && m.len() <= MAX_FILE))
+        .filter(|f| fs::metadata(f).is_ok_and(|m| m.is_file()))
         .collect();
     found.sort();
     found.dedup();

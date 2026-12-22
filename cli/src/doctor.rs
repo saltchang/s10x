@@ -1,9 +1,9 @@
 //! `s10x doctor`: check, read-only, that s10x is set up for this repo and machine.
 use crate::{
     agent_profile_dirs, agent_profiles_setup, each_config_dir, field, gh_account, gh_default_check,
-    inbox, init_prs, init_record, json_objects, launcher, main_dir, manual_attach, missing_labels,
-    missing_send, origin, profile, repo_config, repo_info, run, send_template, suggestion,
-    PROFILE_DOCS, R, SEND_FIX,
+    guard, inbox, init_prs, init_record, json_objects, launcher, main_dir, manual_attach,
+    missing_labels, missing_send, origin, profile, repo_config, repo_info, run, send_template,
+    suggestion, PROFILE_DOCS, R, SEND_FIX,
 };
 use std::{env, fs, os::unix::fs::PermissionsExt, path::Path};
 
@@ -73,6 +73,18 @@ pub fn doctor() -> R<()> {
             Pass(String::new())
         } else {
             fail("s10x init has not run in this clone", "s10x init")
+        },
+    );
+    show(
+        "pre-push hook",
+        match guard::pre_push_hook(&main) {
+            Ok(guard::PrePush::Installed) => Pass(String::new()),
+            Ok(guard::PrePush::Missing(_)) => fail(
+                "git does not scan the commits that a script pushes",
+                "s10x init",
+            ),
+            Ok(guard::PrePush::Manual(why, fix)) => fail(why, fix),
+            Err(e) => fail(e, ""),
         },
     );
     let config = config.ok().flatten().unwrap_or_default();

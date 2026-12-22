@@ -176,7 +176,7 @@ fn relabel(dir: &Path, n: &str, add: &str, remove: &[&str]) -> R<()> {
 }
 
 /// Runs `prog` in `dir` with `input` on stdin.
-pub(crate) fn piped(dir: &Path, prog: &str, args: &[&str], input: &str) -> R<Output> {
+pub(crate) fn piped(dir: &Path, prog: &str, args: &[&str], input: impl AsRef<[u8]>) -> R<Output> {
     let mut c = Command::new(prog)
         .args(args)
         .current_dir(dir)
@@ -185,7 +185,7 @@ pub(crate) fn piped(dir: &Path, prog: &str, args: &[&str], input: &str) -> R<Out
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("cannot run {prog}: {e}"))?;
-    let wrote = c.stdin.take().unwrap().write_all(input.as_bytes());
+    let wrote = c.stdin.take().unwrap().write_all(input.as_ref());
     let o = c.wait_with_output().map_err(|e| e.to_string())?;
     // A child that exits early closes the pipe; its exit status explains the failure better.
     match wrote {
