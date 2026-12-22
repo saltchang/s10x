@@ -374,7 +374,7 @@ fn around<'a>(text: &'a str, heading: &str, last: bool) -> Option<(&'a str, &'a 
 }
 
 /// What an authorization allows, as one version of the board body states it.
-#[derive(PartialEq)]
+#[derive(Clone, Default, PartialEq)]
 struct Authorization {
     /// The kinds of card, from the marker.
     reply: Vec<String>,
@@ -530,7 +530,10 @@ impl Run {
             let l = list_of(words, "issues=");
             l.iter().filter_map(|x| x.parse().ok()).collect()
         });
-        let allowed = &first.authorization;
+        let allowed = match void {
+            None => first.authorization.clone(),
+            Some(_) => Authorization::default(),
+        };
         let mut r = Run {
             dir: dir.to_path_buf(),
             n,
@@ -539,14 +542,8 @@ impl Run {
             added: Vec::new(),
             list: listed,
             listed_at: None,
-            reply: match void {
-                None => allowed.reply.clone(),
-                Some(_) => Vec::new(),
-            },
-            fix: match void {
-                None => allowed.fix.clone(),
-                Some(_) => String::new(),
-            },
+            reply: allowed.reply,
+            fix: allowed.fix,
             void,
             goal_edit,
             stopped: void.is_some(),
