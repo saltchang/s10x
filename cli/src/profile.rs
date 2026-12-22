@@ -249,7 +249,7 @@ pub(crate) fn launcher() -> R<Option<String>> {
 
 /// Where the s10x docs explain the profile's keys.
 pub(crate) const PROFILE_DOCS: &str =
-    "write it to ~/.config/s10x/profile.toml as appendix A of docs/ai-dev-workflow.md in the s10x repo says";
+    "write it to ~/.config/s10x/profile.toml as docs/configuration.md in the s10x repo says";
 
 const ZMX: [(&str, &str); 3] = [
     // zmx only creates a session from an attached client, so attach through a throwaway pty and drop it after 15 seconds.

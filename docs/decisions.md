@@ -1,0 +1,85 @@
+# Decisions and roadmap
+
+[繁體中文](decisions.zh-TW.md)
+
+This document holds what the code and the skills cannot tell you: the core principles, the decisions with their reasons, the known limits and the roadmap. [The feature files](features/README.md) describe what s10x does. [Configuration](configuration.md) describes its settings. The research behind the design is in [the research notes](ai-development-workflow-research.md).
+
+## Core principles
+
+The goal: at any moment, you know within 3 seconds whether anything needs you.
+
+1. **Only the normal path works well.** In an unusual situation, the AI stops and asks you with a card. s10x does not write a rule for each situation.
+2. **No spec first.** The issue is the request, and the design goes straight into the structure of the code.
+3. **State lives only on the issue and in the repo.** No output stays only in an AI conversation or on one machine, so the work can go on from another machine or another session. Verification evidence other than the report and its screenshots is the exception, because it serves only the acceptance of one change.
+4. **You look at results, not code.** The only planned stop is the acceptance of the finished work.
+5. **You read cards, not the AI's conversation.**
+6. **The core is not tied to an environment.** Settings of a machine, a tool or an organisation go into the configuration.
+7. **Text for people follows one set of writing principles.**
+
+## Decisions
+
+### Issues and stages
+
+- **One issue has one branch, one pull request and one Gate, without sub-issues.** You accept the issue as a whole.
+- **`create-issue` does not ask you to confirm the completion conditions.** A clear request would only wait for a confirmation. The issue marks each condition the AI added, so you can check those afterwards.
+- **The AI hands off to a new session after a compaction.** After a compaction, the AI easily forgets earlier decisions, stops following rules and drifts from the reply language.
+- **A finished session stays open.** You can look back at what the AI did.
+- **The AI updates one status comment in place.** A new comment for each update would notify you each time.
+- **A program counts the changes to tests, not the AI.** The author of a change does not report on its own tests.
+- **A release includes other unpublished changes of the default branch without asking.** A release cannot pick one issue's change, and you already accepted the others. Changes left from a failed release are the exception.
+- **Dependency updates do not go through s10x.** Dependabot or Renovate handles them.
+
+### Sessions
+
+- **s10x implements no launcher.** An interactive session needs a terminal, and people provide one in different ways.
+- **The command templates take only values that s10x generates.** Text from an issue or a reply in a shell command could run as a command.
+- **s10x does not set the AI tool's permissions.** The AI tool's own settings manage them.
+- **A session you start yourself does not count toward `max_sessions`.** You already decided to start it.
+
+### Runs
+
+- **A run with a goal needs an explicit model and effort.** Claude Code's defaults can change with an update, also during a long run.
+- **A run stays open while an issue waits for you.** Waiting uses no tokens.
+- **The kinds of card the orchestrator may reply to do not change during a run.** The orchestrator posts with your account, so s10x cannot tell its edit from yours.
+
+### Security
+
+- **An issue comment never counts as a reply.** The AI uses your account, so it could post a comment that pretends to be you.
+- **The list of approvers comes only from the default branch.** Otherwise a pull request could add its own approver.
+- **Deployments and rollbacks run only in CI.** The AI triggers them and reads the results, so its environment needs no credentials that can write to production. Give it none.
+- **The profile holds no credentials.** You can then sync it with your dotfiles. The URL of the push webhook counts as a credential, so it has its own file. Keep the credentials of a scheduled command in a file that only you can read, and out of your dotfiles.
+- **A push only reads issues.** Its token needs only read access. When two machines push by mistake, the worst result is duplicate notifications.
+
+## Known limits
+
+- **A bare `approve` easily becomes an approval without a check.** s10x does not tell the two apart.
+- **The more rules, the less the AI follows them.**
+- **s10x does not see sessions on other machines.** Two machines can work on the same issue at once. When their commits conflict, git rejects the later push, but both sides can post cards. Schedule `s10x triage` for a repo on one machine only.
+- **`needs:human` does not say who handles the issue.** When several people work on a repo, agree on that yourselves.
+- **s10x is not verified with AI tools limited to a company's internal models.** Whether they can load the skills is unknown.
+- **A session that ends abnormally does not notify you right away.** `s10x inbox` lists the issue as stuck only after `stale_hours`. When the session ends between a deployment and its smoke test, s10x does not find a broken service. Monitor a deployed service with a scheduled CI workflow of your own.
+- **`s10x triage` can judge an issue wrongly.** Before you schedule it, judge past issues with `s10x triage --dry-run <issue>...` and compare the results with what you did.
+- **`s10x triage` does not remove a blocked-by relation it added.** When a judgement changes, remove the relation on GitHub yourself.
+- **A finished session uses memory until s10x ends it.**
+- **You cannot take back a screenshot that the delivery report uploaded.** Check the screenshots at the Gate, above all on a public repo.
+- **The worktree lives inside the repo.** The AI in a worktree also reads `CLAUDE.md` and `AGENTS.md` of the main working tree. When an issue changes these files, the AI sees both versions.
+- **The Gate prevents mistakes in the flow, not a hijacked AI.** build and ship leave out what accounts other than approvers wrote on the issue. A prompt injection can still reach the AI through other content, such as the repo's files. The session uses your account's token, so the AI can then fake your reply or merge directly. Branch protection cannot prevent this, because the AI and you use the same account. The real fix is separate identities, which the roadmap lists.
+- **s10x does not limit what the session's token can reach.** To limit the damage of a hijacked AI, use a token that reaches only the repos you work on.
+- **CI keeps only one waiting release.** While one release runs and one waits, a new trigger makes CI cancel the waiting one. The ship stage of the cancelled release sees `cancelled`. Whether its changes go out with the next release is not tested. [Configuration](configuration.md#how-ci-queues-releases) has the test record.
+
+## Roadmap
+
+These items have no order and no date:
+
+- GitLab, with `glab` and GitLab CI.
+- Codex: the plugin, starting sessions with Codex, and a test of whether it can use git without skipping permission prompts. Codex sessions do not support Remote Control.
+- Jira, Notion and a local tracker such as Backlog.md.
+- Several profiles on one machine, such as one for personal use and one for work.
+- Preventing two machines from working on the same issue.
+- A check that the AI left its state before it ends, in sessions outside a run.
+- An inbox item for an issue you replied to when no session goes on with it.
+- Marking an approval as unverified when it comes too soon after its card.
+- Quota management and a scheduled local health check.
+- Cross review: Codex reviews what Claude wrote, and the other way round.
+- Claude Code cloud sessions, which cannot fully use `gh`, and AI tools without plugin support.
+- Separate identities: the AI uses an account that cannot approve, and you approve by replying on the issue.

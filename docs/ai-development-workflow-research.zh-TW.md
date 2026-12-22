@@ -2,7 +2,7 @@
 
 [English](ai-development-workflow-research.md)
 
-> 這是設計前的研究筆記；跟方案不一致的地方，以 [ai-dev-workflow.zh-TW.md](ai-dev-workflow.zh-TW.md) 為準。
+> 這是設計前的研究筆記；跟[決策](decisions.zh-TW.md)不一致的地方，以決策為準。
 
 查核日期：2026-10-29。以下「建議」是根據來源推導的流程設計，不代表工具本身保證品質。
 

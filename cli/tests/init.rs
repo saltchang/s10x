@@ -765,7 +765,7 @@ fn writes_no_profile_without_zmx_even_in_tmux() {
     );
     assert!(!profile_path(&t).exists(), "{out}");
     assert!(out.contains("lacks launcher, attach, send"), "{out}");
-    assert!(out.contains("docs/ai-dev-workflow.md"), "{out}");
+    assert!(out.contains("docs/configuration.md"), "{out}");
 }
 
 #[test]
