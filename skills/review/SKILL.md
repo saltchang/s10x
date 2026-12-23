@@ -14,7 +14,7 @@ The first argument is the issue number `<n>`. `<default>` is the repo's default 
 Review the whole change once. After that, review only what changed since the last verified commit. The verification report on the PR names that commit, and `s10x _verification-report <n>` prints the report's link. Leave out what a merge of `<default>` brought in without a conflict. Take the first case that applies:
 
 1. The PR has no verification report, or a change since the last verified commit adds behaviour or redesigns something. Do a full review: start both subagents on the whole change.
-2. Nothing changed since that commit, or only wording changed, without a change of behaviour. Start no subagent, and return the problems that the report on the PR lists.
+2. Nothing changed since that commit, or only wording changed, without a change of behaviour. Start no subagent. Remove from the report on the PR each problem that the new wording fixes, save it as the new verification report, and return the problems left.
 3. Any other change is a small fix, such as a resolved conflict or a fixed CI check. Start only the verification subagent, on what the small fix touches.
 
 ## Blocking problems
