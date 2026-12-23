@@ -77,5 +77,6 @@ After each of these, write what you found and did to a file and run `s10x _run s
 ## End
 
 1. Delete each file and stop each process you created during the run. Remove the fixes that were temporary.
-2. Run `s10x _run end`. It posts the summary on the board, closes the board and removes the standing rules the run added. When no issue matched the goal, the summary says so.
-3. Print the summary in the session. Under it, list what waits for the requester: each card left for them, with its link and the command `s10x next <n> <reply>`. Then stop.
+2. Read the `Followups` in the PR description of each issue on the list that has a PR. Write each problem left unfixed there to a file, one per line, with its issue number. Leave out the `shortcut:` comments and the lint errors.
+3. Run `s10x _run end <file>`, without the file when no problem is left. It posts the summary with these problems on the board, closes the board and removes the standing rules the run added. When no issue matched the goal, the summary says so.
+4. Print the summary in the session, and ask the requester which of the problems to fix. Under it, list what waits for the requester: each card left for them, with its link and the command `s10x next <n> <reply>`. Then stop.

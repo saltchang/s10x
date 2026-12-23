@@ -27,6 +27,9 @@ The goal: at any moment, you know within 3 seconds whether anything needs you.
 - **The AI updates one status comment in place.** A new comment for each update would notify you each time.
 - **A program counts the changes to tests, not the AI.** The author of a change does not report on its own tests.
 - **Tests that CI runs on the pull request and that the change does not affect do not run locally.** Build waits for CI before the Gate card, so a local run would only repeat it.
+- **Build works on this machine first, and CI is the last check before the merge.** Fixing problems through CI costs one CI run and one wait for each fix.
+- **Build fixes only the problems that it can reproduce and that block the merge.** They are an unmet completion condition, broken existing behaviour, and a risk to data, security or a release. Build lists every other problem, and you decide, because fixing them all can take longer than the change itself.
+- **One full review covers the whole change, and later reviews cover only what changed since.** A small fix rarely breaks what it does not touch, so another full review costs more than it finds. Issues that touch sign-in, stored data or a migration get no extra full review, because their risks are blocking problems in the one full review.
 - **A release includes other unpublished changes of the default branch without asking.** A release cannot pick one issue's change, and you already accepted the others. Changes left from a failed release are the exception.
 - **Dependency updates do not go through s10x.** Dependabot or Renovate handles them.
 
