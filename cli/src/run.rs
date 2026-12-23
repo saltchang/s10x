@@ -1091,8 +1091,8 @@ impl Run {
         alive.then_some(session)
     }
 
-    /// Ends the run: posts the summary on the board, closes the board and removes the rules the run added.
-    fn end(&self) -> R<()> {
+    /// Ends the run: posts the summary on the board with the problems `left` unfixed, closes the board and removes the rules the run added.
+    fn end(&self, left: Option<&str>) -> R<()> {
         if !self.stopped && !self.over() {
             // Every issue is done, so only a closed issue's session keeps the run open.
             let why = if self.all_done() {
@@ -1103,8 +1103,9 @@ impl Run {
             return Err(format!("run #{} is not over: {why}", self.n));
         }
         let summary = self.render();
+        let left = left.map(|l| format!("\n\n{l}")).unwrap_or_default();
         if !self.ended {
-            self.post(self.n, &format!("```text\n{summary}```"), "end")?;
+            self.post(self.n, &format!("```text\n{summary}```{left}"), "end")?;
         }
         let n = self.n.to_string();
         run(&self.dir, "gh", &["issue", "close", &n])?;
@@ -1123,7 +1124,7 @@ impl Run {
         for ext in ["model", "reported"] {
             fs::remove_file(crate::session::state_file(&self.dir, &n, ext)).ok();
         }
-        print!("{summary}");
+        println!("{summary}{left}");
         println!("run #{n} ended; its summary is on the board");
         Ok(())
     }
@@ -1258,7 +1259,7 @@ pub fn start(a: Start) -> R<()> {
                 println!("the orchestrator session {session} ends the run");
                 Ok(())
             }
-            None => r.end(),
+            None => r.end(None),
         };
     }
     if !crate::repo::init_record(&dir)?.exists() {
@@ -1852,9 +1853,10 @@ pub fn blockers(file: &str) -> R<()> {
     }
 }
 
-/// `s10x _run end`.
-pub fn end() -> R<()> {
-    Run::open(&main_dir()?)?.end()
+/// `s10x _run end [file]`: ends the run, with the problems left unfixed in the file added to the summary.
+pub fn end(file: Option<&str>) -> R<()> {
+    let left = file.map(read_text).transpose()?;
+    Run::open(&main_dir()?)?.end(left.as_deref())
 }
 
 #[cfg(test)]

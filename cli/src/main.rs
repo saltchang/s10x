@@ -336,7 +336,10 @@ enum RunOp {
     Blockers {
         file: String,
     },
-    End,
+    End {
+        /// The file with the problems that the issues left unfixed
+        file: Option<String>,
+    },
 }
 
 /// The statuses `s10x list` filters by.
@@ -454,7 +457,7 @@ fn main() {
             RunOp::SteppedIn { n, file } => run::stepped_in(&n, &file),
             RunOp::Rule { name, file } => run::rule(&name, file.as_deref()),
             RunOp::Blockers { file } => run::blockers(&file),
-            RunOp::End => run::end(),
+            RunOp::End { file } => run::end(file.as_deref()),
         },
         Cmd::TestChanges { base } => here().and_then(|d| report::test_changes(&d, &base)),
         Cmd::Claude {
