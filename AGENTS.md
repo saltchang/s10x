@@ -23,8 +23,7 @@ Run the tests and test each skill you change as `CONTRIBUTING.md` says.
 1. Simple: the fewest rules that make the normal path work. Before adding a rule to fix a problem, try deleting or changing an existing one.
 2. DRY: each rule lives in one place. Other skills run the skill that holds it instead of copying it. The called skill defines its own inputs. The caller only says when to call it, as in "Run the `s10x:review` skill."
 3. General: write for any repo and any issue. Never fit a rule to one case from a test run.
-4. English: skill files are in English.
-5. Plain sentences: follow the Controlled Language principles in `skills/writing/SKILL.md`.
+4. Plain sentences: follow the Controlled Language principles in `skills/writing/SKILL.md`.
 
 ## Rules
 
@@ -34,8 +33,11 @@ Run the tests and test each skill you change as `CONTRIBUTING.md` says.
 - Scan anything posted to GitHub with `gitleaks` first.
 - Commit and PR titles use Conventional Commits. Reference issues as `Refs #N`. The workflow closes issues, so leave out `Closes` and `Fixes`.
 - After a PR merges into the default branch, run `scripts/wait-canary.sh <merge commit>` as a background task. It waits until the canary release contains the merge commit, then runs `s10x update --canary`. When it fails, report the failure in the session only. Closing the issue does not wait for it.
-- Language: docs, PR descriptions and issues are in English.
-- Each doc that people read, other than `docs/features/`, also has a Traditional Chinese version named `<name>.zh-TW.md` next to it. The English version is the main one. The two versions link to each other. Change both in the same PR.
+- Language:
+  - Issues and PR descriptions can be in any language. The AI writes them in the language it uses with the requester.
+  - PR titles and commit messages are in English.
+  - Docs that people read, other than `docs/features/`, are in English, with a Traditional Chinese version named `<name>.zh-TW.md` next to each. The English version is the main one. The two versions link to each other. Change both in the same PR.
+  - Code, skills and the feature files under `docs/features/` are in English.
 - Docs never cite this repo's issue or PR numbers. Describe the change itself instead.
 
 ## s10x

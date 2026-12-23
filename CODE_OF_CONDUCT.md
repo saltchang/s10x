@@ -10,7 +10,6 @@ This code applies to everyone who takes part in s10x: in issues, pull requests, 
 - Discuss ideas and code, not the person who wrote them.
 - Give feedback that names the problem and, when you can, a way to fix it.
 - Accept a decision you disagree with after the maintainers explain it.
-- Write in English or Traditional Chinese, and accept a reply in either.
 
 ## Unacceptable behaviour
 

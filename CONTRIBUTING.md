@@ -82,9 +82,12 @@ A case is a directory in `evals/cases/`:
 
 The agent must not learn that it is being tested, so never say it in the prompt or in anything that `setup.sh` writes.
 
-## Write docs
+## Choose the language
 
-Docs, issues and pull request descriptions are in English. Each doc for people, other than `docs/features/`, also has a Traditional Chinese version named `<name>.zh-TW.md`. When you change one version, change the other in the same pull request. Skills and the feature files under `docs/features/` are in English only.
+- Issues and pull request descriptions can be in any language. The AI writes them in the language it uses with the requester.
+- Pull request titles and commit messages are in English.
+- Docs for people, other than `docs/features/`, are in English. Each also has a Traditional Chinese version named `<name>.zh-TW.md`. When you change one version, change the other in the same pull request.
+- Code, skills and the feature files under `docs/features/` are in English only.
 
 ## Open a pull request
 

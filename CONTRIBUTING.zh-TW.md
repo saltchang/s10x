@@ -82,9 +82,12 @@ pull request 改到 skill 時，先 commit 改動，再執行 `evals/run.sh orig
 
 agent 不能知道自己正在受測，所以不要在 prompt 或 `setup.sh` 寫出的任何內容裡提到這件事。
 
-## 撰寫文件
+## 選擇語言
 
-文件、issue 與 pull request 說明用英文。給人讀的文件除了 `docs/features/`，都另有一份名為 `<名稱>.zh-TW.md` 的繁體中文版。改其中一版時，在同一個 pull request 裡改另一版。skill 與 `docs/features/` 的 feature file 只有英文版。
+- issue 與 pull request 說明可以用任何語言。AI 用它與需求者溝通的語言撰寫。
+- pull request 標題與 commit 訊息用英文。
+- 給人讀的文件，除了 `docs/features/`，都用英文撰寫，並另有一份名為 `<名稱>.zh-TW.md` 的繁體中文版。改其中一版時，在同一個 pull request 裡改另一版。
+- 程式碼、skill 與 `docs/features/` 的 feature file 只用英文。
 
 ## 開 pull request
 
