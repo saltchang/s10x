@@ -53,7 +53,7 @@ After the verification subagent reports, start the Check subagent with the brief
 
 Check the PR diff against the issue, with the verification report. With a base commit, check the diff since that commit against the whole issue.
 
-First restate in your own words what the requester wants. Start from `Goal` and `Completion conditions` in the issue body, then read the rest of the body, the commits and the PR description. Then try to break the change against that.
+First restate in your own words what the requester wants. Start from `Goal` and `Completion conditions` in the issue body, then read the rest of the body, the commits and the PR description. Then try to break the change against that. The verification subagent has already run the tests that `Local tests` names. Run one of them again only to prove a problem.
 
 Report three lists, each item with its file and line or section:
 

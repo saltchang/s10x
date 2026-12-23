@@ -52,10 +52,12 @@ Wait for the checks on the PR head with `s10x _wait-checks <pr> --workflow <name
 
 ## Local tests
 
-Run these tests of the repo locally:
+Of the repo's tests, run only these locally:
 
 - the tests that the change can affect;
 - the tests that CI does not run on the issue's PR. In a repo without CI, these are all the tests.
+
+The change is the whole diff of the PR. When the review has a base commit, or an earlier verification in the same run covers part of the diff, the change is only the commits after that base commit or verification.
 
 Leave every other test to CI, even when the whole test suite is fast. When you leave a test to CI, run the other tests by name instead of with a command that runs the whole suite. The check on the PR is the evidence for the tests left to CI.
 
