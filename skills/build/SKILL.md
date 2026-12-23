@@ -70,6 +70,8 @@ Work by the kind of work:
 - Structure only, such as a refactor: before you move structure, check that tests pin the behaviour that must stay the same. Add the missing ones first. Keep them passing after each step, and change no behaviour.
 - Other work: run the check that each completion condition names before and after the change.
 
+While you implement, run only the tests that the change can affect.
+
 Commit when you see fit. Write `Refs #<n>` in each commit message, and the completion conditions the commit completes. After the first commit, run the `s10x:create-pr` skill.
 
 ## 4. Verify, review and fix
@@ -85,13 +87,13 @@ Commit when you see fit. Write `Refs #<n>` in each commit message, and the compl
 6. For content it reports as deletable or mergeable, apply the items that keep the behaviour and stay within the issue's scope.
 7. Fix the blocking problems. For each one, look for the same problem elsewhere. Fix the other problems that need work too. Fix each problem within the issue's scope. Never open an issue.
 8. When you fixed a blocking problem, commit, push with the `s10x:post` skill and return to step 4.
-9. When you changed only other things, commit and push with the `s10x:post` skill. Run the repo's tests and the lint of step 4 again. When the change touches code that a verified completion condition or scenario covers, run the `s10x:review` skill again. Then post the verification report again with the `s10x:post` skill. A completion condition or scenario that fails there is a blocking problem: return to step 7.
+9. When you changed only other things, commit and push with the `s10x:post` skill. Run the lint of step 4 again. Then run the tests that `Local tests` in the `s10x:post` skill names. When the change touches code that a verified completion condition or scenario covers, run the `s10x:review` skill again. Then post the verification report again with the `s10x:post` skill. A completion condition or scenario that fails there is a blocking problem: return to step 7.
 10. Run the `s10x:delivery-report` skill.
 
 ## 5. Sync and post the Gate card
 
 1. Run `git fetch origin`. When `s10x/<n>` lacks a commit of `origin/<default>`, merge `origin/<default>` into it. When the merge has conflicts, resolve them, commit and return to step 4 of section 4.
-2. Mark the PR ready for review and push with the `s10x:post` skill. When the repo has CI, wait for the checks, both as that skill says. When a check fails, fix it. When the fix, or another session's commit that you added, changes a file, return to step 4 of section 4. When it only rewrites commits, do this step again. When you cannot fix it, or the time runs out, post an exception card. It has what the command printed and the link of each failed check. Its only option is waiting for the checks again.
+2. Mark the PR ready for review and push with the `s10x:post` skill. When the repo has CI, wait for the checks, both as that skill says. When every check passes and the verification report names tests left to CI, make the delivery report link to the CI run on the PR head that ran them. When you edited the PR description for that, wait for the checks again. When a check fails, fix it. When the fix, or another session's commit that you added, changes a file, return to step 4 of section 4. When it only rewrites commits, do this step again. When you cannot fix it, or the time runs out, post an exception card. It has what the command printed and the link of each failed check. Its only option is waiting for the checks again.
 3. Run `git fetch origin` again. When `origin/<default>` has a new commit, return to step 1.
 4. Post the card with the `s10x:post` skill. In the session, give the PR URL instead of the comment URL. The screen design's link is the one the repo's instructions set. When they set no link, it is the image URL of `design.png` in the PR description. When there is no `design.png`, it is the design file's URL at the PR head commit.
 
