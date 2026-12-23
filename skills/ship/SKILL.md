@@ -53,7 +53,7 @@ Only when `.s10x.toml` on `origin/<default>` sets `release` or `deploy` under `[
 When `s10x/<n>` is behind `origin/<default>`, merge `origin/<default>` into it. Never rebase or force push.
 
 - With no conflict, push with the `s10x:post` skill.
-- On conflicts, resolve each one yourself, so that the behaviour the requester approved and the changes of `<default>` both hold. Commit with the trailer `S10x-Ship: resolved-conflicts`. Push with the `s10x:post` skill, then run the `s10x:review` skill with `<n>`. Post the verification report with the `s10x:post` skill. Act only on the review's blocking problems.
+- On conflicts, resolve each one yourself, so that the behaviour the requester approved and the changes of `<default>` both hold. Commit with the trailer `S10x-Ship: resolved-conflicts`. Run the `s10x:review` skill with `<n>`. Then push, and post the verification report when it is new, both with the `s10x:post` skill.
 
 Because of a sync, post an exception card only in these cases:
 

@@ -1630,6 +1630,26 @@ fn stop_ends_the_run_and_removes_only_the_rules_the_run_added() {
 }
 
 #[test]
+fn end_adds_the_problems_left_to_the_summary() {
+    let mut h = H::new();
+    let i = h.add(issue(12, "Twelve", "o", &["stage:shipped"]));
+    i["state"] = json!("CLOSED");
+    i["closedAt"] = json!(OLD);
+    h.start(&[], &[12]);
+    let left = h.file("left.md", "- #12: the date has no time zone\n");
+    let (ok, out) = h.s10x(&["_run", "end", &left]);
+    assert!(
+        ok && out.contains("- #12: the date has no time zone"),
+        "{out}"
+    );
+    let posted = h.posted("comment_40");
+    assert!(
+        posted.contains("```\n\n- #12: the date has no time zone\n\n<!-- s10x-run end -->"),
+        "{posted}"
+    );
+}
+
+#[test]
 fn a_stopping_run_starts_no_issue_and_replies_to_no_card() {
     let mut h = H::new();
     card(

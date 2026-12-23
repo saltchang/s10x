@@ -61,7 +61,7 @@ Refs #<n>
 
   The item's sentence then only summarises the change. Leave out of the text what the flowchart shows.
 
-  Under each item, show each presentation it adds, changes or removes, from `.s10x/evidence/<n>/`. Presentation is as the `s10x:review` skill defines it. Put screenshots in a table with a before and an after column. A new presentation has only the after column. Write each screenshot as `![<alt text>](.s10x/evidence/<n>/<file>)`, also one the report already shows. When `.s10x/evidence/<n>/design.png` exists, show it once, in a design column of the first table that shows a screen. When the verification report links to a CI artifact for the screenshots, download the artifact to a `mktemp -d` directory. Show only the screenshots a reader needs to see each change, and link to the artifact for the rest. Write their paths in that directory in place of `.s10x/evidence/<n>/<file>`. Delete the directory after you update the PR. For evidence saved as text, such as terminal output, quote the actual output before and after instead. When an item adds, changes or removes no presentation, write no line about it.
+  Under each item, show each presentation it adds, changes or removes, from `.s10x/evidence/<n>/`. Presentation is as the `s10x:review` skill defines it. Put screenshots in a table with a before and an after column. A new presentation has only the after column. Write each screenshot as `![<alt text>](.s10x/evidence/<n>/<file>)`, also one the report already shows. When `.s10x/evidence/<n>/design.png` exists, show it once, in a design column of the first table that shows a screen. For evidence saved as text, such as terminal output, quote the actual output before and after instead. When an item adds, changes or removes no presentation, write no line about it.
 
   End each item with one line of proof: the test, CI run or command that shows it works, with a link to the CI run or the verification report.
 - **Verification**: a few lines, in this order:
@@ -75,15 +75,13 @@ Refs #<n>
   - the test changes. Run `s10x _test-changes origin/<default>` in the worktree. When all three numbers are 0, write that there are no test changes. Otherwise, write the command's numbers in words, without changing them.
 - **Decisions**: two lists. Give each decision one sentence with its reason.
   - The requester's decisions: take them from `Decided` in the issue body and from what the requester wrote in replies to the cards. A Gate card's `approve` decides nothing, so the decisions on that card stay under the AI's decisions.
-  - The AI's decisions: decisions made during the build without the requester that they may want to overturn. Take them from the commit messages on the branch. Include those `s10x:create-verification-skill` returned. Include alternatives you rejected that a reviewer would otherwise ask about. Include each problem outside the issue's scope that the review reported and Followups does not list. When an existing process handles it, its reason names that process.
+  - The AI's decisions: decisions made during the build without the requester that they may want to overturn. Take them from the commit messages on the branch. Include those `s10x:create-verification-skill` returned. Include alternatives you rejected that a reviewer would otherwise ask about.
 - **Blast Radius**: what the change affects beyond the diff, such as callers, features, APIs and production data. Say what you checked to be sure they still work. Name what breaks in user flows, features, APIs or production data, or write that nothing breaks.
 - **Runbook**: each step someone must do by hand before, during or after merge, release or deploy, without which something breaks. Leave out steps the s10x flow does itself and steps whose omission breaks nothing.
 - **Followups**:
   - each `shortcut:` comment the PR adds, with its file and line;
   - when the requester chose to leave lint errors that the default branch also reports, each file they are in;
-  - each problem outside the issue's scope that the review reported and that meets both of these, with where it is:
-    - The problem happens on the normal path of real use, not only in a test setup.
-    - No existing process already handles it. An existing process is a step that s10x or the repo, such as its CI, runs.
+  - each problem that the verification report lists as not blocking, with where it is.
 
 ## Update the PR
 
