@@ -1,4 +1,4 @@
-<!-- Write this description in English. Follow CONTRIBUTING.md before you open the pull request. -->
+<!-- Follow CONTRIBUTING.md before you open the pull request. -->
 
 ## Why
 

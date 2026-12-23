@@ -84,8 +84,10 @@ agent 不能知道自己正在受測，所以不要在 prompt 或 `setup.sh` 寫
 
 ## 撰寫文件
 
-文件、issue 與 pull request 說明用英文。給人讀的文件除了 `docs/features/`，都另有一份名為 `<名稱>.zh-TW.md` 的繁體中文版。改其中一版時，在同一個 pull request 裡改另一版。skill 與 `docs/features/` 的 feature file 只有英文版。
+文件用英文。給人讀的文件除了 `docs/features/`，都另有一份名為 `<名稱>.zh-TW.md` 的繁體中文版。改其中一版時，在同一個 pull request 裡改另一版。程式碼、skill 與 `docs/features/` 的 feature file 只用英文。
 
 ## 開 pull request
+
+issue 與 pull request 說明可以用任何語言。AI 用它與需求者溝通的語言撰寫。pull request 標題與 commit 訊息用英文。
 
 標題用 [Conventional Commits](https://www.conventionalcommits.org/)，例如 `fix(cli): ...`。引用 issue 時寫 `Refs #<編號>`。不要寫 `Closes` 或 `Fixes`，流程會自己關閉 issue。請填寫 pull request 範本。
