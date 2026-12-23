@@ -20,7 +20,7 @@ A user hands over a goal with `s10x run`. An orchestrator session chooses the li
 - `run-permission`: in the sessions of a run, s10x declines each permission request of Claude Code with a message that says how to delete a file. The other sessions ask as before.
 - `run-hold`: `/s10x:next` and ship run `s10x board --wait <n>`, which waits while the board lists a shared blocker or an earlier issue in the merge order is not done. Approving a Gate card sets the merge order when the PR shares a file with the PR of another issue on the list. Without a run, `s10x board --wait` returns at once.
 - `run-carry-on`: `s10x run` without a goal starts a new orchestrator session for the open run, with the run's settings, which carries on from the board.
-- `run-end`: when every issue is shipped, is closed or cannot start, the orchestrator posts the summary on the board, closes the board and removes the standing rules the run added. An issue that waits for the user keeps the run open.
+- `run-end`: when every issue is shipped, is closed or cannot start, the orchestrator posts the summary on the board, with each problem that the issues left unfixed, closes the board and removes the standing rules the run added. An issue that waits for the user keeps the run open. In the session, it asks the user which of these problems to fix.
 - `run-stop`: `s10x run --stop` stops the run. The orchestrator starts no more issues and replies to no more cards. The stop holds however many comments other accounts add to the board.
 
 ## How to get to it (user POV)
