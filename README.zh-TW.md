@@ -209,7 +209,7 @@ fix = "重啟測試資料庫。"
 
 ### 預覽 prototype
 
-`s10x protozero` 在瀏覽器中顯示 repo 的 `prototypes/` 資料夾中的 prototype，並印出網址。只有這台機器可以打開它。要使用 4870 以外的連接埠時，加上 `--port <連接埠>`。你可以切換方案、頁面、狀態與寬度，也可以操作頁面。要向 agent 指出某個元件時，按下 `Select components`，點選元件，再按下 `Copy`。複製的文字有每個元件的固定 ID。
+`s10x protozero` 在瀏覽器中顯示 repo 的 `prototypes/` 資料夾中的 prototype，並印出網址。只有這台機器可以打開它。要使用 4870 以外的連接埠時，加上 `--port <連接埠>`。你可以切換方案、頁面、狀態與寬度，也可以操作頁面。要向 agent 指出某個元件時，按下「選取元件」，點選元件，再按下「複製」。複製的文字有每個元件的固定 ID。介面有英文與正體中文，也有淺色與深色。在你使用右上角的兩個按鈕之前，語言跟隨瀏覽器，深淺色跟隨系統。
 
 `s10x protozero build` 把預覽匯出成只有靜態檔案的資料夾，並印出路徑。`s10x protozero check` 檢查元件的 ID 與頁面清單。[docs/prototypes.zh-TW.md](docs/prototypes.zh-TW.md) 說明資料夾與它的規則。這些指令需要 Node.js 22.18 以上的版本與 npm。其他 `s10x` 指令不需要。
 

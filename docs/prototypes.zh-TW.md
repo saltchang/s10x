@@ -114,6 +114,6 @@ export default function CartPage() {
 
 ## 分享匯出的資料夾
 
-`s10x protozero build` 印出一個資料夾的路徑，資料夾只有靜態檔案。每次執行都會取代同一個 repo 先前的匯出。任何靜態檔案伺服器都可以提供這個資料夾，也可以放在子路徑，或送出標頭 `Content-Security-Policy: sandbox allow-scripts allow-forms`。在這種 sandbox 中，重新整理瀏覽器會清除頁面存放在 `sessionStorage` 的資料。
+`s10x protozero build` 印出一個資料夾的路徑，資料夾只有靜態檔案。每次執行都會取代同一個 repo 先前的匯出。任何靜態檔案伺服器都可以提供這個資料夾，也可以放在子路徑，或送出標頭 `Content-Security-Policy: sandbox allow-scripts allow-forms`。在這種 sandbox 中，重新整理瀏覽器會清除頁面存放在 `sessionStorage` 的資料，以及使用者在 Protozero 選擇的語言與深淺色。
 
 伺服器送出標頭 `X-Frame-Options: DENY` 時，頁面的區域是空白的。在上述 sandbox 中，`X-Frame-Options: SAMEORIGIN` 也有相同的結果。只有伺服器的設定可以改變這一點。

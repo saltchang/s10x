@@ -1,5 +1,5 @@
 // The outer frame: the Site Map on the left, the toolbar on top and the page in an iframe.
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import "./shell.css";
 
@@ -12,12 +12,59 @@ type Item = { id: string; text: string };
 const { plans, live }: { plans: Plan[]; live: boolean } = JSON.parse(document.getElementById("site")!.textContent!);
 
 const WIDTHS = [
-  { id: "phone", title: "Phone", px: 390 },
-  { id: "tablet", title: "Tablet", px: 768 },
-  { id: "desktop", title: "Desktop", px: 1280 },
-];
+  { id: "phone", px: 390 },
+  { id: "tablet", px: 768 },
+  { id: "desktop", px: 1280 },
+] as const;
+
+const TEXT = {
+  en: {
+    map: "Site Map", plan: "Plan", state: "State", live: "Live", default: "Default", width: "Width", phone: "Phone", tablet: "Tablet", desktop: "Desktop",
+    components: "Components", select: "Select components", copy: "Copy", copied: "Copied", failed: "Copy failed",
+    settings: "Settings", toDark: "Switch to dark mode", toLight: "Switch to light mode", page: "Page", noPage: "No page to show.",
+  },
+  "zh-Hant": {
+    map: "網站地圖", plan: "方案", state: "狀態", live: "實際操作", default: "預設", width: "寬度", phone: "手機", tablet: "平板", desktop: "桌面",
+    components: "元件", select: "選取元件", copy: "複製", copied: "已複製", failed: "複製失敗",
+    settings: "設定", toDark: "切換為深色模式", toLight: "切換為淺色模式", page: "頁面", noPage: "沒有可以顯示的頁面。",
+  },
+};
+type Lang = keyof typeof TEXT;
+
+const ICONS = {
+  map: <path d="M4 7h16M4 12h16M4 17h10" />,
+  phone: <path d="M9 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM11 18h2" />,
+  tablet: <path d="M7 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM11 18h2" />,
+  desktop: <path d="M5 4h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM9 20h6M12 16v4" />,
+  select: <path d="M5 4l6 15 2-6 6-2z" />,
+  copy: <path d="M11 9h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2zM15 5H6a2 2 0 0 0-2 2v9" />,
+  copied: <path d="M5 13l4 4L19 7" />,
+  light: <path d="M8 12a4 4 0 1 0 8 0 4 4 0 1 0-8 0M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4" />,
+  dark: <path d="M20 14A8 8 0 1 1 10 4a6.5 6.5 0 0 0 10 10z" />,
+};
+
+// The user's own choice of language and theme. In a CSP sandbox without allow-same-origin, localStorage throws and a choice lasts until the reload.
+function load(name: string) {
+  try {
+    return localStorage.getItem(`s10x-protozero.${name}`);
+  } catch {
+    return null;
+  }
+}
+
+function save(name: string, value: string | null) {
+  try {
+    if (value) localStorage.setItem(`s10x-protozero.${name}`, value);
+    else localStorage.removeItem(`s10x-protozero.${name}`);
+  } catch {
+    // See load().
+  }
+}
+
+const systemDark = matchMedia("(prefers-color-scheme: dark)");
 
 const flat = (pages: Page[]): Page[] => pages.flatMap((p) => [p, ...flat(p.children)]);
+// Titles in the copied text; the frame's own words there stay English in every language.
 const label = ({ id, title }: Named) => (id === title.toLowerCase() ? title : `${title} (${id})`);
 const url = ({ plan, page, query }: Place) => `${encodeURIComponent(plan)}/${page}.html${query}`;
 
@@ -32,6 +79,15 @@ function place(planId: string, pageId: string, query = ""): Place {
 function readHash() {
   const [, width, plan = "", page = "", query = ""] = location.hash.match(/^#([^/]*)\/([^/]*)\/([^?]*)(.*)$/) ?? [];
   return { width: WIDTHS.find((w) => w.id === width) ?? WIDTHS[innerWidth > 700 ? 2 : 0], at: place(decodeURIComponent(plan), page, query) };
+}
+
+function Icon({ name }: { name: keyof typeof ICONS }) {
+  return <svg viewBox="0 0 24 24" aria-hidden="true">{ICONS[name]}</svg>;
+}
+
+/** A button with an icon. Its name shows only on hover, or beside the icon with `wide` when there is room. */
+function Tool({ icon, name, wide, children, ...props }: { icon: keyof typeof ICONS; name: string; wide?: boolean; children?: ReactNode } & ButtonHTMLAttributes<HTMLButtonElement>) {
+  return <button title={name} {...props}><Icon name={icon} /><span className={wide ? "wide name" : "name"}>{name}</span>{children}</button>;
 }
 
 function SiteMap({ pages, current, open }: { pages: Page[]; current: string; open: (page: string) => void }) {
@@ -54,7 +110,10 @@ function Shell() {
   const [mapOpen, setMapOpen] = useState(innerWidth > 700);
   const [picking, setPicking] = useState(false);
   const [items, setItems] = useState<Item[]>([]);
-  const [copied, setCopied] = useState("");
+  const [copied, setCopied] = useState<"copied" | "failed" | null>(null);
+  const [lang, setLang] = useState<Lang>(() => (load("lang") ?? navigator.language).startsWith("zh") ? "zh-Hant" : "en");
+  const [theme, setTheme] = useState(() => load("theme"));
+  const [system, setSystem] = useState(systemDark.matches);
   const [area, setArea] = useState({ width: 0, height: 0 });
   const frame = useRef<HTMLIFrameElement>(null);
   const stage = useRef<HTMLDivElement>(null);
@@ -65,6 +124,9 @@ function Shell() {
   const plan = plans.find((p) => p.id === at.plan);
   const page = flat(plan?.pages ?? []).find((p) => p.id === at.page);
   const query = new URLSearchParams(at.query);
+  const text = TEXT[lang];
+  const other: Lang = lang === "en" ? "zh-Hant" : "en";
+  const dark = theme ? theme === "dark" : system;
 
   function go(to: Place) {
     setAt(to);
@@ -88,7 +150,7 @@ function Shell() {
       }
       if (data?.pz === "picked") {
         setItems(data.items);
-        setCopied("");
+        setCopied(null);
       }
     };
     const onHash = () => {
@@ -101,6 +163,7 @@ function Shell() {
     if (live) {
       new EventSource("events").onmessage = (e) => (e.data === "site" ? location.reload() : go(now.current.at));
     }
+    systemDark.addEventListener("change", (e) => setSystem(e.matches));
     const observer = new ResizeObserver(([entry]) => setArea(entry.contentRect));
     observer.observe(stage.current!);
   }, []);
@@ -108,6 +171,23 @@ function Shell() {
   useLayoutEffect(() => {
     history.replaceState(null, "", `#${width.id}/${encodeURIComponent(at.plan)}/${at.page}${at.query}`);
   }, [width, at]);
+
+  useLayoutEffect(() => {
+    document.documentElement.lang = lang;
+    document.documentElement.style.colorScheme = theme ?? "";
+  }, [lang, theme]);
+
+  function chooseLang() {
+    save("lang", other);
+    setLang(other);
+  }
+
+  function chooseTheme() {
+    // Back at the system's theme, the frame follows the system again.
+    const next = dark === system ? (dark ? "light" : "dark") : null;
+    save("theme", next);
+    setTheme(next);
+  }
 
   function pick() {
     setPicking(!picking);
@@ -120,10 +200,10 @@ function Shell() {
       `Plan: ${label(plan!)}`,
       `State: ${state ? label(state) : "Live"}`,
       ...page!.params.map((p) => `${label(p)}: ${query.get(p.id) ?? "Default"}`),
-      `Width: ${width.title}`,
+      `Width: ${TEXT.en[width.id]}`,
     ];
     const lines = items.map(({ id, text }, i) => `${i + 1}. ${id}${text && ` "${text}"`}`);
-    setCopied((await toClipboard([head.join(" / "), ...lines].join("\n"))) ? "Copied" : "Copy failed");
+    setCopied((await toClipboard([head.join(" / "), ...lines].join("\n"))) ? "copied" : "failed");
   }
 
   // Desktop fills the space; a width that does not fit is scaled down, so the page's breakpoints still see the chosen width.
@@ -131,34 +211,42 @@ function Shell() {
   const scale = area.width ? Math.min(1, area.width / px) : 1;
 
   return (
-    <div className={mapOpen ? "shell map-open" : "shell"}>
+    <div className="shell">
       <header>
-        <button aria-expanded={mapOpen} onClick={() => setMapOpen(!mapOpen)}>Site Map</button>
-        <label>State
-          <select value={query.get("state") ?? ""} onChange={(e) => choose("state", e.target.value)}>
-            <option value="">Live</option>
-            {page?.states.map((s) => <option key={s.id} value={s.id}>{s.title}</option>)}
-          </select>
-        </label>
-        {page?.params.map((p) => (
-          <label key={p.id}>{p.title}
-            <select value={query.get(p.id) ?? ""} onChange={(e) => choose(p.id, e.target.value)}>
-              <option value="">Default</option>
-              {p.values.map((v) => <option key={v}>{v}</option>)}
+        <Tool icon="map" name={text.map} aria-expanded={mapOpen} onClick={() => setMapOpen(!mapOpen)} />
+        <div className="params">
+          <label>{text.state}
+            <select value={query.get("state") ?? ""} onChange={(e) => choose("state", e.target.value)}>
+              <option value="">{text.live}</option>
+              {page?.states.map((s) => <option key={s.id} value={s.id}>{s.title}</option>)}
             </select>
           </label>
-        ))}
-        <div role="group" aria-label="Width">
-          {WIDTHS.map((w) => <button key={w.id} aria-pressed={w === width} onClick={() => setWidth(w)}>{w.title}</button>)}
+          {page?.params.map((p) => (
+            <label key={p.id}>{p.title}
+              <select value={query.get(p.id) ?? ""} onChange={(e) => choose(p.id, e.target.value)}>
+                <option value="">{text.default}</option>
+                {p.values.map((v) => <option key={v}>{v}</option>)}
+              </select>
+            </label>
+          ))}
         </div>
-        <div role="group" aria-label="Components">
-          <button aria-pressed={picking} onClick={pick}>Select components</button>
-          <button disabled={!items.length} onClick={copy}>Copy{items.length > 0 && ` (${items.length})`}</button>
+        <div role="group" aria-label={text.width} className="well">
+          {WIDTHS.map((w) => <Tool key={w.id} icon={w.id} name={text[w.id]} aria-pressed={w === width} onClick={() => setWidth(w)} />)}
         </div>
-        <span role="status">{copied}</span>
+        <div role="group" aria-label={text.components}>
+          <Tool icon="select" name={text.select} wide aria-pressed={picking} onClick={pick} />
+          <Tool icon={copied === "copied" ? "copied" : "copy"} name={text.copy} wide disabled={!items.length} onClick={copy}>
+            {items.length > 0 && ` (${items.length})`}
+          </Tool>
+        </div>
+        <span role="status" className={copied === "failed" ? "failed" : "name"}>{copied && text[copied]}</span>
+        <div role="group" aria-label={text.settings} className="settings">
+          <button lang={other} onClick={chooseLang}>{lang === "en" ? "中文" : "English"}</button>
+          <Tool icon={dark ? "light" : "dark"} name={dark ? text.toLight : text.toDark} onClick={chooseTheme} />
+        </div>
       </header>
-      <nav aria-label="Site Map" hidden={!mapOpen}>
-        <label>Plan
+      <nav aria-label={text.map} hidden={!mapOpen}>
+        <label>{text.plan}
           <select value={at.plan} onChange={(e) => go(place(e.target.value, at.page))}>
             {plans.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
           </select>
@@ -169,12 +257,12 @@ function Shell() {
         {/* src stays the first page. go() changes the page, so that the iframe keeps its window.name. */}
         <iframe
           ref={frame}
-          title="Page"
+          title={text.page}
           hidden={!page}
           src={initial.at.page ? url(initial.at) : undefined}
           style={{ width: px, height: area.height / scale, transform: `scale(${scale})`, marginLeft: Math.max(0, (area.width - px) / 2) }}
         />
-        {!page && <p>No page to show.</p>}
+        {!page && <p>{text.noPage}</p>}
       </main>
     </div>
   );

@@ -89,8 +89,8 @@ async function open(address, name) {
   const browser = await chromium.launch({ executablePath: `${tools}/chrome-headless-shell-linux64/chrome-headless-shell` });
   const outside = [];
   const errors = [];
-  const view = async (width, height) => {
-    const page = await browser.newPage({ viewport: { width, height } });
+  const view = async (width, height, options) => {
+    const page = await browser.newPage({ viewport: { width, height }, ...options });
     page.on("request", (r) => !r.url().startsWith(new URL(address).origin) && !r.url().startsWith("data:") && outside.push(r.url()));
     page.on("pageerror", (e) => errors.push(e.message));
     await page.goto(address);
@@ -149,7 +149,7 @@ async function drive(address, name) {
   await map.getByRole("button", { name: "Products" }).click();
   await until("Products shows", heading, "Products");
   const columns = () => frame.locator(".grid").evaluate((e) => getComputedStyle(e).gridTemplateColumns.split(" ").length);
-  for (const [width, px, count] of [["Phone", 390, 1], ["Tablet", 768, 2], ["Desktop", 1460, 3]]) {
+  for (const [width, px, count] of [["Phone", 390, 1], ["Tablet", 768, 2], ["Desktop", 1436, 3]]) {
     await button(width).click();
     await until(`${width} is ${px} px wide with ${count} columns`, async () => [await frame.locator("html").evaluate(() => innerWidth), await columns()], [px, count]);
   }
@@ -164,7 +164,7 @@ async function drive(address, name) {
   await frame.getByRole("button", { name: "Checkout" }).click();
   await frame.getByText("Total $228").click();
   await frame.getByRole("link", { name: "Products" }).click();
-  await until("three components are picked", () => button("Copy").innerText(), "Copy (3)");
+  await until("three components are picked", () => button("Copy").textContent(), "Copy (3)");
   check("picking a button does not press it", await frame.getByText("Thank you").count(), 0);
   check("picking a link does not follow it", await heading(), "Cart");
   await page.screenshot({ path: `${evidence}/${name}-picked.png` });
@@ -182,15 +182,15 @@ async function drive(address, name) {
   await page.getByLabel("State").selectOption("empty");
   await until("the empty cart shows", () => frame.getByText("Your cart is empty.").count(), 1);
   await frame.getByRole("button", { name: "Checkout" }).click({ force: true });
-  await until("a disabled button can be picked", () => button("Copy").innerText(), "Copy (1)");
+  await until("a disabled button can be picked", () => button("Copy").textContent(), "Copy (1)");
   await map.getByRole("button", { name: "Products" }).click();
   await until("Products shows while picking", heading, "Products");
   await frame.getByRole("button", { name: "Add" }).nth(1).click();
-  await until("picking stays on after a page change", () => button("Copy").innerText(), "Copy (1)");
+  await until("picking stays on after a page change", () => button("Copy").textContent(), "Copy (1)");
   await button("Copy").click();
   await until("repeated components get a number", async () => (await paste()).split("\n")[1], '1. products/ProductCard#2/Button.add "Add"');
   await button("Select components").click();
-  await until("ending the selection clears it", () => button("Copy").innerText(), "Copy");
+  await until("ending the selection clears it", () => button("Copy").textContent(), "Copy");
 
   // Plans and reload.
   await page.getByLabel("Plan").selectOption("b");
@@ -214,6 +214,40 @@ async function drive(address, name) {
     await page.locator('[aria-pressed="true"]').innerText(),
     await frame.getByText("Total").innerText(),
   ], ["a", "Cart", "full", "EUR", "Tablet", "Total €228"]);
+
+  // Language and theme.
+  const back = () => page.locator("body").evaluate((e) => getComputedStyle(e).backgroundColor);
+  const [light, dark] = ["rgb(233, 236, 241)", "rgb(37, 40, 46)"];
+  check("the theme follows the system", await back(), light);
+  await button("Switch to dark mode").click();
+  await until("the button turns the frame dark", back, dark);
+  await button("中文").click();
+  await until("the button turns the frame Chinese", () => page.locator("header label").allInnerTexts().then((all) => all[0].split("\n")[0]), "狀態");
+  check("the document says its language", await page.locator("html").getAttribute("lang"), "zh-Hant");
+  await button("選取元件").click();
+  await frame.getByRole("button", { name: "Checkout" }).click();
+  await until("a component is picked in Chinese", () => button("複製").textContent(), "複製 (1)");
+  await page.screenshot({ path: `${evidence}/${name}-dark-zh.png` });
+  await button("複製").click();
+  await until("the success message is Chinese", () => page.getByRole("status").innerText(), "已複製");
+  check("the copied text keeps its English labels", (await paste()).split("\n")[0], "Plan: Separate cart page (a) / State: Many items (full) / Currency: EUR / Width: Tablet");
+  await page.reload();
+  // In the sandbox, a page has no storage that survives a reload.
+  const kept = !name.endsWith("sandbox");
+  await until("the choice after a reload", async () => [await page.locator("html").getAttribute("lang"), await back()], kept ? ["zh-Hant", dark] : ["en", light]);
+  if (kept) {
+    await button("切換為淺色模式").click();
+    await button("English").click();
+  }
+  await until("English and light again", async () => [await page.locator("html").getAttribute("lang"), await back()], ["en", light]);
+  await page.emulateMedia({ colorScheme: "dark" });
+  await until("back at the system's theme, the frame follows the system again", back, dark);
+  const chinese = await view(390, 844, { locale: "zh-TW", colorScheme: "dark" });
+  await until("a Chinese browser with a dark system starts in both", async () => [
+    await chinese.page.getByRole("button", { name: "網站地圖" }).count(),
+    await chinese.page.locator("body").evaluate((e) => getComputedStyle(e).backgroundColor),
+  ], [1, dark]);
+  await chinese.page.screenshot({ path: `${evidence}/${name}-390-dark-zh.png` });
 
   // A small screen.
   const small = await view(390, 844);
@@ -244,7 +278,7 @@ async function edits(address) {
   const pick = async () => {
     await button("Select components").click();
     await frame.getByRole("button", { name: /Checkout|Pay/ }).click();
-    await until("one component is picked", () => button("Copy").innerText(), "Copy (1)");
+    await until("one component is picked", () => button("Copy").textContent(), "Copy (1)");
     await button("Copy").click();
     await until("it is copied", () => page.getByRole("status").innerText(), "Copied");
     await button("Select components").click();

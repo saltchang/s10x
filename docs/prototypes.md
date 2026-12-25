@@ -114,6 +114,6 @@ After you change a prototype, run `s10x protozero check`. It lists each file wit
 
 ## Share an export
 
-`s10x protozero build` prints the path of a folder with static files only. Each run replaces the previous export of the same repo. Any static file server can serve the folder, also under a subpath, or with the header `Content-Security-Policy: sandbox allow-scripts allow-forms`. In that sandbox, reloading the browser clears the data that pages keep in `sessionStorage`.
+`s10x protozero build` prints the path of a folder with static files only. Each run replaces the previous export of the same repo. Any static file server can serve the folder, also under a subpath, or with the header `Content-Security-Policy: sandbox allow-scripts allow-forms`. In that sandbox, reloading the browser clears the data that pages keep in `sessionStorage`, and the language and theme that the user chose in Protozero.
 
 When the server sends the header `X-Frame-Options: DENY`, the page area stays empty. In that sandbox, `X-Frame-Options: SAMEORIGIN` has the same effect. Only the server's settings can change this.

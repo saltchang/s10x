@@ -10,6 +10,8 @@
 - `width`: shows the page at the width of a phone, a tablet or a desktop. A width that does not fit is scaled down.
 - `live-edit`: updates the page after a file is saved. A page with a syntax error shows the error, and the other pages still open.
 - `pick`: picks components without pressing them, and numbers them. `Copy` copies the plan, state, params and width, then the number, ID and text of each component.
+- `language`: shows the interface in Traditional Chinese when the browser's language is Chinese, otherwise in English. A button switches it. The copied text keeps its English labels.
+- `theme`: shows the interface light or dark, as the system is set. A button switches it. The button does not change the page.
 - `build`: exports the same preview as a folder of static files, which also works in a CSP sandbox.
 - `check`: lists each file whose `data-pz` or `site.json` breaks the format, and fails when there is one.
 - `missing`: names Node.js or npm when it is missing or Node.js is too old, and names the format document when the repo has no `prototypes/`.
@@ -28,7 +30,7 @@ Preconditions:
 
 Scenarios:
 
-- **In the browser.** Run `node .claude/skills/verify-s10x/protozero.mjs "$run" "$run/evidence"` from the root of the checkout. The last line is `all checks passed`, and the exit code is `0`. The run covers `serve`, `site-map`, `states`, `width`, `live-edit`, `pick` and `build`. It uses the preview, the export under a subpath and the export in a CSP sandbox. In `$run/evidence/export-sandbox-picked.png`, three components have a frame and the numbers 1 to 3.
+- **In the browser.** Run `node .claude/skills/verify-s10x/protozero.mjs "$run" "$run/evidence"` from the root of the checkout. The last line is `all checks passed`, and the exit code is `0`. The run covers `serve`, `site-map`, `states`, `width`, `live-edit`, `pick`, `language`, `theme` and `build`. It uses the preview, the export under a subpath and the export in a CSP sandbox. In `$run/evidence/export-sandbox-picked.png`, three components have a frame and the numbers 1 to 3. In `$run/evidence/preview-dark-zh.png`, the interface is dark and in Chinese.
 - **Check.** Copy `examples/prototypes` into a new git repo and run `s10x protozero check` there. It prints `prototypes: no problems`. Then delete the `data-pz` attribute in `prototypes/a/components/ShopHeader.tsx` and run it again. It prints `prototypes/a/components/ShopHeader.tsx: no element has data-pz` and exits with `1`.
 - **No prototypes folder.** Run `s10x protozero` in an empty git repo. Standard error starts with `s10x: this repo has no prototypes/ folder; its format is described in `, then has the path of a file that exists. The exit code is `1`.
 - **No Node.js.** Run `s10x protozero` with a `PATH` that has only `git`. Standard error starts with `s10x: missing tools: node, npm;`, and the exit code is `1`. `s10x list --help` with the same `PATH` exits with `0`.
@@ -36,6 +38,7 @@ Scenarios:
 
 ## Gotchas
 
+- In a CSP sandbox, a reload clears the chosen language and theme, because the page has no storage there.
 - The first run after a change to `cli/protozero/` installs the engine again. Without the network, it fails with `cannot install the Protozero engine: npm ci failed`.
 - The CLI holds the engine's files. After a change in `cli/protozero/`, build the CLI before you run a scenario.
 - `net::ERR_NETWORK_CHANGED` in the browser run means that a network interface of the machine changed during the run. Run it again.
