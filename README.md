@@ -207,6 +207,12 @@ fix = "Restart the test database."
 
 `s10x metrics --json` prints the same data as one JSON object.
 
+### Preview prototypes
+
+`s10x protozero` shows the prototypes in the repo's `prototypes/` folder in the browser and prints the address. Only this machine can open it. To use a port other than 4870, add `--port <port>`. You can switch between plans, pages, states and widths, and use the pages. To point an agent at a component, click `Select components`, click the components, then click `Copy`. The copied text has the fixed ID of each component.
+
+`s10x protozero build` exports the preview as a folder of static files and prints its path. `s10x protozero check` checks the component IDs and the list of pages. [docs/prototypes.md](docs/prototypes.md) describes the folder and its rules. These commands need Node.js 22.18 or later with npm. The other `s10x` commands do not.
+
 ## Requirements
 
 Install each of these tools before you use s10x:

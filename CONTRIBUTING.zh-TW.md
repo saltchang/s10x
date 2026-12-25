@@ -20,7 +20,7 @@ s10x 是一個附帶 CLI 的 Claude Code plugin。repo 根目錄有 `.claude-plu
 
 ## 執行測試
 
-`cli/` 裡的 `s10x` CLI 與 `checks/` 裡的 repo 檢查需要 [Rust toolchain](https://www.rust-lang.org/tools/install)。`checks/` 放規則檢查與 repo 腳本的測試。s10x 不會幫你安裝 Rust。在 Mac 上，CLI 的測試還需要 `python3`。在 repo 根目錄編譯 CLI 並執行測試：
+`cli/` 裡的 `s10x` CLI 與 `checks/` 裡的 repo 檢查需要 [Rust toolchain](https://www.rust-lang.org/tools/install)。`checks/` 放規則檢查與 repo 腳本的測試。s10x 不會幫你安裝 Rust。在 Mac 上，CLI 的測試還需要 `python3`。`s10x protozero` 的測試需要 Node.js 22.18 以上的版本、npm 與網路。在 repo 根目錄編譯 CLI 並執行測試：
 
 ```sh
 cargo build --manifest-path cli/Cargo.toml

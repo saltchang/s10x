@@ -46,6 +46,12 @@
 - **issue 等你時，run 保持開著。** 等待不使用 token。
 - **orchestrator 可以回覆的卡片種類在 run 途中不變。** orchestrator 用你的帳號發文，所以 s10x 分不出是它改的還是你改的。
 
+### Prototype
+
+- **prototype 的每個頁面都做成一個包含所有內容的 HTML 檔，預覽與匯出都一樣。** 有些分享服務以 CSP sandbox 提供頁面，這時頁面不能從自己的伺服器載入 script 與字型。只有一種產生頁面的方式，也讓匯出的結果與預覽相同。
+- **頁面不知道 Protozero 的存在。** 頁面從網址讀取狀態，並以檔名連到其他頁面。沒有 Protozero 時，產品 repo 仍可保留它的 prototype。
+- **CLI 內含引擎，並把引擎安裝在 repo 之外。** 產品 repo 可以使用任何語言，也不需要 `package.json`。
+
 ### 安全
 
 - **issue 留言一律不算回覆。** AI 使用你的帳號，所以它可能貼出假冒你的留言。

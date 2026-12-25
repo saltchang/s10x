@@ -18,6 +18,7 @@ This directory records the s10x features a user sees, one file per feature. When
 - [Triage](./triage.md): `s10x triage` and `/s10x:triage`.
 - [Run issues toward a goal](./run.md): `s10x run`, `s10x board` and `/s10x:run`.
 - [Flow metrics](./metrics.md): `s10x metrics`.
+- [Protozero](./protozero.md): `s10x protozero`, which previews, exports and checks prototypes.
 - [Verification skill](./verification-skill.md): `/s10x:create-verification-skill` and `/s10x:maintain-verification-skill`.
 - [Tidy](./tidy.md): `/s10x:tidy`.
 - [Correct](./correct.md): `/s10x:correct`.

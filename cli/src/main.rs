@@ -5,6 +5,7 @@
 //! `s10x init` and `s10x doctor`: set up and check s10x for this repo and machine.
 //! `s10x inbox [--push]`: list what waits for you in every repo `s10x init` ran in.
 //! `s10x metrics [--json]`: compute the flow metrics of this repo's issues.
+//! `s10x protozero [build|check]`: preview, export and check the prototypes in `prototypes/`.
 //! `s10x update [--stable | --beta | --canary | --channel <branch>]`: update the CLI and the s10x plugin from the current channel, switch to another, or build a branch from source, and list repos to run `s10x init` in again.
 //! `s10x triage [--dry-run <n>...]`: judge the repo's new issues and start those that can start.
 //! `s10x run [<goal>]` and `s10x board`: start a run toward a goal, or without a goal start a new orchestrator session for the open run, and print the open run's board.
@@ -21,6 +22,7 @@ mod issue_ops;
 mod list;
 mod metrics;
 mod profile;
+mod protozero;
 mod repo;
 mod report;
 mod run;
@@ -126,6 +128,15 @@ enum Cmd {
         /// Print JSON
         #[arg(long)]
         json: bool,
+    },
+    /// Preview the prototypes in `prototypes/` in the browser and pick their components
+    #[command(args_conflicts_with_subcommands = true)]
+    Protozero {
+        /// The port on 127.0.0.1 to serve on
+        #[arg(long, default_value_t = 4870)]
+        port: u16,
+        #[command(subcommand)]
+        op: Option<ProtozeroOp>,
     },
     /// Judge the repo's new issues and start those that can start; run it on a schedule
     Triage {
@@ -342,6 +353,14 @@ enum RunOp {
     },
 }
 
+#[derive(Subcommand)]
+enum ProtozeroOp {
+    /// Export the preview as a folder of static files and print its path
+    Build,
+    /// Check the component IDs and each site.json
+    Check,
+}
+
 /// The statuses `s10x list` filters by.
 #[derive(Clone)]
 struct Statuses(Vec<&'static str>);
@@ -384,6 +403,11 @@ fn main() {
         Cmd::List { status, s } => list(status.or(s).map(|x| x.0).unwrap_or_default()),
         Cmd::Info { n } => info::info(&n),
         Cmd::Metrics { json } => metrics::metrics(json),
+        Cmd::Protozero { port, op } => protozero::protozero(match op {
+            None => protozero::Op::Serve(port),
+            Some(ProtozeroOp::Build) => protozero::Op::Build,
+            Some(ProtozeroOp::Check) => protozero::Op::Check,
+        }),
         Cmd::Init { noconfirm } => init::init(noconfirm),
         Cmd::Doctor => doctor::doctor(),
         Cmd::Update {

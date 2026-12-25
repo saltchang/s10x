@@ -1,0 +1,274 @@
+// Drives `s10x protozero` in a headless browser, on a copy of examples/prototypes. Run it from the root of the checkout:
+// node .claude/skills/verify-s10x/protozero.mjs <run dir> <evidence dir>
+// It prints one line per check and exits with 1 when one fails. SKILL.md says how to install the browser and playwright-core.
+import { execFileSync, spawn } from "node:child_process";
+import fs from "node:fs";
+import http from "node:http";
+import { createRequire } from "node:module";
+import path from "node:path";
+
+const tools = path.resolve("cli/target/verify-tools");
+const { chromium } = createRequire(`${tools}/`)("playwright-core");
+const s10x = path.resolve("cli/target/debug/s10x");
+const [run, evidence] = process.argv.slice(2).map((d) => path.resolve(d));
+fs.mkdirSync(evidence, { recursive: true });
+
+let failed = 0;
+function check(name, got, want = true) {
+  const ok = JSON.stringify(got) === JSON.stringify(want);
+  if (!ok) failed++;
+  console.log(`${ok ? "ok  " : "FAIL"} ${name}${ok ? "" : `\n       got  ${JSON.stringify(got)}\n       want ${JSON.stringify(want)}`}`);
+}
+
+// The product repo: only prototypes/ and no package.json.
+const repo = fs.mkdtempSync(path.join(run, "protozero-"));
+fs.cpSync("examples/prototypes", path.join(repo, "prototypes"), { recursive: true });
+const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: repo, encoding: "utf8" });
+git("init", "-q");
+git("add", "-A");
+git("commit", "-qm", "test");
+
+const servers = [];
+const blank = await listen((request, response) => response.writeHead(200, { "content-type": "text/html" }).end("<title>paste</title>"));
+try {
+  const preview = spawn(s10x, ["protozero", "--port", "0"], { cwd: repo });
+  servers.push(() => preview.kill());
+  const address = await new Promise((resolve, reject) => {
+    let out = "";
+    preview.stdout.on("data", (d) => (out += d) && /http\S+/.test(out) && resolve(out.match(/http\S+/)[0]));
+    preview.on("exit", () => reject(new Error(`the preview ended: ${out}`)));
+  });
+  const out = execFileSync(s10x, ["protozero", "build"], { cwd: repo, encoding: "utf8" }).trim();
+  check("build leaves git status clean", git("status", "--porcelain"), "");
+  await Promise.all([
+    drive(address, "preview"),
+    drive(await serveFolder(out, false), "export"),
+    drive(await serveFolder(out, true), "export-sandbox"),
+  ]);
+  await edits(address);
+  check("the preview leaves git status clean", git("status", "--porcelain"), "");
+} finally {
+  servers.forEach((stop) => stop());
+  fs.rmSync(repo, { recursive: true, force: true });
+}
+console.log(failed ? `${failed} checks failed` : "all checks passed");
+process.exitCode = failed ? 1 : 0;
+
+async function listen(answer) {
+  const server = http.createServer(answer);
+  servers.push(() => (server.close(), server.closeAllConnections()));
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return `http://127.0.0.1:${server.address().port}/`;
+}
+
+// Serves the export under a subpath.
+async function serveFolder(dir, sandbox) {
+  const address = await listen((request, response) => {
+    const file = path.join(dir, new URL(request.url, "http://x").pathname.replace("/some/path/", "/").replace(/\/$/, "/index.html"));
+    if (!fs.existsSync(file)) return response.writeHead(404).end();
+    const headers = { "content-type": "text/html" };
+    if (sandbox) headers["content-security-policy"] = "sandbox allow-scripts allow-forms";
+    response.writeHead(200, headers).end(fs.readFileSync(file));
+  });
+  return `${address}some/path/`;
+}
+
+// Waits until `read` gives `want`, and records the last value it gave.
+async function until(name, read, want) {
+  let got;
+  for (let i = 0; i < 50; i++) {
+    got = await read().catch((e) => e.message);
+    if (JSON.stringify(got) === JSON.stringify(want)) break;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  check(name, got, want);
+}
+
+// Each call has a browser of its own, because a headless browser has one clipboard for all its pages.
+async function open(address, name) {
+  const browser = await chromium.launch({ executablePath: `${tools}/chrome-headless-shell-linux64/chrome-headless-shell` });
+  const outside = [];
+  const errors = [];
+  const view = async (width, height) => {
+    const page = await browser.newPage({ viewport: { width, height } });
+    page.on("request", (r) => !r.url().startsWith(new URL(address).origin) && !r.url().startsWith("data:") && outside.push(r.url()));
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.goto(address);
+    return { page, frame: page.frameLocator("iframe") };
+  };
+  // A page in the sandbox cannot read the clipboard, so another page does.
+  const paste = async () => {
+    const context = await browser.newContext({ permissions: ["clipboard-read"] });
+    const page = await context.newPage();
+    await page.goto(blank);
+    const text = await page.evaluate(() => navigator.clipboard.readText());
+    await context.close();
+    return text;
+  };
+  const named = (text) => `[${name}] ${text}`;
+  return {
+    browser, view, paste, outside, errors,
+    check: (text, ...rest) => check(named(text), ...rest),
+    until: (text, read, want) => until(named(text), read, want),
+  };
+}
+
+async function drive(address, name) {
+  const { browser, view, paste, outside, errors, check, until } = await open(address, name);
+  const { page, frame } = await view(1700, 900);
+  const button = (text) => page.getByRole("button", { name: text });
+  const map = page.getByRole("navigation", { name: "Site Map" });
+  const heading = () => frame.getByRole("heading", { level: 1 }).innerText();
+  const current = () => map.locator('[aria-current="page"]').innerText();
+
+  await until("the Site Map lists the pages of plan a", () => map.getByRole("button").allInnerTexts(), ["Products", "Cart"]);
+  check("Cart is one level below Products", await map.locator("ul ul button").allInnerTexts(), ["Cart"]);
+  await until("the first page shows", heading, "Products");
+
+  // Live data, links and the Site Map.
+  await frame.getByRole("button", { name: "Add" }).nth(1).click();
+  await frame.getByRole("link", { name: "Cart" }).click();
+  await until("a link in the page changes the page", heading, "Cart");
+  await until("the Site Map marks the new page", current, "Cart");
+  await until("the data of the first page is still there", () => frame.getByRole("listitem").allInnerTexts(), ["Tea cup × 1"]);
+  await map.getByRole("button", { name: "Products" }).click();
+  await until("the Site Map opens a page", heading, "Products");
+  await until("the data survives the Site Map too", () => frame.getByText("1 in the cart").count(), 1);
+  await map.getByRole("button", { name: "Cart" }).click();
+  await until("Cart shows again", heading, "Cart");
+
+  // State and params.
+  await page.getByLabel("State").selectOption("empty");
+  await until("the state shows its made-up data", () => frame.getByText("Your cart is empty.").count(), 1);
+  check("the page reads the state from its address", new URL(page.frames()[1].url()).search, "?state=empty");
+  await page.getByLabel("State").selectOption("full");
+  await page.getByLabel("Currency").selectOption("EUR");
+  await until("state and param both apply", () => frame.getByText("Total").innerText(), "Total €228");
+
+  // Width and breakpoints.
+  await map.getByRole("button", { name: "Products" }).click();
+  await until("Products shows", heading, "Products");
+  const columns = () => frame.locator(".grid").evaluate((e) => getComputedStyle(e).gridTemplateColumns.split(" ").length);
+  for (const [width, px, count] of [["Phone", 390, 1], ["Tablet", 768, 2], ["Desktop", 1460, 3]]) {
+    await button(width).click();
+    await until(`${width} is ${px} px wide with ${count} columns`, async () => [await frame.locator("html").evaluate(() => innerWidth), await columns()], [px, count]);
+  }
+
+  // Picking.
+  await map.getByRole("button", { name: "Cart" }).click();
+  await until("Cart shows for picking", heading, "Cart");
+  await page.getByLabel("State").selectOption("full");
+  await until("the many items show", () => frame.getByText("Total $228").count(), 1);
+  await button("Phone").click();
+  await button("Select components").click();
+  await frame.getByRole("button", { name: "Checkout" }).click();
+  await frame.getByText("Total $228").click();
+  await frame.getByRole("link", { name: "Products" }).click();
+  await until("three components are picked", () => button("Copy").innerText(), "Copy (3)");
+  check("picking a button does not press it", await frame.getByText("Thank you").count(), 0);
+  check("picking a link does not follow it", await heading(), "Cart");
+  await page.screenshot({ path: `${evidence}/${name}-picked.png` });
+  await button("Copy").click();
+  await until("copy reports success", () => page.getByRole("status").innerText(), "Copied");
+  const copied = await paste();
+  check("the copied text", copied.split("\n"), [
+    "Plan: Separate cart page (a) / State: Many items (full) / Currency: Default / Width: Phone",
+    '1. cart/CartSummary/Button.checkout "Checkout"',
+    '2. cart/CartSummary "Green tea × 12 Tea cup × 6 Teapot × 2 Total $228 Name Checkout"',
+    '3. cart/ShopHeader "Cart Products Cart"',
+  ]);
+  fs.writeFileSync(`${evidence}/${name}-copied.txt`, `${copied}\n`);
+
+  await page.getByLabel("State").selectOption("empty");
+  await until("the empty cart shows", () => frame.getByText("Your cart is empty.").count(), 1);
+  await frame.getByRole("button", { name: "Checkout" }).click({ force: true });
+  await until("a disabled button can be picked", () => button("Copy").innerText(), "Copy (1)");
+  await map.getByRole("button", { name: "Products" }).click();
+  await until("Products shows while picking", heading, "Products");
+  await frame.getByRole("button", { name: "Add" }).nth(1).click();
+  await until("picking stays on after a page change", () => button("Copy").innerText(), "Copy (1)");
+  await button("Copy").click();
+  await until("repeated components get a number", async () => (await paste()).split("\n")[1], '1. products/ProductCard#2/Button.add "Add"');
+  await button("Select components").click();
+  await until("ending the selection clears it", () => button("Copy").innerText(), "Copy");
+
+  // Plans and reload.
+  await page.getByLabel("Plan").selectOption("b");
+  await until("the Site Map lists the pages of plan b", () => map.getByRole("button").allInnerTexts(), ["Order", "Order placed"]);
+  await frame.getByLabel("Name").fill("Alex");
+  await frame.getByRole("button", { name: "Order one teapot" }).click();
+  await until("a form opens the next page with its data", () => frame.getByText("Thank you").innerText(), "Thank you, Alex!");
+  await page.getByLabel("Plan").selectOption("a");
+  await map.getByRole("button", { name: "Cart" }).click();
+  await until("Cart shows before the reload", heading, "Cart");
+  await page.getByLabel("State").selectOption("full");
+  await page.getByLabel("Currency").selectOption("EUR");
+  await button("Tablet").click();
+  await until("the page before the reload", () => frame.getByText("Total").innerText(), "Total €228");
+  await page.reload();
+  await until("a reload keeps plan, page, state, param and width", async () => [
+    await page.getByLabel("Plan").inputValue(),
+    await current(),
+    await page.getByLabel("State").inputValue(),
+    await page.getByLabel("Currency").inputValue(),
+    await page.locator('[aria-pressed="true"]').innerText(),
+    await frame.getByText("Total").innerText(),
+  ], ["a", "Cart", "full", "EUR", "Tablet", "Total €228"]);
+
+  // A small screen.
+  const small = await view(390, 844);
+  const toggle = small.page.getByRole("button", { name: "Site Map" });
+  const smallMap = small.page.getByRole("navigation", { name: "Site Map" });
+  const box = async () => (await small.page.locator("iframe").boundingBox()).width;
+  await until("at 390 px the page fills the browser", box, 390);
+  check("at 390 px the Site Map starts collapsed", await smallMap.isVisible(), false);
+  await toggle.click();
+  check("the Site Map opens at 390 px", await smallMap.isVisible());
+  await small.page.screenshot({ path: `${evidence}/${name}-390-map.png` });
+  await toggle.click();
+  check("the Site Map collapses at 390 px", [await smallMap.isVisible(), await box()], [false, 390]);
+  await small.page.getByRole("button", { name: "Desktop" }).click();
+  await until("the desktop width is scaled down to 390 px", async () => [await box(), await small.frame.locator("html").evaluate(() => innerWidth)], [390, 1280]);
+  await small.page.screenshot({ path: `${evidence}/${name}-390.png` });
+  check("no request leaves the server", outside, []);
+  check("no script error", errors, []);
+  await browser.close();
+}
+
+async function edits(address) {
+  const { browser, view, paste, check, until } = await open(`${address}#desktop/a/cart?state=full`, "edits");
+  const { page, frame } = await view(1400, 800);
+  const file = (name) => path.join(repo, "prototypes", name);
+  const change = (name, edit) => fs.writeFileSync(file(name), edit(fs.readFileSync(file(name), "utf8")));
+  const button = (text) => page.getByRole("button", { name: text });
+  const pick = async () => {
+    await button("Select components").click();
+    await frame.getByRole("button", { name: /Checkout|Pay/ }).click();
+    await until("one component is picked", () => button("Copy").innerText(), "Copy (1)");
+    await button("Copy").click();
+    await until("it is copied", () => page.getByRole("status").innerText(), "Copied");
+    await button("Select components").click();
+    return (await paste()).split("\n")[1].split(" ")[1];
+  };
+  await until("the page shows", () => frame.getByRole("button", { name: "Checkout" }).count(), 1);
+  const before = await pick();
+  change("a/components/CartSummary.tsx", (s) => s.replace("Checkout\n", "Pay now\n").replaceAll("\n", "\n\n"));
+  await until("saving a component updates the page", () => frame.getByRole("button", { name: "Pay now" }).count(), 1);
+  check("blank lines in the file keep the ID", [before, await pick()], Array(2).fill("cart/CartSummary/Button.checkout"));
+
+  change("a/pages/cart.tsx", (s) => s.replace("return (", "return (("));
+  await until("a syntax error shows in the page area", async () => /cart\.tsx:\d+/.test(await frame.getByRole("alert").innerText()), true);
+  await page.screenshot({ path: `${evidence}/preview-error.png` });
+  await page.getByRole("navigation").getByRole("button", { name: "Products" }).click();
+  await until("the Site Map still opens other pages", () => frame.getByRole("heading", { level: 1 }).innerText(), "Products");
+
+  change("a/site.json", (s) => s.replace('"title": "Products"', '"title": "All products"'));
+  await until("saving site.json updates the Site Map", () => page.getByRole("navigation").getByRole("button").first().innerText(), "All products");
+  change("a/site.json", (s) => s.slice(1));
+  await until("a broken site.json shows its error", async () => /site\.json/.test(await page.getByRole("alert").innerText()), true);
+  await page.getByLabel("Plan").selectOption("b");
+  await until("the other plan still opens", () => frame.getByRole("button", { name: "Order one teapot" }).count(), 1);
+  git("checkout", "-q", ".");
+  await until("a repaired site.json brings the plan back", () => page.getByLabel("Plan").locator("option").allInnerTexts(), ["Separate cart page", "Order in one step"]);
+  await browser.close();
+}
