@@ -11,20 +11,21 @@ type Item = { id: string; text: string };
 
 const { plans, live }: { plans: Plan[]; live: boolean } = JSON.parse(document.getElementById("site")!.textContent!);
 
+// `long` is the other side of the screen, which becomes the width in landscape.
 const WIDTHS = [
-  { id: "phone", px: 390 },
-  { id: "tablet", px: 768 },
-  { id: "desktop", px: 1280 },
+  { id: "phone", px: 390, long: 844 },
+  { id: "tablet", px: 768, long: 1024 },
+  { id: "desktop", px: 1280, long: null },
 ] as const;
 
 const TEXT = {
   en: {
-    map: "Site Map", plan: "Plan", state: "State", live: "Live", default: "Default", width: "Width", phone: "Phone", tablet: "Tablet", desktop: "Desktop",
+    map: "Site Map", plan: "Plan", state: "State", live: "Live", default: "Default", width: "Width", phone: "Phone", tablet: "Tablet", desktop: "Desktop", landscape: "Landscape",
     components: "Components", select: "Select components", copy: "Copy", copied: "Copied", failed: "Copy failed",
     settings: "Settings", toDark: "Switch to dark mode", toLight: "Switch to light mode", page: "Page", noPage: "No page to show.",
   },
   "zh-Hant": {
-    map: "網站地圖", plan: "方案", state: "狀態", live: "實際操作", default: "預設", width: "寬度", phone: "手機", tablet: "平板", desktop: "桌面",
+    map: "網站地圖", plan: "方案", state: "狀態", live: "實際操作", default: "預設", width: "寬度", phone: "手機", tablet: "平板", desktop: "桌面", landscape: "橫向",
     components: "元件", select: "選取元件", copy: "複製", copied: "已複製", failed: "複製失敗",
     settings: "設定", toDark: "切換為深色模式", toLight: "切換為淺色模式", page: "頁面", noPage: "沒有可以顯示的頁面。",
   },
@@ -36,6 +37,7 @@ const ICONS = {
   phone: <path d="M9 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM11 18h2" />,
   tablet: <path d="M7 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM11 18h2" />,
   desktop: <path d="M5 4h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM9 20h6M12 16v4" />,
+  landscape: <path d="M5 11h14a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2zM8 7a6 6 0 0 1 9-1M17 3v3h-3" />,
   select: <path d="M5 4l6 15 2-6 6-2z" />,
   copy: <path d="M11 9h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2zM15 5H6a2 2 0 0 0-2 2v9" />,
   copied: <path d="M5 13l4 4L19 7" />,
@@ -75,10 +77,15 @@ function place(planId: string, pageId: string, query = ""): Place {
   return { plan: plan?.id ?? "", page: (page ?? pages[0])?.id ?? "", query: page ? query : "" };
 }
 
-// The address of the shell holds everything a reload must keep: #<width>/<plan>/<page>?<state and params>
+// The address of the shell holds everything a reload must keep: #<width>[-landscape]/<plan>/<page>?<state and params>
 function readHash() {
-  const [, width, plan = "", page = "", query = ""] = location.hash.match(/^#([^/]*)\/([^/]*)\/([^?]*)(.*)$/) ?? [];
-  return { width: WIDTHS.find((w) => w.id === width) ?? WIDTHS[innerWidth > 700 ? 2 : 0], at: place(decodeURIComponent(plan), page, query) };
+  const [, size = "", plan = "", page = "", query = ""] = location.hash.match(/^#([^/]*)\/([^/]*)\/([^?]*)(.*)$/) ?? [];
+  const [width, turn] = size.split("-");
+  return {
+    width: WIDTHS.find((w) => w.id === width) ?? WIDTHS[innerWidth > 700 ? 2 : 0],
+    landscape: turn === "landscape",
+    at: place(decodeURIComponent(plan), page, query),
+  };
 }
 
 function Icon({ name }: { name: keyof typeof ICONS }) {
@@ -106,6 +113,7 @@ function SiteMap({ pages, current, open }: { pages: Page[]; current: string; ope
 function Shell() {
   const [initial] = useState(readHash);
   const [width, setWidth] = useState(initial.width);
+  const [landscape, setLandscape] = useState(initial.landscape);
   const [at, setAt] = useState(initial.at);
   const [mapOpen, setMapOpen] = useState(innerWidth > 700);
   const [picking, setPicking] = useState(false);
@@ -126,6 +134,7 @@ function Shell() {
   const query = new URLSearchParams(at.query);
   const text = TEXT[lang];
   const other: Lang = lang === "en" ? "zh-Hant" : "en";
+  const turned = landscape && width.long !== null;
   const dark = theme ? theme === "dark" : system;
 
   function go(to: Place) {
@@ -156,6 +165,7 @@ function Shell() {
     const onHash = () => {
       const next = readHash();
       setWidth(next.width);
+      setLandscape(next.landscape);
       go(next.at);
     };
     addEventListener("message", onMessage);
@@ -169,8 +179,8 @@ function Shell() {
   }, []);
 
   useLayoutEffect(() => {
-    history.replaceState(null, "", `#${width.id}/${encodeURIComponent(at.plan)}/${at.page}${at.query}`);
-  }, [width, at]);
+    history.replaceState(null, "", `#${width.id}${turned ? "-landscape" : ""}/${encodeURIComponent(at.plan)}/${at.page}${at.query}`);
+  }, [width, turned, at]);
 
   useLayoutEffect(() => {
     document.documentElement.lang = lang;
@@ -200,15 +210,15 @@ function Shell() {
       `Plan: ${label(plan!)}`,
       `State: ${state ? label(state) : "Live"}`,
       ...page!.params.map((p) => `${label(p)}: ${query.get(p.id) ?? "Default"}`),
-      `Width: ${TEXT.en[width.id]}`,
+      `Width: ${TEXT.en[width.id]}${turned ? " (landscape)" : ""}`,
     ];
     const lines = items.map(({ id, text }, i) => `${i + 1}. ${id}${text && ` "${text}"`}`);
     setCopied((await toClipboard([head.join(" / "), ...lines].join("\n"))) ? "copied" : "failed");
   }
 
-  // Desktop fills the space; a width that does not fit is scaled down, so the page's breakpoints still see the chosen width.
-  const px = width.id === "desktop" ? Math.max(width.px, area.width) : width.px;
-  const scale = area.width ? Math.min(1, area.width / px) : 1;
+  // Desktop fills the space; a page that does not fit is scaled down, so the page's breakpoints still see the chosen width.
+  const px = width.id === "desktop" ? Math.max(width.px, area.width) : turned ? width.long : width.px;
+  const scale = area.width ? Math.min(1, area.width / px, turned ? area.height / width.px : 1) : 1;
 
   return (
     <div className="shell">
@@ -233,6 +243,7 @@ function Shell() {
         <div role="group" aria-label={text.width} className="well">
           {WIDTHS.map((w) => <Tool key={w.id} icon={w.id} name={text[w.id]} aria-pressed={w === width} onClick={() => setWidth(w)} />)}
         </div>
+        <Tool icon="landscape" name={text.landscape} disabled={width.long === null} aria-pressed={turned} onClick={() => setLandscape(!landscape)} />
         <div role="group" aria-label={text.components}>
           <Tool icon="select" name={text.select} wide aria-pressed={picking} onClick={pick} />
           <Tool icon={copied === "copied" ? "copied" : "copy"} name={text.copy} wide disabled={!items.length} onClick={copy}>
@@ -241,7 +252,7 @@ function Shell() {
         </div>
         <span role="status" className={copied === "failed" ? "failed" : "name"}>{copied && text[copied]}</span>
         <div role="group" aria-label={text.settings} className="settings">
-          <button lang={other} onClick={chooseLang}>{lang === "en" ? "中文" : "English"}</button>
+          <button lang={other} onClick={chooseLang}>{lang === "en" ? "中文" : "EN"}</button>
           <Tool icon={dark ? "light" : "dark"} name={dark ? text.toLight : text.toDark} onClick={chooseTheme} />
         </div>
       </header>
@@ -260,7 +271,7 @@ function Shell() {
           title={text.page}
           hidden={!page}
           src={initial.at.page ? url(initial.at) : undefined}
-          style={{ width: px, height: area.height / scale, transform: `scale(${scale})`, marginLeft: Math.max(0, (area.width - px) / 2) }}
+          style={{ width: px, height: turned ? width.px : area.height / scale, transform: `scale(${scale})`, marginLeft: (area.width - px * scale) / 2 }}
         />
         {!page && <p>{text.noPage}</p>}
       </main>

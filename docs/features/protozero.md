@@ -1,13 +1,14 @@
 # Protozero
 
-`s10x protozero` shows the prototypes in a repo's `prototypes/` folder in the browser. The requester switches between plans, pages, states, params and widths, and uses the pages. They pick components and copy the components' fixed IDs for an agent. `docs/prototypes.md` describes the folder.
+`s10x protozero` shows the prototypes in a repo's `prototypes/` folder in the browser. The requester switches between plans, pages, states, params, widths and landscape, and uses the pages. They pick components and copy the components' fixed IDs for an agent. `docs/prototypes.md` describes the folder.
 
 ## Sub-features
 
 - `serve`: prints the address of the preview, which answers only requests from this machine. `--port` sets the port.
 - `site-map`: lists the pages of the chosen plan with their levels. A click on a page shows it, and a link in a page moves the mark to the new page.
 - `states`: switches the state and the params that `site.json` lists for the page. The page reads them from its address.
-- `width`: shows the page at the width of a phone, a tablet or a desktop. A width that does not fit is scaled down.
+- `width`: shows the page at the width of a phone, a tablet or a desktop. A page that does not fit is scaled down.
+- `landscape`: turns a phone to 844 by 390 px and a tablet to 1024 by 768 px. The desktop has no landscape. The copied text names the landscape.
 - `live-edit`: updates the page after a file is saved. A page with a syntax error shows the error, and the other pages still open.
 - `pick`: picks components without pressing them, and numbers them. `Copy` copies the plan, state, params and width, then the number, ID and text of each component.
 - `language`: shows the interface in Traditional Chinese when the browser's language is Chinese, otherwise in English. A button switches it. The copied text keeps its English labels.
@@ -30,7 +31,7 @@ Preconditions:
 
 Scenarios:
 
-- **In the browser.** Run `node .claude/skills/verify-s10x/protozero.mjs "$run" "$run/evidence"` from the root of the checkout. The last line is `all checks passed`, and the exit code is `0`. The run covers `serve`, `site-map`, `states`, `width`, `live-edit`, `pick`, `language`, `theme` and `build`. It uses the preview, the export under a subpath and the export in a CSP sandbox. In `$run/evidence/export-sandbox-picked.png`, three components have a frame and the numbers 1 to 3. In `$run/evidence/preview-dark-zh.png`, the interface is dark and in Chinese.
+- **In the browser.** Run `node .claude/skills/verify-s10x/protozero.mjs "$run" "$run/evidence"` from the root of the checkout. The last line is `all checks passed`, and the exit code is `0`. The run covers `serve`, `site-map`, `states`, `width`, `landscape`, `live-edit`, `pick`, `language`, `theme` and `build`. It uses the preview, the export under a subpath and the export in a CSP sandbox. In `$run/evidence/export-sandbox-picked.png`, three components have a frame and the numbers 1 to 3. In `$run/evidence/preview-dark-zh.png`, the interface is dark and in Chinese. In `$run/evidence/preview-landscape.png`, the page is wider than it is high.
 - **Check.** Copy `examples/prototypes` into a new git repo and run `s10x protozero check` there. It prints `prototypes: no problems`. Then delete the `data-pz` attribute in `prototypes/a/components/ShopHeader.tsx` and run it again. It prints `prototypes/a/components/ShopHeader.tsx: no element has data-pz` and exits with `1`.
 - **No prototypes folder.** Run `s10x protozero` in an empty git repo. Standard error starts with `s10x: this repo has no prototypes/ folder; its format is described in `, then has the path of a file that exists. The exit code is `1`.
 - **No Node.js.** Run `s10x protozero` with a `PATH` that has only `git`. Standard error starts with `s10x: missing tools: node, npm;`, and the exit code is `1`. `s10x list --help` with the same `PATH` exits with `0`.

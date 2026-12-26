@@ -154,6 +154,25 @@ async function drive(address, name) {
     await until(`${width} is ${px} px wide with ${count} columns`, async () => [await frame.locator("html").evaluate(() => innerWidth), await columns()], [px, count]);
   }
 
+  // Landscape.
+  const size = () => frame.locator("html").evaluate(() => [innerWidth, innerHeight]);
+  const box = () => page.locator("iframe").boundingBox();
+  check("the desktop has no landscape", await button("Landscape").isDisabled());
+  await button("Phone").click();
+  await button("Landscape").click();
+  await until("a phone in landscape is 844 by 390 px", size, [844, 390]);
+  await page.screenshot({ path: `${evidence}/${name}-landscape.png` });
+  await page.setViewportSize({ width: 1700, height: 300 });
+  await until("a landscape page higher than the space is scaled down", async () => {
+    const { y, width, height } = await box();
+    return [await size(), y + height <= 300, Math.round((width / height) * 100)];
+  }, [[844, 390], true, 216]);
+  await page.setViewportSize({ width: 1700, height: 900 });
+  await button("Tablet").click();
+  await until("a tablet keeps the landscape and is 1024 by 768 px", size, [1024, 768]);
+  await button("Landscape").click();
+  await until("the button turns back to portrait", async () => (await size())[0], 768);
+
   // Picking.
   await map.getByRole("button", { name: "Cart" }).click();
   await until("Cart shows for picking", heading, "Cart");
@@ -204,16 +223,18 @@ async function drive(address, name) {
   await page.getByLabel("State").selectOption("full");
   await page.getByLabel("Currency").selectOption("EUR");
   await button("Tablet").click();
+  await button("Landscape").click();
   await until("the page before the reload", () => frame.getByText("Total").innerText(), "Total €228");
   await page.reload();
-  await until("a reload keeps plan, page, state, param and width", async () => [
+  await until("a reload keeps plan, page, state, param, width and landscape", async () => [
     await page.getByLabel("Plan").inputValue(),
     await current(),
     await page.getByLabel("State").inputValue(),
     await page.getByLabel("Currency").inputValue(),
-    await page.locator('[aria-pressed="true"]').innerText(),
+    await page.locator('[aria-pressed="true"]').allInnerTexts(),
+    await size(),
     await frame.getByText("Total").innerText(),
-  ], ["a", "Cart", "full", "EUR", "Tablet", "Total €228"]);
+  ], ["a", "Cart", "full", "EUR", ["Tablet", "Landscape"], [1024, 768], "Total €228"]);
 
   // Language and theme.
   const back = () => page.locator("body").evaluate((e) => getComputedStyle(e).backgroundColor);
@@ -230,14 +251,14 @@ async function drive(address, name) {
   await page.screenshot({ path: `${evidence}/${name}-dark-zh.png` });
   await button("複製").click();
   await until("the success message is Chinese", () => page.getByRole("status").innerText(), "已複製");
-  check("the copied text keeps its English labels", (await paste()).split("\n")[0], "Plan: Separate cart page (a) / State: Many items (full) / Currency: EUR / Width: Tablet");
+  check("the copied text keeps its English labels", (await paste()).split("\n")[0], "Plan: Separate cart page (a) / State: Many items (full) / Currency: EUR / Width: Tablet (landscape)");
   await page.reload();
   // In the sandbox, a page has no storage that survives a reload.
   const kept = !name.endsWith("sandbox");
   await until("the choice after a reload", async () => [await page.locator("html").getAttribute("lang"), await back()], kept ? ["zh-Hant", dark] : ["en", light]);
   if (kept) {
     await button("切換為淺色模式").click();
-    await button("English").click();
+    await page.getByRole("button", { name: "EN", exact: true }).click();
   }
   await until("English and light again", async () => [await page.locator("html").getAttribute("lang"), await back()], ["en", light]);
   await page.emulateMedia({ colorScheme: "dark" });
@@ -253,17 +274,21 @@ async function drive(address, name) {
   const small = await view(390, 844);
   const toggle = small.page.getByRole("button", { name: "Site Map" });
   const smallMap = small.page.getByRole("navigation", { name: "Site Map" });
-  const box = async () => (await small.page.locator("iframe").boundingBox()).width;
-  await until("at 390 px the page fills the browser", box, 390);
+  const smallWidth = async () => (await small.page.locator("iframe").boundingBox()).width;
+  await until("at 390 px the page fills the browser", smallWidth, 390);
   check("at 390 px the Site Map starts collapsed", await smallMap.isVisible(), false);
   await toggle.click();
   check("the Site Map opens at 390 px", await smallMap.isVisible());
   await small.page.screenshot({ path: `${evidence}/${name}-390-map.png` });
   await toggle.click();
-  check("the Site Map collapses at 390 px", [await smallMap.isVisible(), await box()], [false, 390]);
+  check("the Site Map collapses at 390 px", [await smallMap.isVisible(), await smallWidth()], [false, 390]);
   await small.page.getByRole("button", { name: "Desktop" }).click();
-  await until("the desktop width is scaled down to 390 px", async () => [await box(), await small.frame.locator("html").evaluate(() => innerWidth)], [390, 1280]);
+  await until("the desktop width is scaled down to 390 px", async () => [await smallWidth(), await small.frame.locator("html").evaluate(() => innerWidth)], [390, 1280]);
   await small.page.screenshot({ path: `${evidence}/${name}-390.png` });
+  await small.page.getByRole("button", { name: "Phone" }).click();
+  await small.page.getByRole("button", { name: "Landscape" }).click();
+  await until("a phone in landscape is scaled down to 390 px", async () => [await smallWidth(), await small.frame.locator("html").evaluate(() => [innerWidth, innerHeight])], [390, [844, 390]]);
+  await small.page.screenshot({ path: `${evidence}/${name}-390-landscape.png` });
   check("no request leaves the server", outside, []);
   check("no script error", errors, []);
   await browser.close();

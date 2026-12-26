@@ -209,7 +209,7 @@ fix = "Restart the test database."
 
 ### Preview prototypes
 
-`s10x protozero` shows the prototypes in the repo's `prototypes/` folder in the browser and prints the address. Only this machine can open it. To use a port other than 4870, add `--port <port>`. You can switch between plans, pages, states and widths, and use the pages. To point an agent at a component, click `Select components`, click the components, then click `Copy`. The copied text has the fixed ID of each component. The interface is in English or Traditional Chinese, light or dark. It follows the browser and the system until you use the two buttons at the top right.
+`s10x protozero` shows the prototypes in the repo's `prototypes/` folder in the browser and prints the address. Only this machine can open it. To use a port other than 4870, add `--port <port>`. You can switch between plans, pages, states and widths, turn a phone or tablet to landscape, and use the pages. To point an agent at a component, click `Select components`, click the components, then click `Copy`. The copied text has the fixed ID of each component. The interface is in English or Traditional Chinese, light or dark. It follows the browser and the system until you use the two buttons at the top right.
 
 `s10x protozero build` exports the preview as a folder of static files and prints its path. `s10x protozero check` checks the component IDs and the list of pages. [docs/prototypes.md](docs/prototypes.md) describes the folder and its rules. These commands need Node.js 22.18 or later with npm. The other `s10x` commands do not.
 
