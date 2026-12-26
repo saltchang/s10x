@@ -13,19 +13,21 @@ const { plans, live }: { plans: Plan[]; live: boolean } = JSON.parse(document.ge
 
 // `long` is the other side of the screen, which becomes the width in landscape.
 const WIDTHS = [
-  { id: "phone", px: 390, long: 844 },
-  { id: "tablet", px: 768, long: 1024 },
+  { id: "small-phone", px: 360, long: 780 },
+  { id: "large-phone", px: 430, long: 932 },
+  { id: "small-tablet", px: 744, long: 1133 },
+  { id: "large-tablet", px: 1024, long: 1366 },
   { id: "desktop", px: 1280, long: null },
 ] as const;
 
 const TEXT = {
   en: {
-    map: "Site Map", plan: "Plan", state: "State", live: "Live", default: "Default", width: "Width", phone: "Phone", tablet: "Tablet", desktop: "Desktop", landscape: "Landscape",
+    map: "Site Map", plan: "Plan", state: "State", live: "Live", default: "Default", width: "Width", "small-phone": "Small phone", "large-phone": "Large phone", "small-tablet": "Small tablet", "large-tablet": "Large tablet", desktop: "Desktop", landscape: "Landscape",
     components: "Components", select: "Select components", copy: "Copy", copied: "Copied", failed: "Copy failed",
     settings: "Settings", toDark: "Switch to dark mode", toLight: "Switch to light mode", page: "Page", noPage: "No page to show.",
   },
   "zh-Hant": {
-    map: "網站地圖", plan: "方案", state: "狀態", live: "實際操作", default: "預設", width: "寬度", phone: "手機", tablet: "平板", desktop: "桌面", landscape: "橫向",
+    map: "網站地圖", plan: "方案", state: "狀態", live: "實際操作", default: "預設", width: "寬度", "small-phone": "小手機", "large-phone": "大手機", "small-tablet": "小平板", "large-tablet": "大平板", desktop: "桌面", landscape: "橫向",
     components: "元件", select: "選取元件", copy: "複製", copied: "已複製", failed: "複製失敗",
     settings: "設定", toDark: "切換為深色模式", toLight: "切換為淺色模式", page: "頁面", noPage: "沒有可以顯示的頁面。",
   },
@@ -34,8 +36,10 @@ type Lang = keyof typeof TEXT;
 
 const ICONS = {
   map: <path d="M4 7h16M4 12h16M4 17h10" />,
-  phone: <path d="M9 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM11 18h2" />,
-  tablet: <path d="M7 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM11 18h2" />,
+  "small-phone": <path d="M10 7h4a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2zM11 18h2" />,
+  "large-phone": <path d="M9 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM11 18h2" />,
+  "small-tablet": <path d="M7 7h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2zM11 18h2" />,
+  "large-tablet": <path d="M6 3h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM11 18h2" />,
   desktop: <path d="M5 4h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM9 20h6M12 16v4" />,
   landscape: <path d="M5 11h14a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2zM8 7a6 6 0 0 1 9-1M17 3v3h-3" />,
   select: <path d="M5 4l6 15 2-6 6-2z" />,
@@ -80,10 +84,11 @@ function place(planId: string, pageId: string, query = ""): Place {
 // The address of the shell holds everything a reload must keep: #<width>[-landscape]/<plan>/<page>?<state and params>
 function readHash() {
   const [, size = "", plan = "", page = "", query = ""] = location.hash.match(/^#([^/]*)\/([^/]*)\/([^?]*)(.*)$/) ?? [];
-  const [width, turn] = size.split("-");
+  const landscape = size.endsWith("-landscape");
+  const id = landscape ? size.slice(0, -"-landscape".length) : size;
   return {
-    width: WIDTHS.find((w) => w.id === width) ?? WIDTHS[innerWidth > 700 ? 2 : 0],
-    landscape: turn === "landscape",
+    width: WIDTHS.find((w) => w.id === id) ?? WIDTHS.find((w) => w.id === (innerWidth > 700 ? "desktop" : "large-phone"))!,
+    landscape,
     at: place(decodeURIComponent(plan), page, query),
   };
 }

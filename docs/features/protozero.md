@@ -7,8 +7,8 @@
 - `serve`: prints the address of the preview, which answers only requests from this machine. `--port` sets the port.
 - `site-map`: lists the pages of the chosen plan with their levels. A click on a page shows it, and a link in a page moves the mark to the new page.
 - `states`: switches the state and the params that `site.json` lists for the page. The page reads them from its address.
-- `width`: shows the page at the width of a phone, a tablet or a desktop. A page that does not fit is scaled down.
-- `landscape`: turns a phone to 844 by 390 px and a tablet to 1024 by 768 px. The desktop has no landscape. The copied text names the landscape.
+- `width`: shows the page at the width of a small phone (360 px), a large phone (430 px), a small tablet (744 px), a large tablet (1024 px) or a desktop (at least 1280 px). A page that does not fit is scaled down.
+- `landscape`: turns a small phone to 780 by 360 px, a large phone to 932 by 430 px, a small tablet to 1133 by 744 px and a large tablet to 1366 by 1024 px. The desktop has no landscape. The copied text names the landscape.
 - `live-edit`: updates the page after a file is saved. A page with a syntax error shows the error, and the other pages still open.
 - `pick`: picks components without pressing them, and numbers them. `Copy` copies the plan, state, params and width, then the number, ID and text of each component.
 - `language`: shows the interface in Traditional Chinese when the browser's language is Chinese, otherwise in English. A button switches it. The copied text keeps its English labels.
