@@ -46,6 +46,12 @@ The goal: at any moment, you know within 3 seconds whether anything needs you.
 - **A run stays open while an issue waits for you.** Waiting uses no tokens.
 - **The kinds of card the orchestrator may reply to do not change during a run.** The orchestrator posts with your account, so s10x cannot tell its edit from yours.
 
+### Prototypes
+
+- **Each page of a prototype becomes one HTML file with everything inside, in the preview as in the export.** Some sharing services serve pages in a CSP sandbox, where a page cannot load scripts and fonts from its own server. One way to build a page also keeps the export the same as the preview.
+- **Pages know nothing about Protozero.** A page reads its state from its address and links to other pages by file name. The product repo can keep its prototypes without Protozero.
+- **The CLI carries the engine and installs it outside the repo.** The product repo can use any language and needs no `package.json`.
+
 ### Security
 
 - **An issue comment never counts as a reply.** The AI uses your account, so it could post a comment that pretends to be you.

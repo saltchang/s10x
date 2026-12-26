@@ -20,7 +20,7 @@ This leaves the default repo of `gh` in the clone unchanged, so `gh` commands th
 
 ## Run the tests
 
-The `s10x` CLI in `cli/` and the repo checks in `checks/` need the [Rust toolchain](https://www.rust-lang.org/tools/install). `checks/` holds the rule check and the tests of the repo's scripts. s10x does not install it. On a Mac, the CLI tests also need `python3`. Build the CLI and run the tests from the repo root:
+The `s10x` CLI in `cli/` and the repo checks in `checks/` need the [Rust toolchain](https://www.rust-lang.org/tools/install). `checks/` holds the rule check and the tests of the repo's scripts. s10x does not install it. On a Mac, the CLI tests also need `python3`. The tests of `s10x protozero` need Node.js 22.18 or later with npm, and the network. Build the CLI and run the tests from the repo root:
 
 ```sh
 cargo build --manifest-path cli/Cargo.toml

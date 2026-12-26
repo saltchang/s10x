@@ -1,0 +1,61 @@
+/* Embossed: every surface has the colour of the background. Raised controls can be pressed; sunk ones are pressed or hold a value. */
+:root {
+  color-scheme: light dark;
+  --back: light-dark(#e9ecf1, #25282e); --text: light-dark(#2b3038, #dfe3ea); --soft: light-dark(#565d69, #a7aebb); --on: light-dark(#2a4fb8, #9fb8ff);
+  --light: light-dark(#fff, #3a3f49); --shade: light-dark(#c2c8d3, #121417);
+  --raised: 3px 3px 7px var(--shade), -3px -3px 7px var(--light);
+  --sunk: inset 2px 2px 5px var(--shade), inset -2px -2px 5px var(--light);
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 14px/1.4 system-ui, sans-serif; color: var(--text); background: var(--back); }
+.shell { display: grid; grid-template: "head head" auto "map page" minmax(0, 1fr) / auto minmax(0, 1fr); height: 100dvh; }
+header { grid-area: head; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; padding: 16px; }
+.params { display: flex; flex-wrap: wrap; gap: 12px 20px; }
+label { display: inline-flex; align-items: center; gap: 8px; color: var(--soft); white-space: nowrap; }
+/* Forced colors drop the shadows and show the transparent borders. */
+button, select { min-height: 36px; padding: 0 12px; font: inherit; color: var(--text); background: var(--back); border: 1px solid transparent; border-radius: 12px; }
+button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 36px; box-shadow: var(--raised); }
+button:not(:disabled) { cursor: pointer; }
+button:hover:not(:disabled) { color: var(--on); }
+button:active:not(:disabled) { box-shadow: var(--sunk); }
+button:disabled { opacity: .5; box-shadow: none; }
+select { appearance: none; max-width: 200px; padding-right: 30px; text-overflow: ellipsis; box-shadow: var(--sunk); background: linear-gradient(45deg, transparent 50%, var(--soft) 50%) right 16px center / 5px 5px no-repeat, linear-gradient(-45deg, transparent 50%, var(--soft) 50%) right 11px center / 5px 5px no-repeat, var(--back); }
+:focus-visible { outline: 2px solid var(--on); outline-offset: 2px; }
+svg { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+[role="group"] { display: inline-flex; gap: 8px; }
+.well { gap: 4px; padding: 4px; border-radius: 16px; box-shadow: var(--sunk); }
+.well button { min-height: 32px; box-shadow: none; }
+.settings { margin-left: auto; }
+[aria-pressed="true"], [aria-expanded="true"], [aria-current="page"] { color: var(--on); font-weight: 600; box-shadow: var(--sunk); }
+.well [aria-pressed="true"] { box-shadow: var(--raised); }
+nav { grid-area: map; width: 232px; padding: 4px 16px 16px; overflow: auto; background: var(--back); }
+nav label { display: flex; }
+nav select { flex: 1; min-width: 0; }
+nav ul { margin: 16px 0 0; padding: 0; list-style: none; }
+nav ul ul { margin: 0; padding-left: 16px; }
+nav li button { justify-content: flex-start; width: 100%; margin-bottom: 6px; text-align: left; }
+nav li button:not([aria-current], :active) { box-shadow: none; }
+[role="alert"], .failed { white-space: pre-wrap; overflow-wrap: anywhere; color: light-dark(#8f1d14, #ff9d91); }
+main { grid-area: page; padding: 4px 16px 16px; overflow: hidden; }
+iframe:not([hidden]) { display: block; }
+iframe { border: 0; border-radius: 12px; background: #fff; box-shadow: var(--raised); transform-origin: 0 0; }
+@media (min-width: 701px) {
+  .wide { position: static; width: auto; height: auto; clip-path: none; }
+}
+@media (max-width: 700px) {
+  header { gap: 12px 6px; padding: 12px; }
+  button { min-width: 32px; padding: 0 6px; }
+  [role="group"] { gap: 4px; }
+  .well { gap: 0; }
+  .well button { min-width: 28px; padding: 0; }
+  .params { flex: 1 0 calc(100% - 60px); gap: 12px; }
+  .params label { flex: 1; }
+  .params select { flex: 1; width: 0; min-width: 72px; max-width: none; }
+  nav { z-index: 1; grid-area: page; box-shadow: 6px 0 12px var(--shade); }
+  main { padding: 0; }
+  iframe { border-radius: 0; box-shadow: none; }
+}
+@media (forced-colors: active) {
+  [aria-pressed="true"], [aria-expanded="true"], [aria-current="page"] { border-color: Highlight; }
+}

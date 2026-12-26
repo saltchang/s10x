@@ -77,6 +77,17 @@ gh repo clone <test repo> "$run/clone" -- -q
 
 Without a terminal, `s10x init` prints its checks and planned changes, then stops without writing. Commands that change GitHub, such as `next`, `handoff` or `_card`, need a test issue; see the next part.
 
+### Protozero
+
+`protozero.mjs` next to this file drives `s10x protozero` in the browser that `screenshot.py install` installs, on a copy of `examples/prototypes`. Install its browser driver once, then run it. It uses about 1 GB of memory for about a minute, so run it under the memory cap of the machine, if it has one:
+
+```sh
+npm install --prefix cli/target/verify-tools --no-audit --no-fund playwright-core@1.66.1
+node .claude/skills/verify-s10x/protozero.mjs "$run" <evidence directory>
+```
+
+It prints one line per check and writes the screenshots and the copied text to the evidence directory. It stops the preview and removes the copy when it ends.
+
 ### The install and update flow
 
 `--plugin-dir` skips the install, so a change to `install.sh`, `s10x update` or channels needs a real install. The install and `s10x update` download binaries from a GitHub release, so first publish the PR branch's build to a test tag: run `gh workflow run canary.yml --ref <PR branch> -f tag=<PR branch>-canary` and wait for the run. Then install it into a home of its own under `$run`, so the CLI and plugins the user installed stay untouched. Build a `PATH` of symlinks to the tools the install needs, without `cargo`, so a download that falls back to a build fails. Run it with `bash --noprofile --norc`, so `claude` is the binary and not a shell function, and from a directory outside any repo:

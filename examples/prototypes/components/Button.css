@@ -1,0 +1,11 @@
+.button {
+  padding: 10px 16px;
+  border: 0;
+  border-radius: 8px;
+  font: inherit;
+  color: #fff;
+  background: #0b6e4f;
+}
+.button:disabled {
+  background: #6b7280;
+}

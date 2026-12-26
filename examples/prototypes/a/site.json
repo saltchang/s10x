@@ -1,0 +1,21 @@
+{
+  "title": "Separate cart page",
+  "pages": [
+    {
+      "id": "products",
+      "title": "Products",
+      "params": [{ "id": "currency", "title": "Currency", "values": ["USD", "EUR"] }],
+      "children": [
+        {
+          "id": "cart",
+          "title": "Cart",
+          "states": [
+            { "id": "empty", "title": "Empty" },
+            { "id": "full", "title": "Many items" }
+          ],
+          "params": [{ "id": "currency", "title": "Currency", "values": ["USD", "EUR"] }]
+        }
+      ]
+    }
+  ]
+}

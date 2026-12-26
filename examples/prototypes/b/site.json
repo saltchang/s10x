@@ -1,0 +1,7 @@
+{
+  "title": "Order in one step",
+  "pages": [
+    { "id": "order", "title": "Order", "states": [{ "id": "error", "title": "Payment failed" }] },
+    { "id": "done", "title": "Order placed" }
+  ]
+}
