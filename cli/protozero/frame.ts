@@ -56,12 +56,13 @@ export function showError(message: string) {
 let picking = false;
 let picked: Element[] = [];
 let pressed: Element | null = null;
+let mouse: { x: number; y: number } | null = null;
 
 const layer = document.createElement("div");
 // A popover, so that the numbers also show above a modal dialog of the page.
 layer.popover = "manual";
 layer.style.cssText = "all:initial;position:fixed;inset:0;pointer-events:none";
-const shadow = layer.attachShadow({ mode: "closed" });
+const shadow = layer.attachShadow({ mode: "open" });
 
 const component = (el: Element) => el.closest("[data-pz]") ?? root;
 const outer = (el: Element) => el.parentElement?.closest("[data-pz]") ?? null;
@@ -95,17 +96,39 @@ function toggle(target: Element) {
   report();
 }
 
+function boxOver(el: Element, style: string) {
+  const { left, top, width, height } = el.getBoundingClientRect();
+  const box = document.createElement("div");
+  box.style.cssText = `position:fixed;left:${left}px;top:${top}px;width:${width}px;height:${height}px;box-sizing:border-box;${style}`;
+  return box;
+}
+
+/** The outline and the ID of the component that a click would pick. */
+function hoverMark(el: Element) {
+  const { left, right, top, bottom } = el.getBoundingClientRect();
+  const { clientWidth, clientHeight } = document.documentElement;
+  const label = document.createElement("span");
+  label.textContent = idOf(el);
+  // Above the component, or below it, or at the bottom of the screen, so that it never covers a number. It grows towards the side with more room.
+  const y = top >= 20 ? `bottom:${clientHeight - top}px` : `top:${Math.min(bottom, clientHeight - 20)}px`;
+  const x = left + right > clientWidth ? `right:${Math.max(0, clientWidth - right)}px` : `left:${Math.max(0, left)}px`;
+  label.style.cssText = `position:fixed;${y};${x};max-width:100%;padding:0 6px;box-sizing:border-box;overflow-wrap:anywhere;font:600 12px/20px system-ui,sans-serif;color:#fff;background:#2a4fb8`;
+  return [boxOver(el, "border:1px solid #2a4fb8;background:rgb(42 79 184 / .15)"), label];
+}
+
 function draw() {
   if (!picking) return;
   if (picked.some((el) => !el.isConnected)) {
     picked = picked.filter((el) => el.isConnected);
     report();
   }
+  // Looked up in each frame, because the page can scroll or change under a still mouse.
+  const under = mouse && document.elementFromPoint(mouse.x, mouse.y);
   shadow.replaceChildren(
+    ...(under ? hoverMark(component(under)) : []),
     ...picked.map((el, i) => {
-      const { left, top, width, height } = el.getBoundingClientRect();
-      const box = document.createElement("div");
-      box.style.cssText = `position:fixed;left:${left}px;top:${top}px;width:${width}px;height:${height}px;box-sizing:border-box;border:2px solid #d6336c`;
+      const { left, top } = el.getBoundingClientRect();
+      const box = boxOver(el, "border:2px solid #d6336c");
       const number = document.createElement("span");
       number.textContent = String(i + 1);
       number.style.cssText = `position:fixed;left:${Math.max(0, left)}px;top:${Math.max(0, top)}px;min-width:20px;padding:0 5px;box-sizing:border-box;text-align:center;font:700 12px/20px system-ui,sans-serif;color:#fff;background:#d6336c`;
@@ -133,6 +156,10 @@ function setPicking(on: boolean) {
 window.addEventListener("message", (e) => {
   if (e.source === parent && typeof e.data?.pick === "boolean") setPicking(e.data.pick);
 });
+
+// A finger does not hover.
+window.addEventListener("pointermove", (e) => (mouse = e.pointerType === "touch" ? null : { x: e.clientX, y: e.clientY }), true);
+window.addEventListener("pointerout", (e) => e.relatedTarget || (mouse = null), true);
 
 // Listens to the pointer events, because a disabled button gets no click event.
 for (const type of ["pointerdown", "pointerup", "pointercancel", "mousedown", "mouseup", "touchstart", "touchend", "click", "dblclick", "auxclick", "contextmenu", "submit"]) {
