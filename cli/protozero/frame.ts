@@ -1,6 +1,7 @@
 // Runs in the iframe before the page's own code. It talks to the shell with messages only, because in a CSP sandbox the shell cannot read this document.
 import { createElement, type ComponentType } from "react";
 import { createRoot } from "react-dom/client";
+import { picture } from "./picture.ts";
 
 const root = document.getElementById("root")!;
 let pageId = "";
@@ -153,8 +154,44 @@ function setPicking(on: boolean) {
   report();
 }
 
+// Screenshots.
+
+type Shot = { width: number; height: number; top: boolean };
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+let scrolled: { left: number; top: number } | null = null;
+
+/** Sends a picture of the screen once the shell has given the page this size. With `top`, the page is scrolled to its start. */
+async function shoot({ width, height, top }: Shot) {
+  if (top) scrolled ??= { left: scrollX, top: scrollY };
+  try {
+    for (let i = 0; innerWidth !== width || innerHeight !== height; i++) {
+      if (i === 100) throw new Error("the page did not get its size");
+      await wait(20);
+    }
+    if (top) scrollTo({ left: 0, top: 0, behavior: "instant" });
+    // The page can answer to the new size with a script or a transition.
+    await wait(300);
+    await document.fonts.ready;
+    tell({ pz: "shot", image: await picture(layer) });
+  } catch (e) {
+    console.error(e);
+    tell({ pz: "shot", image: null });
+  }
+}
+
+/** Goes back to where the page was before the screenshots, once it has its old size. */
+async function unscroll() {
+  const to = scrolled;
+  scrolled = null;
+  await wait(100);
+  if (to) scrollTo({ ...to, behavior: "instant" });
+}
+
 window.addEventListener("message", (e) => {
-  if (e.source === parent && typeof e.data?.pick === "boolean") setPicking(e.data.pick);
+  if (e.source !== parent) return;
+  if (typeof e.data?.pick === "boolean") setPicking(e.data.pick);
+  if (e.data?.shoot) shoot(e.data.shoot);
+  if (e.data?.shoot === null) unscroll();
 });
 
 // A finger does not hover.

@@ -1,18 +1,23 @@
 # Protozero
 
-`s10x protozero` shows the prototypes in a repo's `prototypes/` folder in the browser. The requester switches between plans, pages, states, params, widths and landscape, and uses the pages. They pick components and copy the components' fixed IDs for an agent. `docs/prototypes.md` describes the folder.
+`s10x protozero` shows the prototypes in a repo's `prototypes/` folder in the browser. The requester switches between plans, pages, states, params, screen sizes and orientation, and uses the pages. They pick components and copy the components' fixed IDs for an agent. `docs/prototypes.md` describes the folder.
 
 ## Sub-features
 
 - `serve`: prints the address of the preview, which answers only requests from this machine. `--port` sets the port.
 - `site-map`: lists the pages of the chosen plan with their levels. A click on a page shows it, and a link in a page moves the mark to the new page.
 - `states`: switches the state and the params that `site.json` lists for the page. The page reads them from its address.
-- `width`: shows the page at the width of a small phone (360 px), a large phone (430 px), a small tablet (744 px), a large tablet (1024 px) or a desktop (at least 1280 px). A page that does not fit is scaled down.
-- `landscape`: turns a small phone to 780 by 360 px, a large phone to 932 by 430 px, a small tablet to 1133 by 744 px and a large tablet to 1366 by 1024 px. The desktop has no landscape. The copied text names the landscape.
+- `device`: shows the page at the width of a phone (320, 360, 402 or 440 px), a tablet (756, 834 or 1032 px) or a desktop (1280, 1440 or 1920 px). A list has the ten devices. The width of 320 px is the one that WCAG 2.2 AA requires content to reflow at (1.4.10). The line above the page shows the size and the model of a phone or tablet.
+- `ruler`: shows the width and the height of the page in its own pixels. The bar above the rulers has the width of each of the ten devices. A click on a width chooses the device. A window at most 700 px wide has no rulers.
+- `zoom`: scales the page from 10 to 400 percent without changing its size in pixels. The user types the zoom, chooses it from the list or changes it with plus and minus. With `Fit the window`, a page that does not fit is scaled down. A page larger than the window scrolls.
+- `lock`: gives the device the height of its own screen. A desktop then has the ratio 16:9. Without `lock`, the page fills the height of the space.
+- `responsive`: shows the page at any size from 100 to 4000 px a side. When the user drags an edge or the corner of a device, or types a width or height, the size switches to `Responsive`.
+- `rotate`: swaps the width and the height, at any size. A device then also gets `lock`. The icon of the button shows whether the page is now wider than high. The copied text names the orientation of a turned device.
 - `live-edit`: updates the page after a file is saved. A page with a syntax error shows the error, and the other pages still open.
 - `hover`: while the user picks, outlines the component under the mouse and shows its ID. A click picks that component.
-- `pick`: picks components without pressing them, and numbers them. `Copy` copies the plan, state, params and width, then the number, ID and text of each component.
-- `language`: shows the interface in Traditional Chinese when the browser's language is Chinese, otherwise in English. A button switches it. The copied text keeps its English labels.
+- `pick`: picks components without pressing them, and numbers them. `Copy` copies the plan, state, params and screen size, then the number, ID and text of each component.
+- `screenshot`: saves PNG files of the current screen, of all ten devices, or of the devices that the user checks. Each device is one file with two pixels per CSS pixel. The page keeps its live data. The picture of the current screen keeps the scroll position, and that of a device starts at the top of the page. Devices follow the orientation on the screen.
+- `language`: shows the interface in Traditional Chinese when the browser's language is Chinese, otherwise in English. A button switches it. The labels of the copied text are in the same language. The IDs do not change.
 - `theme`: shows the interface light or dark, as the system is set. A button switches it. The button does not change the page.
 - `build`: exports the same preview as a folder of static files, which also works in a CSP sandbox.
 - `check`: lists each file whose `data-pz` or `site.json` breaks the format, and fails when there is one.
@@ -32,7 +37,7 @@ Preconditions:
 
 Scenarios:
 
-- **In the browser.** Run `node .claude/skills/verify-s10x/protozero.mjs "$run" "$run/evidence"` from the root of the checkout. The last line is `all checks passed`, and the exit code is `0`. The run covers `serve`, `site-map`, `states`, `width`, `landscape`, `live-edit`, `hover`, `pick`, `language`, `theme` and `build`. It uses the preview, the export under a subpath and the export in a CSP sandbox. In `$run/evidence/export-sandbox-picked.png`, three components have a frame and the numbers 1 to 3. In `$run/evidence/preview-hover.png`, the component under the mouse has a blue outline and its ID. In `$run/evidence/preview-dark-zh.png`, the interface is dark and in Chinese. In `$run/evidence/preview-landscape.png`, the page is wider than it is high.
+- **In the browser.** Run `node .claude/skills/verify-s10x/protozero.mjs "$run" "$run/evidence"` from the root of the checkout. The last line is `all checks passed`, and the exit code is `0`. The run covers `serve`, `site-map`, `states`, `device`, `ruler`, `zoom`, `lock`, `responsive`, `rotate`, `live-edit`, `hover`, `pick`, `screenshot`, `language`, `theme` and `build`. It uses the preview, the export under a subpath and the export in a CSP sandbox. In `$run/evidence/export-sandbox-picked.png`, three components have a frame and the numbers 1 to 3. In `$run/evidence/preview-hover.png`, the component under the mouse has a blue outline and its ID. In `$run/evidence/preview-dark-zh.png`, the interface is dark and in Chinese. In `$run/evidence/preview-landscape.png`, the page is wider than it is high.
 - **Check.** Copy `examples/prototypes` into a new git repo and run `s10x protozero check` there. It prints `prototypes: no problems`. Then delete the `data-pz` attribute in `prototypes/a/components/ShopHeader.tsx` and run it again. It prints `prototypes/a/components/ShopHeader.tsx: no element has data-pz` and exits with `1`.
 - **No prototypes folder.** Run `s10x protozero` in an empty git repo. Standard error starts with `s10x: this repo has no prototypes/ folder; its format is described in `, then has the path of a file that exists. The exit code is `1`.
 - **No Node.js.** Run `s10x protozero` with a `PATH` that has only `git`. Standard error starts with `s10x: missing tools: node, npm;`, and the exit code is `1`. `s10x list --help` with the same `PATH` exits with `0`.
@@ -43,4 +48,6 @@ Scenarios:
 - In a CSP sandbox, a reload clears the chosen language and theme, because the page has no storage there.
 - The first run after a change to `cli/protozero/` installs the engine again. Without the network, it fails with `cannot install the Protozero engine: npm ci failed`.
 - The CLI holds the engine's files. After a change in `cli/protozero/`, build the CLI before you run a scenario.
+- In a CSP sandbox without `allow-downloads`, the browser blocks the files of `screenshot` without an error. The status then says that the site can block downloads.
+- `screenshot` draws a copy of the page. The copy has no hover or focus style, video, inner iframe or shadow DOM.
 - `net::ERR_NETWORK_CHANGED` in the browser run means that a network interface of the machine changed during the run. Run it again.

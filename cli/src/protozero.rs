@@ -21,6 +21,7 @@ const FILES: &[(&str, &str)] = engine_files!(
     "package-lock.json",
     "engine.mjs",
     "frame.ts",
+    "picture.ts",
     "shell.tsx",
     "shell.css"
 );
