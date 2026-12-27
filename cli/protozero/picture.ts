@@ -69,12 +69,15 @@ function scroll(child: Node, copy: ChildNode, parent: HTMLElement) {
   if (display === "contents") return scrollAll(child, copy, parent);
   if (position === "static") move(copy as HTMLElement, "relative", [0, 0, 0, 0]);
   // The static siblings get a position too, and would cover a sticky header that comes before them.
-  else if (zIndex === "auto") (copy as HTMLElement).style.setProperty("z-index", "1", "important");
+  // On a relative or absolute element, a z-index would also hold back a dialog inside that has its own.
+  else if (zIndex === "auto" && (/sticky|fixed/.test(position) || !hasLayers(child))) (copy as HTMLElement).style.setProperty("z-index", "1", "important");
   // An absolute element scrolls only with a parent that is positioned.
   if (position === "relative" || (position === "absolute" && getComputedStyle(parent).position !== "static")) {
     move(copy as HTMLElement, position, [top, right, bottom, left].map((side) => parseFloat(side) || 0));
   }
 }
+
+const hasLayers = (el: Element) => [...el.querySelectorAll("*")].some((inner) => getComputedStyle(inner).zIndex !== "auto");
 
 function pixels(image: CanvasImageSource, width: number, height: number) {
   const canvas = document.createElement("canvas");

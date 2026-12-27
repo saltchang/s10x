@@ -511,17 +511,17 @@ async function shots(address) {
   await until("all devices give ten files", async () => new Set(names()).size, 10);
   await until("the page has its size and its live data again", () => frame.getByLabel("Name").evaluate((e) => [innerWidth, innerHeight, e.value]), [756, 1158, "Alex"]);
 
-  // A page whose <body> scrolls, with a font size in percent. The place of the red box depends on the scroll position, the size of the monospace text and its own translate. The green box is fixed. The blue header is sticky.
+  // A page whose <body> scrolls, with a font size in percent. The place of the red box depends on the scroll position, the size of the monospace text and its own translate. The green box is fixed. The blue header is sticky. The purple dialog covers a bar.
   await frame.locator("body").evaluate((body) => {
     document.documentElement.style.cssText = "height:100%;overflow:hidden;font-size:62.5%";
     body.style.cssText = "height:100%;overflow:auto";
     for (const old of body.children) old.style.display = "none";
-    body.insertAdjacentHTML("beforeend", `<div id="sticky" style="position:sticky;top:0;margin:0 100px;height:60px;background:#00c"></div><div><pre style="line-height:2">${"monospace text\n".repeat(40)}</pre><div id="red" style="width:200px;height:200px;margin-left:50%;translate:-50% 0;background:#c00"></div><div id="fixed" style="position:fixed;right:40px;bottom:40px;width:10rem;height:4rem;background:#0a0"></div><div style="height:2000px"></div></div>`);
+    body.insertAdjacentHTML("beforeend", `<div id="sticky" style="position:sticky;top:0;margin:0 100px;height:60px;background:#00c"></div><div><pre style="line-height:2">${"monospace text\n".repeat(40)}</pre><div id="red" style="width:200px;height:200px;margin-left:50%;translate:-50% 0;background:#c00"></div><div id="fixed" style="position:fixed;right:40px;bottom:40px;width:10rem;height:4rem;background:#0a0"></div><div style="height:2000px"></div></div><div style="position:fixed;z-index:10;left:40px;bottom:40px;width:100px;height:60px;background:#00c"></div><div style="position:relative"><div id="dialog" style="position:fixed;z-index:50;left:40px;bottom:40px;width:100px;height:60px;background:#c0c"></div></div>`);
     body.scrollTop = 400;
   });
   const scrolled = await page.locator(".screen").screenshot();
   const around = ([x, y, width, height]) => [x - 20, y - 20, width + 40, height + 40];
-  const boxes = [around(await area(frame.locator("#red"))), around(await area(frame.locator("#fixed"))), await area(frame.locator("#sticky"))];
+  const boxes = [around(await area(frame.locator("#red"))), around(await area(frame.locator("#fixed"))), await area(frame.locator("#sticky")), await area(frame.locator("#dialog"))];
   files.length = 0;
   await button("Screenshot").click();
   await button("Current screen").click();
