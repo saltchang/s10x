@@ -155,19 +155,22 @@ function Grip({ side, drag }: { side: "right" | "bottom" | "corner"; drag: (dx: 
   );
 }
 
-/** The width of each device, centred like the page. A click chooses the device. */
-function Widths({ devices, current, scale, room, desktop, choose }: { devices: { device: Device; px: number }[]; current: Device; scale: number; room: number; desktop: string; choose: (device: Device) => void }) {
+/** The width of each device, centred like the page, and a bar as wide as the page. A click chooses the device. */
+function Widths({ devices, current, px, scale, room, desktop, choose }: { devices: { device: Device; px: number }[]; current: Device; px: number; scale: number; room: number; desktop: string; choose: (device: Device) => void }) {
   const [hint, setHint] = useState<string | null>(null);
   const sorted = [...devices].sort((a, b) => a.px - b.px);
+  // A width that does not fit keeps a strip of 14 px at each end, so that every device can be clicked.
+  const widths = sorted.map((d, i) => Math.min(d.px * scale, room - 28 * (sorted.length - 1 - i)));
   return (
     <div className="widths">
+      <i style={{ width: widths.at(-1) }} />
       {sorted.map(({ device, px }, i) => {
-        // A width that does not fit keeps a strip of 14 px at each end, so that every device can be clicked.
-        const width = Math.min(px * scale, room - 28 * (sorted.length - 1 - i));
         const name = `${device.model ?? desktop} · ${px} px`;
         // The list of devices does the same for the keyboard.
-        return <button key={device.id} tabIndex={-1} aria-label={name} aria-pressed={device === current} style={{ width, zIndex: sorted.length - i }} onClick={() => choose(device)} onPointerEnter={() => setHint(name)} onPointerLeave={() => setHint(null)} />;
+        return <button key={device.id} tabIndex={-1} aria-label={name} aria-pressed={device === current} style={{ width: widths[i], zIndex: sorted.length - i }} onClick={() => choose(device)} onPointerEnter={() => setHint(name)} onPointerLeave={() => setHint(null)} />;
       })}
+      {/* Over the wider devices and under the others, so that each shows its colour under the mouse. */}
+      <i className="now" style={{ width: px * scale, zIndex: widths.filter((w) => w > px * scale).length }} />
       <span aria-hidden="true">{hint}</span>
     </div>
   );
@@ -490,7 +493,7 @@ function Shell() {
         <div className="room" ref={room} />
         <div className="view" style={{ overflow: scale > fit ? "auto" : "hidden" }}>
           <div className="sheet">
-            <Widths devices={DEVICES.map((d) => ({ device: d, px: sides(d)[0] }))} current={device} scale={scale} room={Math.max(area.width, px * scale)} desktop={text.desktop} choose={chooseDevice} />
+            <Widths devices={DEVICES.map((d) => ({ device: d, px: sides(d)[0] }))} current={device} px={px} scale={scale} room={Math.max(area.width, px * scale)} desktop={text.desktop} choose={chooseDevice} />
             <div className="device" hidden={!page} style={{ width: px * scale, height: shown * scale }}>
               <div className="along"><Ruler side="top" px={px} scale={scale} /></div>
               <div className="down"><Ruler side="left" px={shown} scale={scale} /></div>
@@ -515,7 +518,7 @@ function Shell() {
   );
 }
 
-/** The next picture from the page, or null when none comes, such as after the page changed. */
+/** The next picture from the page, or null when the page fails or changes. */
 function reply(source: Window) {
   return new Promise<Blob | null>((resolve) => {
     const end = (image: Blob | null) => {
@@ -523,7 +526,11 @@ function reply(source: Window) {
       clearTimeout(timer);
       resolve(image);
     };
-    const hear = (e: MessageEvent) => e.source === source && e.data?.pz === "shot" && end(e.data.image);
+    const hear = (e: MessageEvent) => {
+      if (e.source !== source) return;
+      if (e.data?.pz === "shot") end(e.data.image);
+      if (e.data?.pz === "page") end(null);
+    };
     const timer = setTimeout(end, 20_000, null);
     addEventListener("message", hear);
   });

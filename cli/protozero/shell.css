@@ -66,9 +66,11 @@ main { grid-area: page; display: grid; grid-template: auto 66px minmax(0, 1fr) /
 .sheet { width: max-content; min-width: 100%; padding: 0 24px 24px 48px; }
 /* The widths and the rulers stay in sight while a zoomed page scrolls. */
 .widths { position: sticky; z-index: 2; top: 0; height: 54px; background: var(--canvas); }
-.widths button { position: absolute; top: 8px; left: 50%; min-width: 0; min-height: 0; height: 24px; padding: 0; translate: -50%; background: none; border-block-color: transparent; border-radius: 0; }
-.widths button:last-of-type { background: var(--panel); border-color: var(--edge); }
-.widths button[aria-pressed="true"] { background: var(--on-back); border: 2px solid var(--on); }
+.widths :is(button, i) { position: absolute; top: 8px; left: 50%; height: 24px; translate: -50%; }
+.widths button { min-width: 0; min-height: 0; padding: 0; background: none; border-block-color: transparent; border-radius: 0; }
+.widths button[aria-pressed="true"] { background: none; border-color: transparent; }
+.widths i { background: var(--panel); border: 1px solid var(--edge); pointer-events: none; }
+.widths .now { background: var(--on-back); border: 2px solid var(--on); }
 .widths button:hover:not(:disabled) { background: var(--warm-back); border: 2px solid var(--warm); }
 .widths span { position: absolute; z-index: 10; inset: 8px 0 auto; display: grid; place-items: center; height: 24px; font-size: 12px; pointer-events: none; }
 .along, .down { position: sticky; z-index: 1; width: 0; height: 0; }
@@ -107,6 +109,7 @@ iframe { display: block; border: 0; transform-origin: 0 0; }
   main { grid-template-rows: auto 14px minmax(0, 1fr); padding: 4px 0 0; }
   .view { margin: 0; }
   .sheet { padding: 14px 0 0; }
+  .size { flex-wrap: wrap; }
   .kind, .model { display: none; }
   .widths, .ruler { display: none; }
   .device { margin-top: 0; border-radius: 0; }

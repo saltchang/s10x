@@ -205,21 +205,24 @@ async function drive(address, name) {
     await until(`a click on the ruler chooses ${id}`, async () => [await page.getByLabel("Screen size").inputValue(), (await size())[0]], [id, px]);
   }
   const near = (a, b) => Math.abs(a - b) < 1.5;
-  const [chosen, shownBox, top, left] = [await page.locator('.widths [aria-pressed="true"]').boundingBox(), await box(), await page.locator(".ruler.top").boundingBox(), await page.locator(".ruler.left").boundingBox()];
-  check("the chosen width lines up with the page", near(chosen.x, shownBox.x) && near(chosen.width, shownBox.width));
+  const [chosen, shownBox, top, left] = [await page.locator(".widths .now").boundingBox(), await box(), await page.locator(".ruler.top").boundingBox(), await page.locator(".ruler.left").boundingBox()];
+  check("the blue bar lines up with the page", near(chosen.x, shownBox.x) && near(chosen.width, shownBox.width));
   check("the rulers have the length of the page", near(top.x, shownBox.x) && near(top.width, shownBox.width) && near(left.y, shownBox.y) && near(left.height, shownBox.height));
   check("the ruler has numbers", (await page.locator(".ruler.top text").allTextContents()), ["0", "100", "200", "300"]);
   await page.screenshot({ path: `${evidence}/${name}-rulers.png` });
 
-  // The chosen width is one bar: nothing on it has a colour of its own, except under the mouse.
+  // The current width is one bar: no width on it has a colour of its own, except under the mouse.
   const backs = () => widths.evaluateAll((all) => all.map((e) => getComputedStyle(e).backgroundColor));
   await page.mouse.move(5, 500);
   const clear = "rgba(0, 0, 0, 0)";
-  check("the chosen width is one bar", (await backs()).map((c) => c !== clear), [false, false, true, false, false, false, false, false, false, true]);
+  check("the current width is one bar", [new Set(await backs()).size, (await backs())[0]], [1, clear]);
   const last = await widths.nth(5).boundingBox();
   await page.mouse.move(last.x + 5, last.y + 12);
   await until("the width under the mouse is orange and named", async () => [(await backs())[5], await page.locator(".widths span").innerText()], ["rgb(255, 224, 189)", "iPad Pro 11″ (M5) · 834 px"]);
   await page.mouse.move(5, 500);
+  await device("desktop-1920");
+  await until("the blue bar is as wide as a page that is scaled down", async () => near((await page.locator(".widths .now").boundingBox()).width, (await box()).width), true);
+  await device("iphone-18-pro");
 
   // Zoom.
   const zoom = page.getByRole("spinbutton", { name: "Zoom" });
@@ -264,6 +267,7 @@ async function drive(address, name) {
   await device("galaxy-s26");
   await field("Height").fill("500");
   await until("a typed height switches to Responsive", async () => [await size(), await chosenDevice()], [[360, 500], "responsive"]);
+  await until("Responsive has the blue bar too", async () => near((await page.locator(".widths .now").boundingBox()).width, (await box()).width), true);
   await field("Height").fill("5");
   await until("a height out of range changes nothing", size, [360, 500]);
   await drag("bottom", 0, 100);
@@ -458,7 +462,12 @@ async function shots(address) {
   await frame.getByLabel("Name").blur();
   await page.locator(".screen").evaluate((e) => (e.style.borderRadius = 0));
   const real = await page.locator(".screen").screenshot();
-  const [screen, checkout] = [await page.locator(".screen").boundingBox(), await frame.getByRole("button", { name: "Checkout" }).boundingBox()];
+  const screen = await page.locator(".screen").boundingBox();
+  const area = async (locator) => {
+    const box = await locator.boundingBox();
+    return [box.x - screen.x, box.y - screen.y, box.width, box.height].map((n) => Math.round(n * 2));
+  };
+  const areas = [await area(frame.getByRole("button", { name: "Checkout" })), await area(frame.getByRole("link").first())];
 
   check("the menu starts closed", await button("Current screen").count(), 0);
   await button("Screenshot").click();
@@ -467,8 +476,8 @@ async function shots(address) {
   await button("Current screen").click();
   await until("the current screen is one file", async () => names(), ["a-cart-full-ipad-mini-756x1158.png"]);
   await files[0].saveAs(`${evidence}/shots-current.png`);
-  // The share of pixels that differ, in the whole picture and in the button alone.
-  const differ = await page.evaluate(async ([a, b, box]) => {
+  // The share of pixels that differ, in the whole picture and in each area.
+  const compare = (real, file, areas) => page.evaluate(async ([a, b, areas]) => {
     const read = async (text) => {
       const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${text}`)).blob());
       const context = new OffscreenCanvas(image.width, image.height).getContext("2d");
@@ -482,10 +491,11 @@ async function shots(address) {
       for (let i = 0; i < p.length; i += 4) if (Math.abs(p[i] - q[i]) + Math.abs(p[i + 1] - q[i + 1]) + Math.abs(p[i + 2] - q[i + 2]) > 60) count++;
       return (count * 400) / p.length;
     };
-    return { sizes: [one.size, two.size], all: share(0, 0, ...one.size), button: share(...box) };
-  }, [real.toString("base64"), fs.readFileSync(`${evidence}/shots-current.png`).toString("base64"), [checkout.x - screen.x, checkout.y - screen.y, checkout.width, checkout.height].map((n) => Math.round(n * 2))]);
+    return { sizes: [one.size, two.size], all: share(0, 0, ...one.size), areas: areas.map((area) => share(...area)) };
+  }, [real.toString("base64"), fs.readFileSync(file).toString("base64"), areas]);
+  const differ = await compare(real, `${evidence}/shots-current.png`, areas);
   check("the picture has two pixels per CSS pixel", differ.sizes, [[1512, 2316], [1512, 2316]]);
-  check(`the picture is what the browser shows (${differ.all.toFixed(2)}% differ, ${differ.button.toFixed(2)}% in the button)`, differ.all < 0.5 && differ.button < 1);
+  check(`the picture is what the browser shows (${differ.all.toFixed(2)}% differ, ${differ.areas.map((n) => n.toFixed(2)).join("% and ")}% in the button and a link)`, differ.all < 0.5 && differ.areas.every((n) => n < 1));
 
   files.length = 0;
   await button("Screenshot").click();
@@ -500,6 +510,24 @@ async function shots(address) {
   await page.getByText("Screenshots taken 10/10").waitFor();
   await until("all devices give ten files", async () => new Set(names()).size, 10);
   await until("the page has its size and its live data again", () => frame.getByLabel("Name").evaluate((e) => [innerWidth, innerHeight, e.value]), [756, 1158, "Alex"]);
+
+  // A page whose <body> scrolls. The place of the red box depends on the scroll position, the size of the monospace text and its own translate.
+  await frame.locator("body").evaluate((body) => {
+    document.documentElement.style.cssText = "height:100%;overflow:hidden";
+    body.style.cssText = "height:100%;overflow:auto";
+    body.insertAdjacentHTML("beforeend", `<div><pre>${"monospace text\n".repeat(40)}</pre><div id="red" style="width:200px;height:200px;margin-left:50%;translate:-50% 0;background:#c00"></div><div style="height:2000px"></div></div>`);
+    body.scrollTop = 700;
+  });
+  const scrolled = await page.locator(".screen").screenshot();
+  const [x, y, width, height] = await area(frame.locator("#red"));
+  files.length = 0;
+  await button("Screenshot").click();
+  await button("Current screen").click();
+  await until("the scrolled page is one file", async () => files.length, 1);
+  await files[0].saveAs(`${evidence}/shots-scrolled.png`);
+  fs.writeFileSync(`${evidence}/shots-scrolled-real.png`, scrolled);
+  const moved = await compare(scrolled, `${evidence}/shots-scrolled.png`, [[x - 20, y - 20, width + 40, height + 40]]);
+  check(`the picture of a scrolled <body> is what the browser shows (${moved.areas[0].toFixed(2)}% differ around the box)`, moved.areas[0] < 0.1);
   check("no script error", errors, []);
   await browser.close();
 }

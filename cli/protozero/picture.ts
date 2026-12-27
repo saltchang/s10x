@@ -1,5 +1,5 @@
 // Draws this document as a PNG without a browser on the server: an SVG image holds a copy of the document, and a canvas draws that image.
-// shortcut: the copy has no :hover, video, inner iframe or shadow DOM; use a headless browser on the server when a prototype needs them.
+// shortcut: docs/features/protozero.md lists under Gotchas what the copy lacks, such as :hover and video; use a headless browser on the server when a prototype needs it.
 
 /** Pixels of the PNG per CSS pixel. */
 const SHARP = 2;
@@ -29,8 +29,12 @@ function complete(el: HTMLElement, copy: HTMLElement) {
     copy.replaceWith(image);
     return;
   }
-  if (el !== document.body && (el.scrollTop || el.scrollLeft)) {
-    for (const child of copy.children) (child as HTMLElement).style.translate = `${-el.scrollLeft}px ${-el.scrollTop}px`;
+  if (el.scrollTop || el.scrollLeft) {
+    [...el.children].forEach((child, i) => {
+      // The spaces inside calc() separate nothing.
+      const [x, y = "0px"] = getComputedStyle(child).translate.replace("none", "0px").split(/ (?![^(]*\))/);
+      (copy.children[i] as HTMLElement).style.translate = `calc(${x} - ${el.scrollLeft}px) calc(${y} - ${el.scrollTop}px)`;
+    });
   }
   if (style.position === "sticky") {
     // An image does not scroll, so the element is moved to where it sticks now.
@@ -55,8 +59,19 @@ function pixels(image: CanvasImageSource, width: number, height: number) {
   return canvas;
 }
 
+/** The font size of <html>. The browser draws monospace text smaller only while the size is the keyword, which the computed value hides. */
+function fontSize(html: HTMLElement) {
+  const probe = document.createElement("span");
+  probe.style.cssText = "all:initial;position:fixed;font-family:monospace;font-size:inherit";
+  html.append(probe);
+  const [own, mono] = [getComputedStyle(html).fontSize, getComputedStyle(probe).fontSize];
+  probe.remove();
+  return own === mono ? own : "medium";
+}
+
 function svg(without: Element) {
   const html = document.documentElement;
+  const size = fontSize(html);
   const copy = html.cloneNode(true) as HTMLElement;
   const copies = [...copy.querySelectorAll<HTMLElement>("*")];
   [...html.querySelectorAll<HTMLElement>("*")].forEach((el, i) => {
@@ -68,7 +83,7 @@ function svg(without: Element) {
   const own = getComputedStyle(html);
   // The computed value of these colours is the text colour of <html>, which would replace the colours of all its text.
   for (const name of own) if (!/text.*color/.test(name)) copy.style.setProperty(name, own.getPropertyValue(name));
-  copy.style.cssText += `;display:flow-root;width:auto;inline-size:auto;margin:${-scrollY}px 0 0 ${-scrollX}px;overflow:visible;animation:none;transition:none`;
+  copy.style.cssText += `;display:flow-root;width:auto;inline-size:auto;margin:${-scrollY}px 0 0 ${-scrollX}px;overflow:visible;font-size:${size};animation:none;transition:none`;
   const root = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   for (const { name, value } of html.attributes) if (name !== "style") root.setAttribute(name, value);
 
@@ -80,11 +95,16 @@ function svg(without: Element) {
   copy.style.background = background;
   root.setAttribute("width", String(innerWidth));
   root.setAttribute("height", String(innerHeight));
-  root.style.cssText = `all:initial;display:block;width:${innerWidth}px;height:${innerHeight}px;font-size:${own.fontSize};color-scheme:${own.colorScheme};background:${backgroundColor === CLEAR ? "Canvas" : backgroundColor}`;
+  root.style.cssText = `all:initial;display:block;width:${innerWidth}px;height:${innerHeight}px;font-size:${size};color-scheme:${own.colorScheme};background:${backgroundColor === CLEAR ? "Canvas" : backgroundColor}`;
 
   // An image starts its animations again, so they are held at their end.
   const still = document.createElement("style");
   still.textContent = "*,::before,::after{animation-delay:-1000000s!important;animation-play-state:paused!important;transition:none!important;caret-color:transparent!important}:not(textarea){scrollbar-width:none!important}";
+  // Nothing in an image is a link, so links get the browser's own style here, in the weakest layer, and :link rules match by the attribute.
+  const links = document.createElement("style");
+  links.textContent = "@layer pz-links{:where(a[href]){color:LinkText;text-decoration:underline}}";
+  for (const style of copy.querySelectorAll("style")) style.textContent = style.textContent!.replace(/:(any-)?link\b/g, "[href]");
+  copy.querySelector("head")!.prepend(links);
   copy.querySelector("head")!.append(still);
   const holder = document.createElementNS("http://www.w3.org/2000/svg", "foreignObject");
   holder.style.cssText = `all:initial;display:block;width:${innerWidth}px;height:${innerHeight}px;overflow:hidden`;
