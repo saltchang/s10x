@@ -29,10 +29,7 @@ function complete(el: HTMLElement, copy: HTMLElement) {
     copy.replaceWith(image);
     return;
   }
-  if (el.scrollTop || el.scrollLeft) {
-    const twins = [...copy.childNodes];
-    el.childNodes.forEach((child, i) => scroll(child, twins[i], el));
-  }
+  if (el.scrollTop || el.scrollLeft) scrollAll(el, copy, el);
   if (style.position === "sticky") {
     // An image does not scroll, so the element is moved to where it sticks now.
     const [before, stuck] = [el.style.cssText, el.getBoundingClientRect()];
@@ -50,6 +47,11 @@ function complete(el: HTMLElement, copy: HTMLElement) {
   }
 }
 
+function scrollAll(from: Element, copy: Node, parent: HTMLElement) {
+  const twins = [...copy.childNodes];
+  from.childNodes.forEach((child, i) => scroll(child, twins[i], parent));
+}
+
 /** Moves the copy of a child of `parent` to where `parent` is scrolled. A transform would also hold the fixed elements inside, so this changes the insets. */
 function scroll(child: Node, copy: ChildNode, parent: HTMLElement) {
   const [x, y] = [parent.scrollLeft, parent.scrollTop];
@@ -63,8 +65,11 @@ function scroll(child: Node, copy: ChildNode, parent: HTMLElement) {
     move(holder, "relative", [0, 0, 0, 0]);
   }
   if (!(child instanceof Element)) return;
-  const { position, top, right, bottom, left } = getComputedStyle(child);
+  const { display, position, zIndex, top, right, bottom, left } = getComputedStyle(child);
+  if (display === "contents") return scrollAll(child, copy, parent);
   if (position === "static") move(copy as HTMLElement, "relative", [0, 0, 0, 0]);
+  // The static siblings get a position too, and would cover a sticky header that comes before them.
+  else if (zIndex === "auto") (copy as HTMLElement).style.setProperty("z-index", "1", "important");
   // An absolute element scrolls only with a parent that is positioned.
   if (position === "relative" || (position === "absolute" && getComputedStyle(parent).position !== "static")) {
     move(copy as HTMLElement, position, [top, right, bottom, left].map((side) => parseFloat(side) || 0));
