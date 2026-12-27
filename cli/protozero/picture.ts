@@ -23,18 +23,15 @@ function complete(el: HTMLElement, copy: HTMLElement) {
   }
   if (el instanceof HTMLCanvasElement && el.width && el.height) {
     const image = document.createElement("img");
-    for (const { name, value } of el.attributes) image.setAttribute(name, value);
+    for (const { name, value } of copy.attributes) image.setAttribute(name, value);
     image.src = el.toDataURL();
     image.style.cssText += `;width:${style.width};height:${style.height}`;
     copy.replaceWith(image);
     return;
   }
   if (el.scrollTop || el.scrollLeft) {
-    [...el.children].forEach((child, i) => {
-      // The spaces inside calc() separate nothing.
-      const [x, y = "0px"] = getComputedStyle(child).translate.replace("none", "0px").split(/ (?![^(]*\))/);
-      (copy.children[i] as HTMLElement).style.translate = `calc(${x} - ${el.scrollLeft}px) calc(${y} - ${el.scrollTop}px)`;
-    });
+    const twins = [...copy.childNodes];
+    el.childNodes.forEach((child, i) => scroll(child, twins[i], el));
   }
   if (style.position === "sticky") {
     // An image does not scroll, so the element is moved to where it sticks now.
@@ -42,13 +39,35 @@ function complete(el: HTMLElement, copy: HTMLElement) {
     el.style.cssText += ";position:relative!important;inset:auto!important";
     const free = el.getBoundingClientRect();
     el.style.cssText = before;
-    copy.style.cssText += `;position:relative!important;inset:${stuck.top - free.top}px auto auto ${stuck.left - free.left}px!important`;
+    const { scrollLeft, scrollTop } = el.parentElement!;
+    copy.style.cssText += `;position:relative!important;inset:${stuck.top - free.top - scrollTop}px auto auto ${stuck.left - free.left - scrollLeft}px!important`;
   }
   if (el.matches(":modal, :popover-open")) {
     const { left, top, width, height } = el.getBoundingClientRect();
     const shade = `0 0 0 100vmax ${getComputedStyle(el, "::backdrop").backgroundColor}`;
     const shadow = style.boxShadow === "none" ? shade : `${style.boxShadow}, ${shade}`;
     copy.style.cssText += `;display:${style.display}!important;position:fixed!important;inset:${top}px auto auto ${left}px!important;width:${width}px!important;height:${height}px!important;max-width:none!important;max-height:none!important;box-sizing:border-box!important;margin:0!important;z-index:2147483647!important;box-shadow:${shadow}!important`;
+  }
+}
+
+/** Moves the copy of a child of `parent` to where `parent` is scrolled. A transform would also hold the fixed elements inside, so this changes the insets. */
+function scroll(child: Node, copy: ChildNode, parent: HTMLElement) {
+  const [x, y] = [parent.scrollLeft, parent.scrollTop];
+  const move = (el: HTMLElement, position: string, [top, right, bottom, left]: number[]) => {
+    el.style.cssText += `;position:${position}!important;inset:${top - y}px ${right + x}px ${bottom + y}px ${left - x}px!important`;
+  };
+  if (child instanceof Text && child.data.trim()) {
+    const holder = document.createElement("pz-text");
+    copy.replaceWith(holder);
+    holder.append(copy);
+    move(holder, "relative", [0, 0, 0, 0]);
+  }
+  if (!(child instanceof Element)) return;
+  const { position, top, right, bottom, left } = getComputedStyle(child);
+  if (position === "static") move(copy as HTMLElement, "relative", [0, 0, 0, 0]);
+  // An absolute element scrolls only with a parent that is positioned.
+  if (position === "relative" || (position === "absolute" && getComputedStyle(parent).position !== "static")) {
+    move(copy as HTMLElement, position, [top, right, bottom, left].map((side) => parseFloat(side) || 0));
   }
 }
 
@@ -59,14 +78,18 @@ function pixels(image: CanvasImageSource, width: number, height: number) {
   return canvas;
 }
 
-/** The font size of <html>. The browser draws monospace text smaller only while the size is the keyword, which the computed value hides. */
+/** The font size of <html>. The browser draws monospace text smaller while the size is relative to its default, which the computed value hides. */
 function fontSize(html: HTMLElement) {
   const probe = document.createElement("span");
-  probe.style.cssText = "all:initial;position:fixed;font-family:monospace;font-size:inherit";
   html.append(probe);
-  const [own, mono] = [getComputedStyle(html).fontSize, getComputedStyle(probe).fontSize];
+  const measure = (css: string) => {
+    probe.style.cssText = `all:initial;position:fixed;${css}`;
+    return parseFloat(getComputedStyle(probe).fontSize);
+  };
+  const own = parseFloat(getComputedStyle(html).fontSize);
+  const [mono, normal] = [measure("font-size:inherit;font-family:monospace"), measure("")];
   probe.remove();
-  return own === mono ? own : "medium";
+  return own === mono ? `${own}px` : `${(own / normal) * 100}%`;
 }
 
 function svg(without: Element) {
