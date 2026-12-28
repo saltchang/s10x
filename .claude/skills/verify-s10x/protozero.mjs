@@ -45,6 +45,7 @@ try {
     drive(await serveFolder(out, false), "export"),
     drive(await serveFolder(out, true), "export-sandbox"),
   ]);
+  await shots(address);
   await edits(address);
   check("the preview leaves git status clean", git("status", "--porcelain"), "");
 } finally {
@@ -145,22 +146,29 @@ async function drive(address, name) {
   await page.getByLabel("Currency").selectOption("EUR");
   await until("state and param both apply", () => frame.getByText("Total").innerText(), "Total €228");
 
-  // Width and breakpoints.
+  // Devices and breakpoints.
+  const device = (id) => page.getByLabel("Screen size").selectOption(id);
   await map.getByRole("button", { name: "Products" }).click();
   await until("Products shows", heading, "Products");
   const columns = () => frame.locator(".grid").evaluate((e) => getComputedStyle(e).gridTemplateColumns.split(" ").length);
-  for (const [width, px, count] of [["Small phone", 360, 1], ["Large phone", 430, 1], ["Small tablet", 744, 2], ["Large tablet", 1024, 3], ["Desktop", 1436, 3]]) {
-    await button(width).click();
-    await until(`${width} is ${px} px wide with ${count} columns`, async () => [await frame.locator("html").evaluate(() => innerWidth), await columns()], [px, count]);
+  for (const [id, px, count] of [["wcag-320", 320, 1], ["galaxy-s26", 360, 1], ["iphone-18-pro", 402, 1], ["iphone-18-pro-max", 440, 1], ["ipad-mini", 756, 2], ["ipad-pro-11", 834, 2], ["ipad-pro-13", 1032, 3], ["desktop-1440", 1440, 3], ["desktop-1920", 1920, 3], ["desktop-1280", 1280, 3]]) {
+    await device(id);
+    await until(`${id} is ${px} px wide with ${count} columns`, async () => [await frame.locator("html").evaluate(() => innerWidth), await columns()], [px, count]);
   }
 
-  // Landscape.
+  // Landscape and the locked height.
+  const lock = page.getByRole("checkbox", { name: "Lock device height" });
   const size = () => frame.locator("html").evaluate(() => [innerWidth, innerHeight]);
   const box = () => page.locator("iframe").boundingBox();
-  check("the desktop has no landscape", await button("Landscape").isDisabled());
-  await button("Small phone").click();
-  await button("Landscape").click();
-  await until("a small phone in landscape is 780 by 360 px", size, [780, 360]);
+  await lock.check();
+  for (const [id, ...sides] of [["desktop-1280", 1280, 720], ["desktop-1440", 1440, 810], ["desktop-1920", 1920, 1080], ["iphone-18-pro", 402, 874], ["iphone-18-pro-max", 440, 956], ["ipad-mini", 756, 1158], ["ipad-pro-11", 834, 1210], ["ipad-pro-13", 1032, 1376], ["wcag-320", 320, 568], ["galaxy-s26", 360, 780]]) {
+    await device(id);
+    await until(`a locked ${id} is ${sides.join(" by ")} px`, size, sides);
+  }
+  check("the size line names the device", (await page.locator(".size").innerText()).includes("(Galaxy S26)"));
+  const turn = (to) => button(`Switch to ${to}`).click();
+  await turn("landscape");
+  await until("a phone in landscape is 780 by 360 px", size, [780, 360]);
   await page.screenshot({ path: `${evidence}/${name}-landscape.png` });
   await page.setViewportSize({ width: 1700, height: 300 });
   await until("a landscape page higher than the space is scaled down", async () => {
@@ -168,19 +176,144 @@ async function drive(address, name) {
     return [await size(), y + height <= 300, Math.round((width / height) * 100)];
   }, [[780, 360], true, 217]);
   await page.setViewportSize({ width: 1700, height: 900 });
-  for (const [device, ...sides] of [["Large phone", 932, 430], ["Small tablet", 1133, 744], ["Large tablet", 1366, 1024]]) {
-    await button(device).click();
-    await until(`a ${device.toLowerCase()} keeps the landscape and is ${sides.join(" by ")} px`, size, sides);
+  for (const [id, ...sides] of [["iphone-18-pro", 874, 402], ["ipad-mini", 1158, 756], ["ipad-pro-11", 1210, 834]]) {
+    await device(id);
+    await until(`${id} keeps the landscape and is ${sides.join(" by ")} px`, size, sides);
   }
-  await button("Landscape").click();
-  await until("the button turns back to portrait", async () => (await size())[0], 1024);
+  await turn("portrait");
+  await until("the button turns back to portrait", size, [834, 1210]);
+  await device("desktop-1280");
+  await turn("portrait");
+  await until("a desktop turns to portrait", size, [720, 1280]);
+  await device("iphone-18-pro");
+  await until("a phone after a turned desktop starts in portrait", size, [402, 874]);
+  await lock.uncheck();
+  await device("ipad-pro-13");
+  await until("an unlocked tablet fills a low space, so it is wider than high", async () => { const [w, h] = await size(); return [w, h < w]; }, [1032, true]);
+  await turn("portrait");
+  await until("turning it gives the height of the device", async () => [await size(), await lock.isChecked()], [[1032, 1376], true]);
+  await lock.uncheck();
+
+  // Rulers.
+  const widths = page.locator(".widths button");
+  await device("iphone-18-pro");
+  check("the ruler has the ten widths", await widths.count(), 10);
+  for (const [id, x, px] of [["wcag-320", 0, 320], ["galaxy-s26", null, 360], ["iphone-18-pro-max", null, 440], ["ipad-pro-11", null, 834], ["desktop-1920", null, 1920], ["desktop-1440", null, 1440], ["iphone-18-pro", null, 402]]) {
+    // Each width is clicked at its left end, the only part that no smaller width covers.
+    const band = await widths.nth([320, 360, 402, 440, 756, 834, 1032, 1280, 1440, 1920].indexOf(px)).boundingBox();
+    await page.mouse.click(x === 0 ? band.x + band.width / 2 : band.x + 5, band.y + 12);
+    await until(`a click on the ruler chooses ${id}`, async () => [await page.getByLabel("Screen size").inputValue(), (await size())[0]], [id, px]);
+  }
+  const near = (a, b) => Math.abs(a - b) < 1.5;
+  const [chosen, shownBox, top, left] = [await page.locator(".widths .now").boundingBox(), await box(), await page.locator(".ruler.top").boundingBox(), await page.locator(".ruler.left").boundingBox()];
+  check("the blue bar lines up with the page", near(chosen.x, shownBox.x) && near(chosen.width, shownBox.width));
+  check("the rulers have the length of the page", near(top.x, shownBox.x) && near(top.width, shownBox.width) && near(left.y, shownBox.y) && near(left.height, shownBox.height));
+  check("the ruler has numbers", (await page.locator(".ruler.top text").allTextContents()), ["0", "100", "200", "300"]);
+  await page.screenshot({ path: `${evidence}/${name}-rulers.png` });
+
+  // The current width is one bar: no width on it has a colour of its own, except under the mouse.
+  const backs = () => widths.evaluateAll((all) => all.map((e) => getComputedStyle(e).backgroundColor));
+  await page.mouse.move(5, 500);
+  const clear = "rgba(0, 0, 0, 0)";
+  check("the current width is one bar", [new Set(await backs()).size, (await backs())[0]], [1, clear]);
+  const last = await widths.nth(5).boundingBox();
+  await page.mouse.move(last.x + 5, last.y + 12);
+  await until("the width under the mouse is orange and named", async () => [(await backs())[5], await page.locator(".widths span").innerText()], ["rgb(255, 224, 189)", "iPad Pro 11″ (M5) · 834 px"]);
+  await page.mouse.move(5, 500);
+  await device("desktop-1920");
+  await until("the blue bar is as wide as a page that is scaled down", async () => near((await page.locator(".widths .now").boundingBox()).width, (await box()).width), true);
+  await device("iphone-18-pro");
+
+  // Zoom.
+  const zoom = page.getByRole("spinbutton", { name: "Zoom" });
+  const scaled = async () => [await zoom.inputValue(), Math.round(((await box()).width / 402) * 100)];
+  await lock.check();
+  const fitted = await scaled();
+  check("a page that fits the window shows its zoom", +fitted[0] === fitted[1] && fitted[1] < 100);
+  await zoom.fill("60");
+  await until("a typed zoom applies and keeps the size of the page", async () => [await scaled(), await size()], [["60", 60], [402, 874]]);
+  await button("Zoom in").click();
+  await until("plus goes to the next level", scaled, ["75", 75]);
+  await button("Zoom out").click();
+  await button("Zoom out").click();
+  await until("minus goes to the level before", scaled, ["25", 25]);
+  await page.getByLabel("Zoom levels").selectOption("200");
+  await until("the list sets the zoom", scaled, ["200", 200]);
+  await page.locator(".view").evaluate((e) => e.scrollTo(0, 1e6));
+  await until("a page larger than the window scrolls to its end", async () => { const { y, height } = await box(); return y + height < 900 && y < 0; }, true);
+  check("the ruler stays in sight", (await page.locator(".ruler.top").boundingBox()).y > 57);
+  await page.screenshot({ path: `${evidence}/${name}-zoom.png` });
+  await page.reload();
+  await until("a reload keeps the zoom", scaled, ["200", 200]);
+  await page.getByLabel("Zoom levels").selectOption("");
+  await until("the page fits the window again", scaled, fitted);
+  await lock.uncheck();
+
+  // The export-sandbox run cannot download, so it only shows that the page can be drawn there.
+  await button("Screenshot").click();
+  await button("Current screen").click();
+  await until("a screenshot is taken", async () => (await page.getByText("Screenshots taken 1/1").innerText()).includes("No file?"), name.endsWith("sandbox"));
+
+  // Responsive.
+  const drag = async (side, dx, dy) => {
+    const { x, y, width, height } = await page.locator(`.grip.${side}`).boundingBox();
+    await page.mouse.move(x + width / 2, y + height / 2);
+    await page.mouse.down();
+    await page.mouse.move(x + width / 2 + dx, y + height / 2 + dy, { steps: 5 });
+    await page.mouse.up();
+  };
+  const field = (text) => page.getByRole("spinbutton", { name: text });
+  const chosenDevice = () => page.getByLabel("Screen size").inputValue();
+  await device("galaxy-s26");
+  await field("Height").fill("500");
+  await until("a typed height switches to Responsive", async () => [await size(), await chosenDevice()], [[360, 500], "responsive"]);
+  await until("Responsive has the blue bar too", async () => near((await page.locator(".widths .now").boundingBox()).width, (await box()).width), true);
+  await field("Height").fill("5");
+  await until("a height out of range changes nothing", size, [360, 500]);
+  await drag("bottom", 0, 100);
+  await until("dragging the bottom edge changes the height", size, [360, 600]);
+  await drag("corner", 50, -100);
+  await until("dragging the corner changes both sides", size, [460, 500]);
+  await drag("right", 20, 30);
+  await until("dragging the right edge changes only the width", size, [500, 500]);
+  await zoom.fill("50");
+  await drag("right", 50, 0);
+  await until("dragging follows the mouse at 50% too", size, [700, 500]);
+  await zoom.fill("300");
+  await until("the page is wider than the window", async () => (await box()).width, 2100);
+  await page.locator(".view").evaluate((e) => e.scrollTo(1e6, 400));
+  await drag("right", -150, 0);
+  await until("dragging follows the mouse on a page wider than the window", size, [650, 500]);
+  await page.getByLabel("Zoom levels").selectOption("");
+  await field("Width").fill("700");
+  await until("a typed width applies", size, [700, 500]);
+  await turn("portrait");
+  await until("turning swaps the two sides", size, [500, 700]);
+  check("the button now offers landscape", await button("Switch to landscape").count(), 1);
+  await page.screenshot({ path: `${evidence}/${name}-responsive.png` });
+  await page.reload();
+  await until("a reload keeps the size", async () => [await size(), await chosenDevice()], [[500, 700], "responsive"]);
+  check("Responsive has no height to lock", await lock.isDisabled());
+  await device("iphone-18-pro");
+  await until("a device fills the space again", async () => { const [w, h] = await size(); return [w, h !== 700 && h > 600]; }, [402, true]);
+  await lock.check();
+  await until("the phone is locked", size, [402, 874]);
+  const before = (await box()).height / 874;
+  await drag("corner", 40, -80);
+  await until("dragging the corner of a locked device switches to Responsive", async () => { const [w, h] = await size(); return [await chosenDevice(), Math.abs(w - 402 - 80 / before) < 2, Math.abs(h - 874 + 80 / before) < 2]; }, ["responsive", true, true]);
+  await device("iphone-18-pro");
+  await device("responsive");
+  await until("Responsive starts from the size on the screen", size, [402, 874]);
+  await device("iphone-18-pro");
+  await lock.uncheck();
 
   // Picking.
   await map.getByRole("button", { name: "Cart" }).click();
   await until("Cart shows for picking", heading, "Cart");
   await page.getByLabel("State").selectOption("full");
   await until("the many items show", () => frame.getByText("Total $228").count(), 1);
-  await button("Small phone").click();
+  await device("galaxy-s26");
+  await lock.check();
   const label = (id) => frame.getByText(id, { exact: true }).count();
   await frame.getByText("Total $228").hover();
   check("without picking, the mouse marks no component", await label("cart/CartSummary"), 0);
@@ -207,7 +340,7 @@ async function drive(address, name) {
   await until("copy reports success", () => page.getByRole("status").innerText(), "Copied");
   const copied = await paste();
   check("the copied text", copied.split("\n"), [
-    "Plan: Separate cart page (a) / State: Many items (full) / Currency: Default / Width: Small phone",
+    "Plan: Separate cart page (a) / State: Many items (full) / Currency: Default / Screen size: Phone 360 × 780 px (Galaxy S26)",
     '1. cart/CartSummary/Button.checkout "Checkout"',
     '2. cart/CartSummary "Green tea × 12 Tea cup × 6 Teapot × 2 Total $228 Name Checkout"',
     '3. cart/ShopHeader "Cart Products Cart"',
@@ -238,23 +371,23 @@ async function drive(address, name) {
   await until("Cart shows before the reload", heading, "Cart");
   await page.getByLabel("State").selectOption("full");
   await page.getByLabel("Currency").selectOption("EUR");
-  await button("Small tablet").click();
-  await button("Landscape").click();
+  await device("ipad-mini");
+  await turn("landscape");
   await until("the page before the reload", () => frame.getByText("Total").innerText(), "Total €228");
   await page.reload();
-  await until("a reload keeps plan, page, state, param, width and landscape", async () => [
+  await until("a reload keeps plan, page, state, param, size and landscape", async () => [
     await page.getByLabel("Plan").inputValue(),
     await current(),
     await page.getByLabel("State").inputValue(),
     await page.getByLabel("Currency").inputValue(),
-    await page.locator('[aria-pressed="true"]').allInnerTexts(),
+    await page.locator('[aria-pressed="true"]').evaluateAll((all) => all.map((e) => e.getAttribute("aria-label"))),
     await size(),
     await frame.getByText("Total").innerText(),
-  ], ["a", "Cart", "full", "EUR", ["Small tablet", "Landscape"], [1133, 744], "Total €228"]);
+  ], ["a", "Cart", "full", "EUR", ["iPad mini (A20 Pro) · 1158 px"], [1158, 756], "Total €228"]);
 
   // Language and theme.
   const back = () => page.locator("body").evaluate((e) => getComputedStyle(e).backgroundColor);
-  const [light, dark] = ["rgb(233, 236, 241)", "rgb(37, 40, 46)"];
+  const [light, dark] = ["rgb(236, 239, 243)", "rgb(19, 21, 24)"];
   check("the theme follows the system", await back(), light);
   await button("Switch to dark mode").click();
   await until("the button turns the frame dark", back, dark);
@@ -267,7 +400,7 @@ async function drive(address, name) {
   await page.screenshot({ path: `${evidence}/${name}-dark-zh.png` });
   await button("複製").click();
   await until("the success message is Chinese", () => page.getByRole("status").innerText(), "已複製");
-  check("the copied text keeps its English labels", (await paste()).split("\n")[0], "Plan: Separate cart page (a) / State: Many items (full) / Currency: EUR / Width: Small tablet (landscape)");
+  check("the labels of the copied text are Chinese", (await paste()).split("\n")[0], "方案: Separate cart page (a) / 狀態: Many items (full) / Currency: EUR / 畫面大小: 平板 1158 × 756 px (iPad mini (A20 Pro), 橫向)");
   await page.reload();
   // In the sandbox, a page has no storage that survives a reload.
   const kept = !name.endsWith("sandbox");
@@ -292,19 +425,19 @@ async function drive(address, name) {
   const smallMap = small.page.getByRole("navigation", { name: "Site Map" });
   const smallWidth = async () => (await small.page.locator("iframe").boundingBox()).width;
   await until("at 390 px the page fills the browser", smallWidth, 390);
-  check("at 390 px the toolbar has two rows", (await small.page.locator("header").boundingBox()).height, 112);
+  check("at 390 px the toolbar has three rows", (await small.page.locator("header").boundingBox()).height, 141);
   check("at 390 px the Site Map starts collapsed", await smallMap.isVisible(), false);
   await toggle.click();
   check("the Site Map opens at 390 px", await smallMap.isVisible());
   await small.page.screenshot({ path: `${evidence}/${name}-390-map.png` });
   await toggle.click();
   check("the Site Map collapses at 390 px", [await smallMap.isVisible(), await smallWidth()], [false, 390]);
-  await small.page.getByRole("button", { name: "Desktop" }).click();
+  await small.page.getByLabel("Screen size").selectOption("desktop-1280");
   await until("the desktop width is scaled down to 390 px", async () => [await smallWidth(), await small.frame.locator("html").evaluate(() => innerWidth)], [390, 1280]);
   await small.page.screenshot({ path: `${evidence}/${name}-390.png` });
-  await small.page.getByRole("button", { name: "Large phone" }).click();
-  await small.page.getByRole("button", { name: "Landscape" }).click();
-  await until("a phone in landscape is scaled down to 390 px", async () => [await smallWidth(), await small.frame.locator("html").evaluate(() => [innerWidth, innerHeight])], [390, [932, 430]]);
+  await small.page.getByLabel("Screen size").selectOption("iphone-18-pro");
+  await small.page.getByRole("button", { name: "Switch to landscape" }).click();
+  await until("a phone in landscape is scaled down to 390 px", async () => [await smallWidth(), await small.frame.locator("html").evaluate(() => [innerWidth, innerHeight])], [390, [874, 402]]);
   await small.page.screenshot({ path: `${evidence}/${name}-390-landscape.png` });
   const touch = await view(390, 844, { hasTouch: true });
   await touch.page.getByRole("button", { name: "Select components" }).tap();
@@ -316,8 +449,93 @@ async function drive(address, name) {
   await browser.close();
 }
 
+/** Compares the downloaded pictures with what the browser itself shows. */
+async function shots(address) {
+  const { browser, view, check, until, errors } = await open(`${address}#ipad-mini-fixed@100/a/cart?state=full`, "shots");
+  const { page, frame } = await view(1700, 1500, { deviceScaleFactor: 2 });
+  const button = (text) => page.getByRole("button", { name: text });
+  const files = [];
+  page.on("download", (d) => files.push(d));
+  const names = () => files.map((d) => d.suggestedFilename());
+  await until("the page shows", () => frame.getByText("Total $228").count(), 1);
+  await frame.getByLabel("Name").fill("Alex");
+  await frame.getByLabel("Name").blur();
+  await page.locator(".screen").evaluate((e) => (e.style.borderRadius = 0));
+  const real = await page.locator(".screen").screenshot();
+  const screen = await page.locator(".screen").boundingBox();
+  const area = async (locator) => {
+    const box = await locator.boundingBox();
+    return [box.x - screen.x, box.y - screen.y, box.width, box.height].map((n) => Math.round(n * 2));
+  };
+  const areas = [await area(frame.getByRole("button", { name: "Checkout" })), await area(frame.getByRole("link").first())];
+
+  check("the menu starts closed", await button("Current screen").count(), 0);
+  await button("Screenshot").click();
+  await page.screenshot({ path: `${evidence}/shots-menu.png` });
+  check("without a checked device, there is nothing to take", await button("Checked devices").isDisabled());
+  await button("Current screen").click();
+  await until("the current screen is one file", async () => names(), ["a-cart-full-ipad-mini-756x1158.png"]);
+  await files[0].saveAs(`${evidence}/shots-current.png`);
+  // The share of pixels that differ, in the whole picture and in each area.
+  const compare = (real, file, areas) => page.evaluate(async ([a, b, areas]) => {
+    const read = async (text) => {
+      const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${text}`)).blob());
+      const context = new OffscreenCanvas(image.width, image.height).getContext("2d");
+      context.drawImage(image, 0, 0);
+      return { size: [image.width, image.height], pixels: (x, y, w, h) => context.getImageData(x, y, w, h).data };
+    };
+    const [one, two] = [await read(a), await read(b)];
+    const share = (...area) => {
+      const [p, q] = [one.pixels(...area), two.pixels(...area)];
+      let count = 0;
+      for (let i = 0; i < p.length; i += 4) if (Math.abs(p[i] - q[i]) + Math.abs(p[i + 1] - q[i + 1]) + Math.abs(p[i + 2] - q[i + 2]) > 60) count++;
+      return (count * 400) / p.length;
+    };
+    return { sizes: [one.size, two.size], all: share(0, 0, ...one.size), areas: areas.map((area) => share(...area)) };
+  }, [real.toString("base64"), fs.readFileSync(file).toString("base64"), areas]);
+  const differ = await compare(real, `${evidence}/shots-current.png`, areas);
+  check("the picture has two pixels per CSS pixel", differ.sizes, [[1512, 2316], [1512, 2316]]);
+  check(`the picture is what the browser shows (${differ.all.toFixed(2)}% differ, ${differ.areas.map((n) => n.toFixed(2)).join("% and ")}% in the button and a link)`, differ.all < 0.5 && differ.areas.every((n) => n < 1));
+
+  files.length = 0;
+  await button("Screenshot").click();
+  await page.getByRole("checkbox", { name: "Galaxy S26" }).check();
+  await page.getByRole("checkbox", { name: "1440" }).check();
+  await button("Checked devices (2)").click();
+  await until("each checked device is one file", async () => names(), ["a-cart-full-galaxy-s26-360x780.png", "a-cart-full-desktop-1440-1440x810.png"]);
+
+  files.length = 0;
+  await button("Screenshot").click();
+  await button("All devices (10)").click();
+  await page.getByText("Screenshots taken 10/10").waitFor();
+  await until("all devices give ten files", async () => new Set(names()).size, 10);
+  await until("the page has its size and its live data again", () => frame.getByLabel("Name").evaluate((e) => [innerWidth, innerHeight, e.value]), [756, 1158, "Alex"]);
+
+  // A page whose <body> scrolls, with a font size in percent. The place of the red box depends on the scroll position, the size of the monospace text and its own translate. The green box is fixed. The blue header is sticky. The purple dialog covers a bar.
+  await frame.locator("body").evaluate((body) => {
+    document.documentElement.style.cssText = "height:100%;overflow:hidden;font-size:62.5%";
+    body.style.cssText = "height:100%;overflow:auto";
+    for (const old of body.children) old.style.display = "none";
+    body.insertAdjacentHTML("beforeend", `<div id="sticky" style="position:sticky;top:0;margin:0 100px;height:60px;background:#00c"></div><div><pre style="line-height:2">${"monospace text\n".repeat(40)}</pre><div id="red" style="width:200px;height:200px;margin-left:50%;translate:-50% 0;background:#c00"></div><div id="fixed" style="position:fixed;right:40px;bottom:40px;width:10rem;height:4rem;background:#0a0"></div><div style="height:2000px"></div></div><div style="position:fixed;z-index:10;left:40px;bottom:40px;width:100px;height:60px;background:#00c"></div><div style="position:relative"><div id="dialog" style="position:fixed;z-index:50;left:40px;bottom:40px;width:100px;height:60px;background:#c0c"></div></div>`);
+    body.scrollTop = 400;
+  });
+  const scrolled = await page.locator(".screen").screenshot();
+  const around = ([x, y, width, height]) => [x - 20, y - 20, width + 40, height + 40];
+  const boxes = [around(await area(frame.locator("#red"))), around(await area(frame.locator("#fixed"))), await area(frame.locator("#sticky")), await area(frame.locator("#dialog"))];
+  files.length = 0;
+  await button("Screenshot").click();
+  await button("Current screen").click();
+  await until("the scrolled page is one file", async () => files.length, 1);
+  await files[0].saveAs(`${evidence}/shots-scrolled.png`);
+  fs.writeFileSync(`${evidence}/shots-scrolled-real.png`, scrolled);
+  const moved = await compare(scrolled, `${evidence}/shots-scrolled.png`, boxes);
+  check(`the picture of a scrolled <body> is what the browser shows (${moved.areas.map((n) => n.toFixed(2)).join("%, ")}% differ around the boxes)`, moved.areas.every((n) => n < 0.1));
+  check("no script error", errors, []);
+  await browser.close();
+}
+
 async function edits(address) {
-  const { browser, view, paste, check, until } = await open(`${address}#desktop/a/cart?state=full`, "edits");
+  const { browser, view, paste, check, until } = await open(`${address}#desktop-1280/a/cart?state=full`, "edits");
   const { page, frame } = await view(1400, 800);
   const file = (name) => path.join(repo, "prototypes", name);
   const change = (name, edit) => fs.writeFileSync(file(name), edit(fs.readFileSync(file(name), "utf8")));
