@@ -424,9 +424,10 @@ pub fn reply(dir: &Path, n: &str, reply: &str) -> R<()> {
 const ISSUE_QUERY: &str = "query($owner: String!, $name: String!, $number: Int!, $endCursor: String) { viewer { login } repository(owner: $owner, name: $name) { issue(number: $number) { title state author { login } body createdAt userContentEdits(first: 100) { nodes { editedAt editor { login } } } labels(first: 100) { nodes { name } } comments(first: 100, after: $endCursor) { pageInfo { hasNextPage endCursor } nodes { author { login } body createdAt userContentEdits(first: 100) { nodes { editedAt editor { login } } } } } } } }";
 
 /// `s10x _issue <n> [--start]`: prints issue `n` with only what approvers wrote before the run started, cleaned by `clean`.
-/// `--start` records now as the start of the run; without a recorded start, the run starts now.
+/// `--start` records now as the start of the run, and a session that a person started as the session of the open issue; without a recorded start, the run starts now.
 pub fn issue(dir: &Path, n: &str, start: bool) -> R<()> {
-    let file = crate::session::state_file(&crate::repo::main_dir(dir)?, n, "start");
+    let main = crate::repo::main_dir(dir)?;
+    let file = crate::session::state_file(&main, n, "start");
     let recorded = fs::read_to_string(&file).ok().filter(|_| !start);
     let at = match recorded {
         Some(t) => t.trim().to_string(),
@@ -460,7 +461,11 @@ pub fn issue(dir: &Path, n: &str, start: bool) -> R<()> {
         .into_iter()
         .collect::<Result<_, _>>()
         .map_err(|e| format!("cannot read issue #{n}: {e}"))?;
-    print!("{}", render(n, &pages, |a| repo.approves(a), &at)?);
+    let text = render(n, &pages, |a| repo.approves(a), &at)?;
+    if start && pages[0]["data"]["repository"]["issue"]["state"] == "OPEN" {
+        crate::session::register_next(&main, name, n)?;
+    }
+    print!("{text}");
     Ok(())
 }
 

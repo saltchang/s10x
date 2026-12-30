@@ -154,6 +154,15 @@ enum Cmd {
         /// Stop the open run
         #[arg(long, conflicts_with_all = ["authorization", "goal", "goal_file"])]
         stop: bool,
+        /// Make the Claude Code session that runs this command the orchestrator, instead of starting a session
+        #[arg(long, conflicts_with_all = ["stop", "orchestrator_agent_profile"])]
+        here: bool,
+        /// With --here, the board of the run to take over, which can be closed; the open run by default
+        #[arg(long, value_name = "ISSUE", value_parser = issue_arg, requires = "here", conflicts_with_all = ["goal", "goal_file"])]
+        board: Option<String>,
+        /// With --here, take over also from an orchestrator session that still runs
+        #[arg(long, requires = "here", conflicts_with_all = ["goal", "goal_file"])]
+        replace: bool,
         /// A TOML file with what the orchestrator may do without asking: `reply`, a list of gate or exception, and `fix`, text; ~/.config/s10x/authorization.toml by default
         #[arg(long, value_name = "FILE")]
         authorization: Option<String>,
@@ -310,6 +319,7 @@ enum RunOp {
         #[arg(long)]
         timeout: Option<u64>,
     },
+    Closed,
     List {
         #[arg(value_parser = issue_arg)]
         issues: Vec<String>,
@@ -451,6 +461,9 @@ fn main() {
         Cmd::Rules => here().and_then(|d| rules(&d)),
         Cmd::Run {
             stop,
+            here: in_session,
+            board,
+            replace,
             authorization,
             goal_file,
             orchestrator_agent_profile,
@@ -460,6 +473,9 @@ fn main() {
             goal,
         } => run::start(run::Start {
             stop,
+            here: in_session,
+            board,
+            replace,
             authorization,
             goal_file,
             goal: goal.join(" "),
@@ -473,6 +489,7 @@ fn main() {
         Cmd::Board { wait, timeout } => run::board(wait.as_deref(), timeout),
         Cmd::RunOp { op } => match op {
             RunOp::Wait { timeout } => run::wait(timeout),
+            RunOp::Closed => run::closed(),
             RunOp::List { issues } => run::list(&issues),
             RunOp::Start { n } => run::start_issue(&n),
             RunOp::Restart { n } => run::restart(&n),

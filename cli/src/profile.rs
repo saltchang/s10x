@@ -204,6 +204,16 @@ pub(crate) fn agent_profile(wanted: Option<&str>, remembered: Option<&str>) -> R
     Ok(Some(name.to_string()))
 }
 
+/// The agent profile whose config directory the Claude Code that runs this command uses; None when the profile lists none for it.
+pub(crate) fn own_agent_profile() -> R<Option<String>> {
+    let own = env::var("CLAUDE_CONFIG_DIR").unwrap_or("~/.claude".into());
+    let own = config_path(&own).canonicalize().ok();
+    Ok(agent_profiles()?
+        .into_iter()
+        .find(|(_, d)| own.is_some() && config_path(d).canonicalize().ok() == own)
+        .map(|(name, _)| name))
+}
+
 /// The config directory of agent profile `name`, which must exist.
 pub(crate) fn agent_dir(name: &str) -> R<PathBuf> {
     let all = agent_profiles()?;
