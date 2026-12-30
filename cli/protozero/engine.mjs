@@ -1,11 +1,13 @@
-// The Protozero engine that `s10x protozero` runs: node engine.mjs serve|build|check <prototypes dir> [port|output dir]
+// The Protozero engine that `s10x protozero` runs: node engine.mjs serve|build|text|check <prototypes dir> [port|output dir] [columns] [rows]
 import { parse } from "@babel/parser";
 import * as esbuild from "esbuild";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
+import vm from "node:vm";
+import { layout } from "./text.ts";
 
-const [, , command, root, arg] = process.argv;
+const [, , command, root, arg, cols, rows] = process.argv;
 const here = import.meta.dirname;
 const module = (name) => path.join(here, "node_modules", name);
 const ID = /^[\w-]+$/;
@@ -56,8 +58,10 @@ function named(value, name) {
 }
 
 function page(value) {
+  if (![undefined, "screen", "output"].includes(value?.terminal)) throw new Error('terminal must be "screen" or "output"');
   return {
     ...named(value, "pages"),
+    terminal: value.terminal,
     states: list(value.states ?? [], "states", (s) => named(s, "states")),
     params: list(value.params ?? [], "params", (p) => {
       const param = named(p, "params");
@@ -68,7 +72,7 @@ function page(value) {
   };
 }
 
-async function bundle(contents, minify) {
+async function bundle(contents, minify, jsxImportSource = "react") {
   const out = await esbuild.build({
     stdin: { contents, resolveDir: here, loader: "tsx" },
     bundle: true,
@@ -85,7 +89,7 @@ async function bundle(contents, minify) {
       ["png", "jpg", "jpeg", "gif", "webp", "avif", "svg", "woff", "woff2"].map((e) => [`.${e}`, "dataurl"]),
     ),
     // The product repo's tsconfig.json and the sideEffects of its package.json must not change how a page builds.
-    tsconfigRaw: { compilerOptions: { jsx: "react-jsx" } },
+    tsconfigRaw: { compilerOptions: { jsx: "react-jsx", jsxImportSource } },
     ignoreAnnotations: true,
   });
   const text = (ext) => out.outputFiles.find((f) => f.path.endsWith(ext))?.text ?? "";
@@ -111,15 +115,19 @@ ${head}
 // Keeps a page from loading anything from another site, in the preview as in the export.
 const CSP = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:">`;
 
-async function pageHtml(plan, { id, title }, minify) {
+const source = (plan, id) => JSON.stringify(path.join(root, plan.id, "pages", `${id}.tsx`));
+
+async function pageHtml(plan, { id, title, terminal }, minify) {
   const start = (body) => `import { start } from "./frame.ts";\nstart(${JSON.stringify(plan.id)}, ${JSON.stringify(id)});\n${body}`;
-  const source = path.join(root, plan.id, "pages", `${id}.tsx`);
+  // The JSX runtime of a terminal page is jsx-runtime.ts.
+  const [setup, prepare, runtime] = terminal ? ['import { terminal } from "./terminal.ts";', `terminal(${JSON.stringify(terminal)});`, here] : ["", ""];
   let out;
   try {
     // frame.ts comes first, so that sessionStorage works before the page's own modules run.
     out = await bundle(
-      `import { render } from "./frame.ts";\nimport Page from ${JSON.stringify(source)};\n${start("render(Page);")}`,
+      `import { render } from "./frame.ts";\n${setup}\nimport Page from ${source(plan, id)};\n${start(`${prepare}render(Page);`)}`,
       minify,
+      runtime,
     );
   } catch (e) {
     if (minify || !e.errors) throw e;
@@ -134,22 +142,79 @@ async function shellHtml(plans, live) {
   return html("s10x Protozero", await bundle('import "./shell.tsx";', !live), `<script id="site" type="application/json">${site}</script>`);
 }
 
-async function build(out) {
+function soundPlans() {
   const plans = loadPlans();
   const broken = plans.filter((p) => p.error);
   if (broken.length) throw new Error(broken.map((p) => p.error).join("\n"));
+  return plans;
+}
+
+/** Replaces the folder `out` with these files and prints its path. */
+function save(out, files) {
+  fs.rmSync(out, { recursive: true, force: true });
+  for (const [name, text] of files) {
+    fs.mkdirSync(path.dirname(path.join(out, name)), { recursive: true });
+    fs.writeFileSync(path.join(out, name), text);
+  }
+  console.log(out);
+}
+
+async function build(out) {
+  const plans = soundPlans();
   const pages = [["index.html", await shellHtml(plans, false)]];
   for (const plan of plans) {
     for (const page of flat(plan.pages)) {
       pages.push([path.join(plan.id, `${page.id}.html`), await pageHtml(plan, page, true)]);
     }
   }
-  fs.rmSync(out, { recursive: true, force: true });
-  for (const [name, text] of pages) {
-    fs.mkdirSync(path.dirname(path.join(out, name)), { recursive: true });
-    fs.writeFileSync(path.join(out, name), text);
+  save(out, pages);
+}
+
+/** The first screen of a terminal page as static HTML. Effects and timers do not run, so that each export is the same. */
+function firstScreen(js, address, cols, rows) {
+  const nothing = () => {};
+  let html;
+  const window = {
+    location: new URL(address, "http://localhost"),
+    innerWidth: cols * 10,
+    innerHeight: rows * 20,
+    sessionStorage: { length: 0, key: () => null, getItem: () => null, setItem: nothing, removeItem: nothing, clear: nothing },
+    addEventListener: nothing, removeEventListener: nothing,
+    setTimeout: nothing, clearTimeout: nothing, setInterval: nothing, clearInterval: nothing,
+    // React's server code makes one when it loads.
+    MessageChannel: class { port1 = {}; port2 = { postMessage: nothing }; },
+    URL, URLSearchParams, TextEncoder, TextDecoder,
+    // Standard output holds only the path.
+    console: new console.Console(process.stderr),
+    done: (text) => (html = text),
+  };
+  vm.runInNewContext(js, Object.assign(window, { window, self: window }));
+  return html;
+}
+
+async function text(out, cols, rows) {
+  const files = [];
+  for (const plan of soundPlans()) {
+    for (const { id, terminal, states } of flat(plan.pages).filter((p) => p.terminal)) {
+      const { js, css } = await bundle(
+        `import { createElement } from "react";\nimport { renderToStaticMarkup } from "react-dom/server.browser";\nimport Page from ${source(plan, id)};\ndone(renderToStaticMarkup(createElement(Page)));`,
+        false,
+      );
+      const file = shown(path.join(root, plan.id, "pages", `${id}.tsx`));
+      if (css) throw new Error(`${file}: a terminal page cannot import CSS`);
+      for (const state of [null, ...states.map((s) => s.id)]) {
+        const query = state ? `?state=${state}` : "";
+        try {
+          const html = firstScreen(js, `/${encodeURIComponent(plan.id)}/${id}.html${query}`, cols, rows);
+          files.push([path.join(plan.id, `${id}${state ? `.${state}` : ""}.txt`), layout(html, cols, terminal === "screen" ? rows : null)]);
+        } catch (e) {
+          throw new Error(`${file}${query}: ${e.message}`);
+        }
+      }
+    }
   }
-  console.log(out);
+  if (!files.length) throw new Error("no page in prototypes/ has terminal in its site.json");
+  save(out, files);
 }
 
 function serve(port) {
@@ -282,6 +347,7 @@ function fail(message) {
 try {
   if (command === "check") check();
   else if (command === "build") await build(arg);
+  else if (command === "text") await text(arg, Number(cols), Number(rows));
   else serve(Number(arg));
 } catch (e) {
   fail(e.message);

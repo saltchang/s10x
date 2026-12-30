@@ -5,7 +5,7 @@
 //! `s10x init` and `s10x doctor`: set up and check s10x for this repo and machine.
 //! `s10x inbox [--push]`: list what waits for you in every repo `s10x init` ran in.
 //! `s10x metrics [--json]`: compute the flow metrics of this repo's issues.
-//! `s10x protozero [build|check]`: preview, export and check the prototypes in `prototypes/`.
+//! `s10x protozero [build|text|check]`: preview, export and check the prototypes in `prototypes/`.
 //! `s10x update [--stable | --beta | --canary | --channel <branch>]`: update the CLI and the s10x plugin from the current channel, switch to another, or build a branch from source, and list repos to run `s10x init` in again.
 //! `s10x triage [--dry-run <n>...]`: judge the repo's new issues and start those that can start.
 //! `s10x run [<goal>]` and `s10x board`: start a run toward a goal, or without a goal start a new orchestrator session for the open run, and print the open run's board.
@@ -357,6 +357,15 @@ enum RunOp {
 enum ProtozeroOp {
     /// Export the preview as a folder of static files and print its path
     Build,
+    /// Save each state of each terminal page as a plain text file and print the folder's path
+    Text {
+        /// The number of columns
+        #[arg(long, default_value_t = 80, value_parser = clap::value_parser!(u16).range(10..=400))]
+        cols: u16,
+        /// The number of rows
+        #[arg(long, default_value_t = 24, value_parser = clap::value_parser!(u16).range(5..=200))]
+        rows: u16,
+    },
     /// Check the component IDs and each site.json
     Check,
 }
@@ -406,6 +415,7 @@ fn main() {
         Cmd::Protozero { port, op } => protozero::protozero(match op {
             None => protozero::Op::Serve(port),
             Some(ProtozeroOp::Build) => protozero::Op::Build,
+            Some(ProtozeroOp::Text { cols, rows }) => protozero::Op::Text(cols, rows),
             Some(ProtozeroOp::Check) => protozero::Op::Check,
         }),
         Cmd::Init { noconfirm } => init::init(noconfirm),

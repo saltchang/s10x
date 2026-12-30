@@ -1,0 +1,23 @@
+{
+  "title": "Orders in the terminal",
+  "pages": [
+    {
+      "id": "orders",
+      "title": "Orders, full screen",
+      "terminal": "screen",
+      "states": [
+        { "id": "empty", "title": "No orders" },
+        { "id": "ship", "title": "Asking before it ships" }
+      ]
+    },
+    {
+      "id": "list",
+      "title": "shop orders",
+      "terminal": "output",
+      "states": [
+        { "id": "terminal", "title": "Printed to a terminal" },
+        { "id": "pipe", "title": "Printed to a pipe" }
+      ]
+    }
+  ]
+}

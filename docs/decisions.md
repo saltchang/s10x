@@ -51,6 +51,8 @@ The goal: at any moment, you know within 3 seconds whether anything needs you.
 - **Each page of a prototype becomes one HTML file with everything inside, in the preview as in the export.** Some sharing services serve pages in a CSP sandbox, where a page cannot load scripts and fonts from its own server. One way to build a page also keeps the export the same as the preview.
 - **Pages know nothing about Protozero.** A page reads its state from its address and links to other pages by file name. The product repo can keep its prototypes without Protozero.
 - **The CLI carries the engine and installs it outside the repo.** The product repo can use any language and needs no `package.json`.
+- **A terminal page is a web page of cells, and runs no terminal program.** The design comes before the program. One module sets the width of each character for the preview and for the text export, so both show the same columns.
+- **The text export refuses what it cannot lay out.** It works without a browser, so it knows only a few elements and classes. A text that differs from the preview without a message would make an agent build the wrong screen.
 
 ### Security
 

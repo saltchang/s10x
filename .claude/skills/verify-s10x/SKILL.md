@@ -79,11 +79,20 @@ Without a terminal, `s10x init` prints its checks and planned changes, then stop
 
 ### Protozero
 
-`protozero.mjs` next to this file drives `s10x protozero` in the browser that `screenshot.py install` installs, on a copy of `examples/prototypes`. Install its browser driver once, then run it. It uses about 1 GB of memory for about a minute, so run it under the memory cap of the machine, if it has one:
+`protozero.mjs` next to this file drives `s10x protozero` in the browser that `screenshot.py install` installs, on a copy of `examples/prototypes`. It checks the terminal pages in WebKit too. Install its browser driver and WebKit once:
 
 ```sh
 npm install --prefix cli/target/verify-tools --no-audit --no-fund playwright-core@1.66.1
-node .claude/skills/verify-s10x/protozero.mjs "$run" <evidence directory>
+PLAYWRIGHT_BROWSERS_PATH=$PWD/cli/target/verify-tools/browsers node cli/target/verify-tools/node_modules/playwright-core/cli.js install webkit
+```
+
+Playwright refuses to start WebKit on a Linux distribution that it does not know. Set `PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS=1` there.
+
+The web pages and the terminal pages are two parts that do not depend on each other. Each takes about a minute and up to 2 GB of memory, so run each under the memory cap of the machine, if it has one. With enough memory, run them at the same time. Without the last argument, one command runs both:
+
+```sh
+node .claude/skills/verify-s10x/protozero.mjs "$run" <evidence directory> web
+node .claude/skills/verify-s10x/protozero.mjs "$run" <evidence directory> terminal
 ```
 
 It prints one line per check and writes the screenshots and the copied text to the evidence directory. It stops the preview and removes the copy when it ends.
