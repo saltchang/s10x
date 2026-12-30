@@ -33,6 +33,16 @@ A coding agent reads this document. `s10x update` lists the repos whose `## s10x
 12. Commit, then push to `s10x/init-<id>`. The PR init opened carries these commits.
 13. Write a short report for each repo: what changed, what was left and why.
 
+## Move the screen design to the design stage
+
+Follow this section when a `## s10x: build` section in `AGENTS.md` mentions a screen design, or when `AGENTS.md` sets where the Gate card links to one.
+
+In the old version, build made a static screen design without waiting for approval. In the new version, the optional design stage makes a prototype in `prototypes/`, and the requester approves it before development. Each instruction in the repo that asks for a design now starts this stage.
+
+1. Move the instructions that say which changes need a design to a `## s10x: design` section.
+2. Delete the instructions that set the form of the screen design. [The prototypes folder](prototypes.md) describes the new form.
+3. When an instruction says where to share a design, move it to `## s10x: design` as the way to share the folder that `s10x protozero build` exports.
+
 ## Remove the shape stage and OpenSpec
 
 Follow this section when the `## s10x` section of `AGENTS.md` mentioned shape before init rewrote it.

@@ -9,9 +9,9 @@ This document holds what the code and the skills cannot tell you: the core princ
 The goal: at any moment, you know within 3 seconds whether anything needs you.
 
 1. **Only the normal path works well.** In an unusual situation, the AI stops and asks you with a card. s10x does not write a rule for each situation.
-2. **No spec first.** The issue is the request, and the design goes straight into the structure of the code.
+2. **No spec first.** The issue is the request, and the design of the code goes straight into its structure. This holds for development also after a design stage: an approved prototype says what the product looks like and how it behaves, not how to build it.
 3. **State lives only on the issue and in the repo.** No output stays only in an AI conversation or on one machine, so the work can go on from another machine or another session. Verification evidence other than the report and its screenshots is the exception, because it serves only the acceptance of one change.
-4. **You look at results, not code.** The only planned stop is the acceptance of the finished work.
+4. **You look at results, not code.** Development has one planned stop, the acceptance of the finished work. The optional design stage has cards of its own, because you decide there by using a prototype.
 5. **You read cards, not the AI's conversation.**
 6. **The core is not tied to an environment.** Settings of a machine, a tool or an organisation go into the configuration.
 7. **Text for people follows one set of writing principles.**
@@ -20,7 +20,7 @@ The goal: at any moment, you know within 3 seconds whether anything needs you.
 
 ### Issues and stages
 
-- **One issue has one branch, one pull request and one Gate, without sub-issues.** You accept the issue as a whole.
+- **One issue has one branch and one pull request, without sub-issues, and each stage has at most one Gate.** The design Gate accepts the prototype, and the Gate of build accepts the finished work. You accept the issue as a whole each time.
 - **`create-issue` does not ask you to confirm the completion conditions.** For a clear request, a confirmation only adds a wait. The issue marks each condition the AI added, so you can check those afterwards.
 - **The AI hands off to a new session after a compaction.** After a compaction, the AI easily forgets earlier decisions, stops following rules and drifts from the reply language.
 - **A finished session stays open.** You can look back at what the AI did.
@@ -32,6 +32,15 @@ The goal: at any moment, you know within 3 seconds whether anything needs you.
 - **One full review covers the whole change, and later reviews cover only what changed since.** A small fix rarely breaks what it does not touch, so another full review costs more than it finds. Issues that touch sign-in, stored data or a migration get no extra full review, because their risks are blocking problems in the one full review.
 - **A release includes other unpublished changes of the default branch without asking.** A release cannot pick one issue's change, and you already accepted the others. Changes left from a failed release are the exception.
 - **Dependency updates do not go through s10x.** Dependabot or Renovate handles them.
+
+### Design
+
+- **The design stage is optional.** Most changes follow a pattern the product has, and a prototype for them only adds a wait. s10x suggests a design only when you must see or use something before you can decide, such as a new page or another order of steps. The size of the change does not count.
+- **The result is a standard that you approved, not a specification.** The issue holds the goal, the scope and the decisions. s10x writes no PRD, UX spec or handoff document next to it, because two sources for the same decision drift apart.
+- **The approved design is one commit, and the issue records it.** The pull request keeps this commit available after its branch is deleted, so any clone can open the design later.
+- **`prototypes/` on the default branch holds only approved designs that still wait for development.** Development deletes the pages it finished. A design that nobody will develop is deleted too. After a release, the product itself is the standard, and nobody keeps a prototype in step with it.
+- **The AI never changes an approved design on its own.** It asks with an exception card, and the issue records what you agreed to. You can go back to the design stage at any time.
+- **The product does not reuse the code of a prototype.** The code and the made-up data only have to show the design.
 
 ### Sessions
 

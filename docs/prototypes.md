@@ -2,7 +2,7 @@
 
 [繁體中文](prototypes.zh-TW.md)
 
-A prototype shows how a planned feature looks and behaves, with one or more plans to compare. It lives in `prototypes/` at the root of the product repo. `s10x protozero` shows it in the browser. The pages use nothing from Protozero, and Protozero knows nothing about a page other than what this document describes.
+A prototype shows how a planned feature looks and behaves, with one or more plans to compare. It lives in `prototypes/` at the root of the product repo. `s10x protozero` shows it in the browser. The [design stage](features/design.md) of s10x makes one, and deletes it once the product has its pages. The pages use nothing from Protozero, and Protozero knows nothing about a page other than what this document describes.
 
 ```sh
 s10x protozero          # preview; prints the address

@@ -2,9 +2,9 @@
 
 [English](README.md)
 
-s10x 是給 Claude Code 與 GitHub 用的輕量 AI 開發流程。你開一張 issue，AI 實作、在執行中的應用程式上驗證，然後上線，開始前不先寫規格。AI 只在 issue 上需要你的卡片停下來：每張 issue 有一張驗收結果的 Gate 卡，AI 自己無法決定時另有例外卡。所有狀態都記在 issue 上，所以換 session 或換機器都能繼續。
+s10x 是給 Claude Code 與 GitHub 用的輕量 AI 開發流程。你開一張 issue，AI 實作、在執行中的應用程式上驗證，然後上線，開始前不先寫規格。AI 只在 issue 上需要你的卡片停下來：每張 issue 有一張驗收結果的 Gate 卡，AI 自己無法決定時另有例外卡。你要先看過畫面或流程才能決定時，選用的設計階段先給你可以操作並核准的 prototype。所有狀態都記在 issue 上，所以換 session 或換機器都能繼續。
 
-**狀態：** s10x 還在 1.0 版之前的早期開發階段，只支援 Claude Code 與 GitHub。指令、skill 與卡片格式在版本之間可能改變。`s10x next` 只執行核准者開的 issue。在這些 issue 上，build 與 ship 只讀核准者寫的內容。AI 的 session 用你自己的 GitHub 帳號，所以進到 AI 的 prompt injection 可以用你的身分行動，見 [docs/decisions.zh-TW.md](docs/decisions.zh-TW.md#已知限制) 的「已知限制」。
+**狀態：** s10x 還在 1.0 版之前的早期開發階段，只支援 Claude Code 與 GitHub。指令、skill 與卡片格式在版本之間可能改變。`s10x next` 只執行核准者開的 issue。在這些 issue 上，每個階段只讀核准者寫的內容。AI 的 session 用你自己的 GitHub 帳號，所以進到 AI 的 prompt injection 可以用你的身分行動，見 [docs/decisions.zh-TW.md](docs/decisions.zh-TW.md#已知限制) 的「已知限制」。
 
 名字的由來：「Scale Everything 10×」聽起來很酷，但其實我只是想把我的名字和 10x 放在一起。
 
@@ -37,8 +37,10 @@ skill 呼叫 `s10x` CLI 來改 label、貼卡片與記錄回覆，所以只裝 p
 ## 使用方式
 
 1. 用 `/s10x:create-issue <你要的東西>` 開 issue。要一步開好 issue 並開始時，改執行 `/s10x:create-issue-and-start <你要的東西>`。它開好 issue 後替你執行 `s10x next <issue 編號>`，所以需要 `s10x` CLI。
-2. 執行 `/s10x:next <issue 編號>` 開始或繼續一張 issue。它執行 issue 目前所在的階段。
-3. 卡片需要你時，在 session 裡回覆 `approve`、在例外卡上回覆 `pick <N>`，或寫下你的意見，任何語言都可以。你可以先發問。之後才回來時，把回覆接在指令後面，例如 `/s10x:next 42 approve`。issue 上的留言一律不算回覆。
+2. 執行 `/s10x:next <issue 編號>` 開始或繼續一張 issue。它執行 issue 目前所在的階段：design、build 或 ship。
+3. 卡片需要你時，在 session 裡回覆 `approve`、在例外卡上回覆 `pick <N>`，或寫下你的意見，任何語言都可以。有選項的設計卡也可以回覆 `pick <N>`。你可以先發問。之後才回來時，把回覆接在指令後面，例如 `/s10x:next 42 approve`。issue 上的留言一律不算回覆。
+
+設計階段是選用的。請求含有你要看過或操作過才能決定的事時，例如新的頁面或不同的步驟順序，`/s10x:create-issue` 建議先設計，由你選擇。要自己啟動這個階段時，執行 `/s10x:design <issue 編號>`，或在 issue 處於 build 或 Gate 時，要求做幾個版本讓你選。這個階段在 `prototypes/` 製作 prototype，只用卡片詢問還沒決定的部分：問題、方向、外觀與細節。每張卡片都說明怎麼打開 prototype。你核准後，issue 記錄核准的 commit。之後 build 照著設計開發，要偏離設計時先問你，Gate 卡列出剩下的每個不一致。issue 也可以在設計核准後就結束，這時 ship 合併 prototype，並列出建議的開發 issue。
 
 session 變亂時，執行 `/s10x:handoff <issue 編號>`。它 commit 並 push 工作，然後執行 `s10x handoff`。profile 有 launcher 時，`s10x handoff` 啟動一個執行 `/s10x:next` 的新 session。新 session 接手後，plugin 的 Stop hook 在舊 session 這一輪結束時結束它。這時交接說明寫出新 session 的名稱。沒有 session 能啟動，或新 session 60 秒內沒有接手時，`s10x handoff` 結束新 session。這時舊 session 繼續執行，交接說明的最後一行改為 `/clear` 後要貼上的指令。Claude Code 壓縮 session 後，s10x 也會自己交接。自動壓縮的門檻接近新 session 讀 issue 與 branch 用掉的 context 時，交接會很頻繁，花掉的 token 跟工作本身差不多。
 
@@ -81,7 +83,7 @@ skill 呼叫 `s10x` CLI 來改階段 label、貼卡片，並把每則回覆記�
 接著它列出要做的每項變更，只問你一次：
 
 - repo 沒有 `.s10x.toml` 時，它建立一個。它填入找到的 `release`、`deploy` 與 `rollback` workflow，以及 `s10x:setup` skill 提議的 `lint` 與 `smoke`。其他鍵是註解範例。repo 已有這個檔案時，它不改動。之後要檢查時，在 Claude Code 執行 `/s10x:setup`。
-- 它建立缺少的 label：`stage:building`、`stage:shipping`、`stage:shipped` 與 `needs:human`。
+- 它建立缺少的 label：`stage:designing`、`stage:building`、`stage:shipping`、`stage:shipped` 與 `needs:human`。
 - 它新增或更新 `AGENTS.md` 的 `## s10x` 段落，不動檔案的其他部分，包括你自己的 `## s10x: <階段>` 小節。repo 沒有 `CLAUDE.md` 時，它建立一個只含 `@AGENTS.md` 的檔案。
 - 它把 `.worktrees/`、`.s10x/evidence/` 與 `.s10x/rules/` 加進這個 clone 的本機排除清單。
 - 它寫入 git 的 `pre-push` hook，用 gitleaks 掃描每次 push 的 commit。它保留已有的 `pre-push` hook，新的 hook 在掃描後執行它。設定了 `core.hooksPath` 時，它不寫 hook，`s10x doctor` 會給出要加進你自己 hook 的那一行。
@@ -102,8 +104,8 @@ launcher = "env -u ZMX_SESSION zmx attach {session} {command} --remote-control <
 每個 session 有兩個名稱。`{session}` 是 launcher 的名稱 `<repo>-<issue 編號>-<時間戳>`，不會改變，`attach` 用的是它。顯示名稱是 `<repo>-<issue 編號>-<狀態>`，例如 `s10x-42-building`。s10x 用 Claude Code 的 `--name` 設定它，所以 Claude Code 顯示它。`--remote-control` 沒有自己的名稱時，claude.ai 的 session 清單也顯示它。用 `--remote-control {session}` 時，那個清單在第一次改名前可能顯示 launcher 的名稱。狀態取下列第一個符合的：
 
 - `closed`：issue 已關閉。
-- `WAIT-gate` 或 `WAIT-exception`：issue 在等你回覆最新的卡片，而且這個 session 啟動時沒有附回覆。
-- `building` 或 `shipping`：issue 的階段。沒有階段時，狀態是 `building`。有 `send` 時，上線完成後 session 顯示 `shipped`。
+- `WAIT-design`、`WAIT-gate` 或 `WAIT-exception`：issue 在等你回覆最新的卡片，而且這個 session 啟動時沒有附回覆。
+- `designing`、`building` 或 `shipping`：issue 的階段。沒有階段時，內文有 `Design questions` 的狀態是 `designing`，其他的狀態是 `building`。有 `send` 時，上線完成後 session 顯示 `shipped`。
 
 profile 有 `send`（見下方）時，s10x 每次改階段或貼卡片都會改目前 session 的名稱。你輸入但還沒送出的文字，會和 `/rename` 一起送出。交接啟動的 session 在啟動時取得新的顯示名稱。這有三個限制：
 
@@ -131,6 +133,7 @@ send = "zmx send \"${ZMX_SESSION:?}\""
 
 | 狀態 | 字母 | 列出 |
 | --- | --- | --- |
+| `designing` | `d` | 有 `stage:designing` 的 open issue |
 | `building` | `b` | 有 `stage:building` 的 open issue |
 | `shipping` | `i` | 有 `stage:shipping` 的 open issue |
 | `waiting` | `w` | 有 `needs:human` 的 open issue |
@@ -202,7 +205,7 @@ fix = "重啟測試資料庫。"
 
 - 結果：`done`（完成）、`unfinished`（沒上線就關閉）、`not started`（從沒有 `stage:` label）或 `in progress`（開著且已開始），以及 issue 停在哪個階段。
 - 每個階段的時間、有 `needs:human` 等你的時間，以及從開 issue 起的總時間。
-- 退回的 Gate 輪數、各階段的例外卡、ship 退回 building 的次數，以及卡片數。
+- 退回的 Gate 輪數、各階段的例外卡、ship 退回 design 或 build 的次數，以及卡片數。
 - `defect after ship`（上線後缺陷）：完成的 issue 關閉後 14 天內，預設 branch 上有 commit revert 它的 PR、`.s10x.toml` 的 `rollback` workflow 在它的 PR merge 後執行過，或核准者開了一張標題以 `fix` 開頭、提到它的 issue。
 
 `s10x metrics --json` 把相同的資料印成一個 JSON 物件。
