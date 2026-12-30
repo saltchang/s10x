@@ -1481,7 +1481,12 @@ fn without_an_authorization_every_card_waits_for_the_requester_and_the_run_stays
 #[test]
 fn no_authorization_covers_a_card_of_the_design_stage() {
     let mut h = H::new();
-    let i = h.add(issue(12, "Twelve", "o", &["stage:designing", "needs:human"]));
+    let i = h.add(issue(
+        12,
+        "Twelve",
+        "o",
+        &["stage:designing", "needs:human"],
+    ));
     let body = "🔴 Needs you\n<!-- s10x-card stage=design -->";
     comment(i, 7, "o", OLD, body);
     let auth = h.file("auth.toml", "reply = [\"gate\", \"exception\"]\n");
