@@ -107,6 +107,8 @@ Each session has two names. `{session}` is the launcher's name, `<repo>-<issue n
 - `WAIT-design`, `WAIT-gate` or `WAIT-exception`: the issue waits for your reply to its latest card, and the session did not start with a reply.
 - `designing`, `building` or `shipping`: the issue's stage. When it has none, the state is `designing` while its body has `Design questions`, and `building` otherwise. With `send`, a session shows `shipped` once shipping finishes.
 
+The orchestrator session of a run, described below, has its own two names. The launcher's name is `<repo>-<board number>-orch-<timestamp>`, as in `s10x-74-orch-tqfye5`. The display name is `<repo>-<board number>-orch`, as in `s10x-74-orch`. It has no state.
+
 With `send` in the profile, described below, whenever s10x changes the stage or posts a card, it renames the current session. Text you have typed but not sent goes out together with `/rename`. A session that a handoff starts gets its new display name when it starts. Three limits apply:
 
 - s10x renames only the current session. When you reply from elsewhere with `s10x next <issue number> <reply>`, the session that stopped after the card keeps its name.
@@ -190,6 +192,13 @@ To get notified, schedule `s10x inbox --push` yourself, for example every 15 min
 
 `s10x run <goal>` starts a run toward a goal in your own words, such as `s10x run --orchestrator-model opus --orchestrator-effort high --model sonnet --effort medium "Ship the open export issues, #12 before #13"`. `--goal <file>` reads the goal from a file. A run with a goal needs the four model and effort options. `--agent-profile` and `--orchestrator-agent-profile` choose the agent profiles of the issue sessions and of the orchestrator session. An orchestrator session chooses the list from the open issues, or takes it from a phase issue that the goal names. It starts each issue, replies to the cards the authorization covers, and leaves a card for you only for an action that cannot be undone, a product or preference decision, or a dead end. The CLI wakes it only when something needs it. It needs a `launcher` in the profile. `s10x board` prints the state of the run. `s10x run` without a goal starts a new orchestrator session for the open run, and `s10x run --stop` stops the run.
 
+You can also turn the Claude Code session you are working in into the orchestrator, with everything it already knows about the work. Type `/s10x:run <goal>` there, or ask for it in your own words. It opens a board and starts no other orchestrator session. Issues already in progress join the run and their sessions go on. This does not work in a session that s10x started for an issue.
+
+`/s10x:run <board issue number>` takes over an existing run:
+
+- When its orchestrator still runs, the session asks before it replaces that one. s10x ends the replaced session if s10x started it. A session that you opened yourself goes on as an ordinary session.
+- When its board is closed, also after `s10x run --stop`, the session reopens the board and carries the run on. A run that stopped because its authorization was changed cannot resume.
+
 The authorization says what the orchestrator may do without asking. `s10x run` uses `~/.config/s10x/authorization.toml`, which `s10x init` writes once, unless `--authorization <file>` names another file. Without either, the orchestrator replies to no card and fixes nothing. To let it reply to Gate cards, remove the `#` before `reply`:
 
 ```toml
@@ -214,7 +223,9 @@ fix = "Restart the test database."
 
 `s10x protozero` shows the prototypes in the repo's `prototypes/` folder in the browser and prints the address. Only this machine can open it. To use a port other than 4870, add `--port <port>`. You can use the pages and switch between plans, pages, states, params and screen sizes, which include recent phones and tablets and three desktops. You can also click a width on the ruler, swap the width and the height, lock the height to that of the device, zoom, or drag the page to any size. The camera button saves the current screen, all devices or the devices you check as PNG files. To point an agent at a component, click `Select components`, click the components, then click `Copy`. The copied text has the fixed ID of each component, with labels in the language of the interface. The interface is in English or Traditional Chinese, light or dark. It follows the browser and the system until you use the two buttons at the top right.
 
-`s10x protozero build` exports the preview as a folder of static files and prints its path. `s10x protozero check` checks the component IDs and the list of pages. [docs/prototypes.md](docs/prototypes.md) describes the folder and its rules. These commands need Node.js 22.18 or later with npm. The other `s10x` commands do not.
+A page can also show the design of a terminal program. Its size is then in columns and rows, and you can switch between dark colours, light colours and no colour.
+
+`s10x protozero build` exports the preview as a folder of static files and prints its path. `s10x protozero text` saves each terminal page as plain text, so that an agent can compare the screen of the finished program with it. `s10x protozero check` checks the component IDs and the list of pages. [docs/prototypes.md](docs/prototypes.md) describes the folder and its rules. These commands need Node.js 22.18 or later with npm. The other `s10x` commands do not.
 
 ## Requirements
 

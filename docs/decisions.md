@@ -54,12 +54,16 @@ The goal: at any moment, you know within 3 seconds whether anything needs you.
 - **A run with a goal needs an explicit model and effort.** Claude Code's defaults can change with an update, also during a long run.
 - **A run stays open while an issue waits for you.** Waiting uses no tokens.
 - **The kinds of card the orchestrator may reply to do not change during a run.** The orchestrator posts with your account, so s10x cannot tell its edit from yours.
+- **s10x never ends a session that you opened yourself.** You may use it for other work. This holds when an issue closes and when another session replaces yours as the orchestrator.
+- **A session becomes the orchestrator only when you ask.** From then on, s10x declines its permission requests, and it acts with your authorization.
 
 ### Prototypes
 
 - **Each page of a prototype becomes one HTML file with everything inside, in the preview as in the export.** Some sharing services serve pages in a CSP sandbox, where a page cannot load scripts and fonts from its own server. One way to build a page also keeps the export the same as the preview.
 - **Pages know nothing about Protozero.** A page reads its state from its address and links to other pages by file name. The product repo can keep its prototypes without Protozero.
 - **The CLI carries the engine and installs it outside the repo.** The product repo can use any language and needs no `package.json`.
+- **A terminal page is a web page of cells, and runs no terminal program.** The design comes before the program. One module sets the width of each character for the preview and for the text export, so both show the same columns.
+- **The text export refuses what it cannot lay out.** It works without a browser, so it knows only a few elements and classes. A text that differs from the preview without a message would make an agent build the wrong screen.
 
 ### Security
 

@@ -4,7 +4,7 @@ use crate::{
     inbox::unescape,
     profile::profile,
     repo::{main_dir, origin_approvers},
-    session::sessions,
+    session::{by_hand, sessions},
     util::{run, R},
 };
 use std::env;
@@ -133,7 +133,7 @@ pub fn info(n: &str) -> R<()> {
     let profile = profile()?.unwrap_or_default();
     let text = |k| profile.get(k).and_then(|v| v.as_str());
     if let Some(template) = text("launcher").and(text("attach")) {
-        if let Some((_, session, true)) = sessions(&main, n).pop() {
+        if let Some((_, session, true)) = sessions(&main, n).pop().filter(|s| !by_hand(&s.0)) {
             println!("session: {}", template.replace("{session}", &session));
         }
     }

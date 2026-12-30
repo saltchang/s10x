@@ -5,7 +5,7 @@
 //! `s10x init` and `s10x doctor`: set up and check s10x for this repo and machine.
 //! `s10x inbox [--push]`: list what waits for you in every repo `s10x init` ran in.
 //! `s10x metrics [--json]`: compute the flow metrics of this repo's issues.
-//! `s10x protozero [build|check]`: preview, export and check the prototypes in `prototypes/`.
+//! `s10x protozero [build|text|check]`: preview, export and check the prototypes in `prototypes/`.
 //! `s10x update [--stable | --beta | --canary | --channel <branch>]`: update the CLI and the s10x plugin from the current channel, switch to another, or build a branch from source, and list repos to run `s10x init` in again.
 //! `s10x triage [--dry-run <n>...]`: judge the repo's new issues and start those that can start.
 //! `s10x run [<goal>]` and `s10x board`: start a run toward a goal, or without a goal start a new orchestrator session for the open run, and print the open run's board.
@@ -154,6 +154,15 @@ enum Cmd {
         /// Stop the open run
         #[arg(long, conflicts_with_all = ["authorization", "goal", "goal_file"])]
         stop: bool,
+        /// Make the Claude Code session that runs this command the orchestrator, instead of starting a session
+        #[arg(long, conflicts_with_all = ["stop", "orchestrator_agent_profile"])]
+        here: bool,
+        /// With --here, the board of the run to take over, which can be closed; the open run by default
+        #[arg(long, value_name = "ISSUE", value_parser = issue_arg, requires = "here", conflicts_with_all = ["goal", "goal_file"])]
+        board: Option<String>,
+        /// With --here, take over also from an orchestrator session that still runs
+        #[arg(long, requires = "here", conflicts_with_all = ["goal", "goal_file"])]
+        replace: bool,
         /// A TOML file with what the orchestrator may do without asking: `reply`, a list of gate or exception, and `fix`, text; ~/.config/s10x/authorization.toml by default
         #[arg(long, value_name = "FILE")]
         authorization: Option<String>,
@@ -310,6 +319,7 @@ enum RunOp {
         #[arg(long)]
         timeout: Option<u64>,
     },
+    Closed,
     List {
         #[arg(value_parser = issue_arg)]
         issues: Vec<String>,
@@ -357,6 +367,15 @@ enum RunOp {
 enum ProtozeroOp {
     /// Export the preview as a folder of static files and print its path
     Build,
+    /// Save each state of each terminal page as a plain text file and print the folder's path
+    Text {
+        /// The number of columns
+        #[arg(long, default_value_t = 80, value_parser = clap::value_parser!(u16).range(10..=400))]
+        cols: u16,
+        /// The number of rows
+        #[arg(long, default_value_t = 24, value_parser = clap::value_parser!(u16).range(5..=200))]
+        rows: u16,
+    },
     /// Check the component IDs and each site.json
     Check,
 }
@@ -406,6 +425,7 @@ fn main() {
         Cmd::Protozero { port, op } => protozero::protozero(match op {
             None => protozero::Op::Serve(port),
             Some(ProtozeroOp::Build) => protozero::Op::Build,
+            Some(ProtozeroOp::Text { cols, rows }) => protozero::Op::Text(cols, rows),
             Some(ProtozeroOp::Check) => protozero::Op::Check,
         }),
         Cmd::Init { noconfirm } => init::init(noconfirm),
@@ -451,6 +471,9 @@ fn main() {
         Cmd::Rules => here().and_then(|d| rules(&d)),
         Cmd::Run {
             stop,
+            here: in_session,
+            board,
+            replace,
             authorization,
             goal_file,
             orchestrator_agent_profile,
@@ -460,6 +483,9 @@ fn main() {
             goal,
         } => run::start(run::Start {
             stop,
+            here: in_session,
+            board,
+            replace,
             authorization,
             goal_file,
             goal: goal.join(" "),
@@ -473,6 +499,7 @@ fn main() {
         Cmd::Board { wait, timeout } => run::board(wait.as_deref(), timeout),
         Cmd::RunOp { op } => match op {
             RunOp::Wait { timeout } => run::wait(timeout),
+            RunOp::Closed => run::closed(),
             RunOp::List { issues } => run::list(&issues),
             RunOp::Start { n } => run::start_issue(&n),
             RunOp::Restart { n } => run::restart(&n),

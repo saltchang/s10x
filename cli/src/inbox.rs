@@ -279,8 +279,8 @@ fn read_repo(dir: &Path, now: u64, stale: u64, attach: Option<&str>) -> R<Vec<It
             waiting,
             // Only the latest record counts, as in `s10x next`.
             attach: attach.and_then(|t| {
-                let (_, session, alive) = crate::session::sessions(dir, &n.to_string()).pop()?;
-                alive.then(|| t.replace("{session}", &session))
+                let (pid, session, alive) = crate::session::sessions(dir, &n.to_string()).pop()?;
+                (alive && !crate::session::by_hand(&pid)).then(|| t.replace("{session}", &session))
             }),
         });
     }

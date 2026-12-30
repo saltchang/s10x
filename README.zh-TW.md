@@ -107,6 +107,8 @@ launcher = "env -u ZMX_SESSION zmx attach {session} {command} --remote-control <
 - `WAIT-design`、`WAIT-gate` 或 `WAIT-exception`：issue 在等你回覆最新的卡片，而且這個 session 啟動時沒有附回覆。
 - `designing`、`building` 或 `shipping`：issue 的階段。沒有階段時，內文有 `Design questions` 的狀態是 `designing`，其他的狀態是 `building`。有 `send` 時，上線完成後 session 顯示 `shipped`。
 
+run（見下方）的 orchestrator session 有自己的兩個名稱。launcher 的名稱是 `<repo>-<board 編號>-orch-<時間戳>`，例如 `s10x-74-orch-tqfye5`。顯示名稱是 `<repo>-<board 編號>-orch`，例如 `s10x-74-orch`，不含狀態。
+
 profile 有 `send`（見下方）時，s10x 每次改階段或貼卡片都會改目前 session 的名稱。你輸入但還沒送出的文字，會和 `/rename` 一起送出。交接啟動的 session 在啟動時取得新的顯示名稱。這有三個限制：
 
 - s10x 只改目前 session 的名稱。你用 `s10x next <issue 編號> <回覆>` 從別處回覆時，貼卡後停下的 session 保留原本的名稱。
@@ -190,6 +192,13 @@ stale_hours = 2
 
 `s10x run <目標>` 開始一個 run，目標用你自己的話寫，例如 `s10x run --orchestrator-model opus --orchestrator-effort high --model sonnet --effort medium "讓匯出相關的 open issue 上線，#12 在 #13 之前"`。`--goal <檔案>` 從檔案讀目標。帶目標的 run 需要這四個模型與 effort 選項。`--agent-profile` 和 `--orchestrator-agent-profile` 選擇 issue session 和 orchestrator session 的 agent profile。orchestrator session 從 open issue 選出清單，或從目標指定的 phase issue 取得清單。它啟動每張 issue，回覆授權涵蓋的卡片，只在動作無法復原、需要產品或偏好決策，或走不下去時把卡片留給你。只有在有事需要它時，CLI 才喚醒它。它需要 profile 裡有 `launcher`。`s10x board` 印出 run 的狀態。不帶目標的 `s10x run` 為未結束的 run 啟動新的 orchestrator session，`s10x run --stop` 停止 run。
 
+你也可以讓正在使用的 Claude Code session 成為 orchestrator，它保留已經知道的工作內容。在那個 session 輸入 `/s10x:run <目標>`，或用你自己的話要求。它會開 board，不啟動另一個 orchestrator session。進行中的 issue 會加入 run，它們的 session 繼續執行。s10x 為 issue 啟動的 session 不能這樣做。
+
+`/s10x:run <board 的 issue 編號>` 接手既有的 run：
+
+- orchestrator 還在執行時，session 先問你才取代它。被取代的 session 如果由 s10x 啟動，s10x 會結束它。你自己開啟的 session 會繼續執行，成為一般的 session。
+- board 已關閉時，包括用 `s10x run --stop` 停止的 run，session 會重新打開 board 並接續 run。因授權被修改而停止的 run 不能恢復。
+
 授權說明 orchestrator 不必問你就可以做什麼。`s10x run` 用 `s10x init` 寫一次的 `~/.config/s10x/authorization.toml`，除非 `--authorization <檔案>` 指定另一個檔案。兩者都沒有時，orchestrator 不回覆任何卡片，也不修任何東西。要讓它回覆 Gate 卡，移除 `reply` 前面的 `#`：
 
 ```toml
@@ -214,7 +223,9 @@ fix = "重啟測試資料庫。"
 
 `s10x protozero` 在瀏覽器中顯示 repo 的 `prototypes/` 資料夾中的 prototype，並印出網址。只有這台機器可以打開它。要使用 4870 以外的連接埠時，加上 `--port <連接埠>`。你可以操作頁面，也可以切換方案、頁面、狀態、參數與畫面大小。畫面大小包含較新的手機與平板，以及三種桌面。你也可以點選尺規上的寬度、對調寬度與高度、把高度鎖定為裝置的高度、調整顯示比例，或把頁面拖曳成任意大小。相機按鈕可以把目前畫面、所有裝置或勾選的裝置存成 PNG 檔案。要向 agent 指出某個元件時，按下「選取元件」，點選元件，再按下「複製」。複製的文字有每個元件的固定 ID，標籤使用介面的語言。介面有英文與正體中文，也有淺色與深色。在你使用右上角的兩個按鈕之前，語言跟隨瀏覽器，深淺色跟隨系統。
 
-`s10x protozero build` 把預覽匯出成只有靜態檔案的資料夾，並印出路徑。`s10x protozero check` 檢查元件的 ID 與頁面清單。[docs/prototypes.zh-TW.md](docs/prototypes.zh-TW.md) 說明資料夾與它的規則。這些指令需要 Node.js 22.18 以上的版本與 npm。其他 `s10x` 指令不需要。
+頁面也可以呈現終端機程式的設計。這時的尺寸是欄數與列數，你可以切換深色、淺色與無顏色三種色票。
+
+`s10x protozero build` 把預覽匯出成只有靜態檔案的資料夾，並印出路徑。`s10x protozero text` 把每個終端機頁面存成純文字，讓 agent 可以拿它與完成的程式的畫面比對。`s10x protozero check` 檢查元件的 ID 與頁面清單。[docs/prototypes.zh-TW.md](docs/prototypes.zh-TW.md) 說明資料夾與它的規則。這些指令需要 Node.js 22.18 以上的版本與 npm。其他 `s10x` 指令不需要。
 
 ## 需求
 

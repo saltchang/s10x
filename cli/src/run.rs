@@ -1,5 +1,6 @@
 //! `s10x run [options] <goal>`: start a run toward a goal, with a board and an orchestrator session.
 //! `s10x run`: start a new orchestrator session for the open run. `s10x run --stop`: stop the run.
+//! `s10x run --here`: make the Claude Code session that runs the command the orchestrator, of a new run or of the run on a board.
 //! `s10x board [--wait <n>]`: print the run, or hold issue <n> while the board stops it.
 //! `s10x _run ...`: the orchestrator's commands.
 //!
@@ -48,7 +49,7 @@ fn comments() -> String {
 /// Pages every comment of the board, so comments of other accounts cannot push a record such as the stop out of the read.
 fn board_query() -> String {
     format!(
-        "query RunBoard($owner: String!, $name: String!, $number: Int!, $endCursor: String) {{ repository(owner: $owner, name: $name) {{ issue(number: $number) {{ number url author {{ login }} body userContentEdits(first: 100) {{ totalCount nodes {{ id diff editor {{ login }} }} }} comments(first: 100, after: $endCursor) {{ pageInfo {{ hasNextPage endCursor }} nodes {{ {COMMENT} }} }} }} }} }}"
+        "query RunBoard($owner: String!, $name: String!, $number: Int!, $endCursor: String) {{ repository(owner: $owner, name: $name) {{ issue(number: $number) {{ number url state labels(first: 50) {{ nodes {{ name }} }} author {{ login }} body userContentEdits(first: 100) {{ totalCount nodes {{ id diff editor {{ login }} }} }} comments(first: 100, after: $endCursor) {{ pageInfo {{ hasNextPage endCursor }} nodes {{ {COMMENT} }} }} }} }} }}"
     )
 }
 
@@ -300,6 +301,8 @@ struct Run {
     goal_edit: Option<String>,
     stopped: bool,
     ended: bool,
+    /// Whether the board is closed on GitHub.
+    closed: bool,
     order: Vec<u64>,
     blockers: String,
     issues: Vec<Issue>,
@@ -421,14 +424,24 @@ fn value<'a>(words: &'a [String], key: &str) -> Option<&'a str> {
     words.iter().find_map(|w| w.strip_prefix(key))
 }
 
+/// The settings that `words` wrote with `prefix`.
+fn settings(words: &[String], prefix: &str) -> Settings {
+    let get = |k: &str| value(words, &format!("{prefix}{k}=")).map(String::from);
+    Settings {
+        agent_profile: get("agent"),
+        model: get("model"),
+        effort: get("effort"),
+    }
+}
+
 /// The items of the comma-separated value of `key`.
 fn list_of(words: &[String], key: &str) -> Vec<String> {
     let v = value(words, key).unwrap_or_default().split(',');
     v.filter(|x| !x.is_empty()).map(String::from).collect()
 }
 
-/// The open run's board number, or None when the repo has no open run.
-fn find(dir: &Path, repo: &Repo) -> R<Option<u64>> {
+/// The numbers of the boards in `state`, open or closed, newest first.
+fn boards(dir: &Path, repo: &Repo, state: &str) -> R<Vec<u64>> {
     let out = run(
         dir,
         "gh",
@@ -438,7 +451,7 @@ fn find(dir: &Path, repo: &Repo) -> R<Option<u64>> {
             "--label",
             LABEL,
             "--state",
-            "open",
+            state,
             "--json",
             "number,author",
             "--jq",
@@ -450,7 +463,7 @@ fn find(dir: &Path, repo: &Repo) -> R<Option<u64>> {
         .filter_map(|l| l.split_once(' '))
         .filter(|(_, author)| repo.approves(author))
         .filter_map(|(n, _)| n.parse().ok())
-        .min())
+        .collect())
 }
 
 fn read_issues(dir: &Path, repo: &Repo, list: &[u64]) -> R<Vec<Issue>> {
@@ -470,9 +483,12 @@ impl Run {
     /// The open run as GitHub has it now, or None when the repo has no open run.
     fn read(dir: &Path) -> R<Option<Run>> {
         let repo = Repo::read(dir)?;
-        let Some(n) = find(dir, &repo)? else {
-            return Ok(None);
-        };
+        let n = boards(dir, &repo, "open")?.into_iter().min();
+        n.map(|n| Run::of_board(dir, &repo, n)).transpose()
+    }
+
+    /// The run on board `n`, open or closed.
+    fn of_board(dir: &Path, repo: &Repo, n: u64) -> R<Run> {
         let pages = repo.graphql_pages(dir, &board_query(), &[format!("number={n}")])?;
         let mut b = pages
             .first()
@@ -483,7 +499,10 @@ impl Run {
             .collect();
         b["comments"] = serde_json::json!({ "nodes": all });
         let b = &b;
-        if !written_by_approvers(b, &repo) {
+        if !nodes(&b["labels"]).iter().any(|l| l["name"] == LABEL) {
+            return Err(format!("#{n} is not the board of a run"));
+        }
+        if !written_by_approvers(b, repo) {
             return Err(format!(
                 "an account that is not an approver wrote or edited the board #{n}: close it and start the run again"
             ));
@@ -519,14 +538,6 @@ impl Run {
             .as_ref()
             .or(first.words.as_ref())
             .ok_or(format!("the board #{n} has no s10x-run marker"))?;
-        let side = |prefix: &str| {
-            let get = |k: &str| value(words, &format!("{prefix}{k}=")).map(String::from);
-            Settings {
-                agent_profile: get("agent"),
-                model: get("model"),
-                effort: get("effort"),
-            }
-        };
         // A board from before goals lists its issues in the marker.
         let listed = value(words, "issues=").map(|_| {
             let l = list_of(words, "issues=");
@@ -550,6 +561,7 @@ impl Run {
             goal_edit,
             stopped: void.is_some(),
             ended: false,
+            closed: b["state"] == "CLOSED",
             order: Vec::new(),
             blockers: String::new(),
             issues: Vec::new(),
@@ -557,14 +569,24 @@ impl Run {
             stall: crate::profile::profile()?
                 .and_then(|p| p.get("stall_minutes")?.as_integer())
                 .unwrap_or(60),
-            orchestrator: side("orchestrator-"),
-            sessions: side(""),
+            orchestrator: settings(words, "orchestrator-"),
+            sessions: settings(words, ""),
         };
-        for c in notes(b, &repo) {
-            let first = mark(&c.body).and_then(|w| Some(w.first()?.to_string()));
-            match first.as_deref() {
+        for c in notes(b, repo) {
+            let words: Vec<String> = mark(&c.body)
+                .unwrap_or_default()
+                .into_iter()
+                .map(String::from)
+                .collect();
+            match words.first().map(String::as_str) {
                 Some("stop") => r.stopped = true,
                 Some("end") => r.ended = true,
+                Some(w @ ("orchestrator" | "resume")) => {
+                    r.orchestrator = settings(&words, "orchestrator-");
+                    if w == "resume" {
+                        (r.stopped, r.ended) = (void.is_some(), false);
+                    }
+                }
                 Some("blockers") => r.blockers = issue_ops::clean(&c.body).trim().to_string(),
                 Some("blockers=none") => r.blockers.clear(),
                 Some(w) if w.starts_with("order=") => {
@@ -578,7 +600,7 @@ impl Run {
                 None => r.added.push(c),
             }
         }
-        r.issues = read_issues(dir, &repo, r.list())?;
+        r.issues = read_issues(dir, repo, r.list())?;
         for i in &mut r.issues {
             let file = crate::session::state_file(dir, &i.n.to_string(), "session");
             let at = fs::metadata(&file).and_then(|m| m.modified()).ok();
@@ -586,7 +608,7 @@ impl Run {
             i.started = !crate::session::sessions(dir, &i.n.to_string()).is_empty();
             i.progress = i.progress.max(at.map(|t| t.as_secs() as i64));
         }
-        Ok(Some(r))
+        Ok(r)
     }
 
     /// The list, or no issue before the orchestrator recorded one.
@@ -599,6 +621,22 @@ impl Run {
         let r = Run::read(dir)?.ok_or("no run is open")?;
         approver(dir)?;
         Ok(r)
+    }
+
+    /// As `open`, for the orchestrator's commands: fails also in a Claude Code session that is not the orchestrator. A person can run them in a terminal.
+    fn mine(dir: &Path) -> R<Run> {
+        let r = Run::open(dir)?;
+        let n = r.n.to_string();
+        if crate::session::own_pid().is_none() || crate::session::runs(dir, &n, "run") {
+            return Ok(r);
+        }
+        let was = crate::session::sessions_of(dir, &n, "run")
+            .iter()
+            .any(crate::session::is_own);
+        Err(format!(
+            "this session is {} the orchestrator of run #{n}",
+            if was { "no longer" } else { "not" }
+        ))
     }
 
     fn issue(&self, n: u64) -> R<&Issue> {
@@ -739,7 +777,7 @@ impl Run {
         State::NotStarted(None)
     }
 
-    /// How many closed issues on the list have a latest session that still runs.
+    /// How many closed issues on the list have a latest session that still runs and that s10x started.
     fn closing(&self) -> usize {
         self.issues
             .iter()
@@ -747,7 +785,7 @@ impl Run {
                 !i.open
                     && crate::session::sessions(&self.dir, &i.n.to_string())
                         .pop()
-                        .is_some_and(|s| s.2)
+                        .is_some_and(|s| s.2 && !crate::session::by_hand(&s.0))
             })
             .count()
     }
@@ -918,12 +956,15 @@ impl Run {
         (minutes > self.stall).then(|| format!("no progress for {minutes} minutes"))
     }
 
-    /// Ends the sessions of each closed issue on the list.
+    /// Ends the sessions that s10x started of each closed issue on the list.
     fn end_closed(&self) {
         let ended = |i: &&Issue| !i.open && self.now - i.closed_at.unwrap_or(0) >= CLOSED_GRACE;
         for i in self.issues.iter().filter(ended) {
             for (pid, session, alive) in crate::session::sessions(&self.dir, &i.n.to_string()) {
-                if alive && run(&self.dir, "kill", &[&pid]).is_ok() {
+                if alive
+                    && !crate::session::by_hand(&pid)
+                    && run(&self.dir, "kill", &[&pid]).is_ok()
+                {
                     eprintln!(
                         "ended session {session}: #{} is closed | next: nothing",
                         i.n
@@ -1094,11 +1135,60 @@ impl Run {
         Ok(())
     }
 
-    /// The orchestrator session that runs on this machine.
-    fn orchestrator(&self) -> Option<String> {
+    /// The latest orchestrator session on this machine, and whether it runs.
+    fn latest(&self) -> Option<(String, bool)> {
         let (_, session, alive) =
             crate::session::sessions_of(&self.dir, &self.n.to_string(), "run").pop()?;
-        alive.then_some(session)
+        Some((session, alive))
+    }
+
+    /// The orchestrator session that runs on this machine.
+    fn orchestrator(&self) -> Option<String> {
+        self.latest().filter(|s| s.1).map(|s| s.0)
+    }
+
+    /// Makes the session that runs this command the orchestrator, with the settings `orch`; reopens a closed board.
+    fn take_over(&self, repo: &Repo, orch: &Settings, replace: bool) -> R<()> {
+        let n = self.n.to_string();
+        let own = crate::session::runs(&self.dir, &n, "run");
+        if own && !self.closed {
+            println!("this session is the orchestrator of run #{n}");
+            return Ok(());
+        }
+        if let Some(why) = &self.void {
+            return Err(format!(
+                "run #{n} cannot resume: {why}. {} with the goal instead",
+                if self.closed {
+                    "Start a new run"
+                } else {
+                    "Stop it with s10x run --stop, then start a new run"
+                }
+            ));
+        }
+        if let Some(session) = self.orchestrator().filter(|_| !replace && !own) {
+            return Err(format!(
+                "run #{n} already has a running orchestrator session: {session}\nboard: {}\nto make this session the orchestrator instead, add --replace",
+                self.url
+            ));
+        }
+        let (word, text) = if self.closed {
+            (
+                "resume",
+                "The requester resumed the run in another session.",
+            )
+        } else {
+            (
+                "orchestrator",
+                "The requester made another session the orchestrator.",
+            )
+        };
+        let mut marker = vec![word.to_string()];
+        marker.extend(words("orchestrator-", orch));
+        self.post(self.n, text, &marker.join(" "))?;
+        if self.closed {
+            run(&self.dir, "gh", &["issue", "reopen", &n])?;
+        }
+        promote(&self.dir, repo, self.n)
     }
 
     /// Ends the run: posts the summary on the board with the problems `left` unfixed, closes the board and removes the rules the run added.
@@ -1203,9 +1293,9 @@ fn launch(dir: &Path, repo: &Repo, n: u64, orch: &Settings) -> R<()> {
         .as_deref()
         .map(crate::profile::agent_dir)
         .transpose()?;
-    let display = issue_ops::display(name, &n, "run");
+    let display = issue_ops::display(name, &n, "orch");
     let prompt = format!("/s10x:run {n}");
-    let s = crate::session::launch(dir, dir, &n, name, &display, &prompt, config.as_deref())?;
+    let s = crate::session::launch(dir, dir, &n, &display, &display, &prompt, config.as_deref())?;
     println!("started the orchestrator session: {}", s.session);
     if let Some(attach) = crate::profile::attach_line(&s.session)? {
         println!("{attach}");
@@ -1213,9 +1303,45 @@ fn launch(dir: &Path, repo: &Repo, n: u64, orch: &Settings) -> R<()> {
     Ok(())
 }
 
+/// Records the session that runs this command as the orchestrator of run `n`, and ends the one it replaces when s10x started that.
+fn promote(dir: &Path, repo: &Repo, n: u64) -> R<()> {
+    let name = repo.slug.rsplit('/').next().unwrap_or_default();
+    let n = n.to_string();
+    crate::session::register(dir, name, &n, "run")?;
+    crate::session::end_sessions(dir, &n, "run", None)?;
+    println!("this session is the orchestrator of run #{n}");
+    Ok(())
+}
+
+/// The settings of the session that runs `s10x run --here`; Claude Code tells its commands the effort and not the model.
+fn own_settings(given: Settings) -> R<Settings> {
+    if let Some(n) = crate::session::launched_issue() {
+        return Err(format!(
+            "s10x started this session for issue #{n}, so it cannot become an orchestrator: use a session that you started"
+        ));
+    }
+    if crate::session::own_pid().is_none() {
+        return Err("--here works only in a Claude Code session".into());
+    }
+    if given.model.is_none() {
+        return Err("--here needs --orchestrator-model with the model of this session".into());
+    }
+    Ok(Settings {
+        agent_profile: crate::profile::own_agent_profile()?,
+        effort: given.effort.or(env::var("CLAUDE_EFFORT").ok()),
+        ..given
+    })
+}
+
 /// What `s10x run` was given.
 pub struct Start {
     pub stop: bool,
+    /// Make the session that runs the command the orchestrator instead of starting one.
+    pub here: bool,
+    /// The board to take over; the open one by default.
+    pub board: Option<String>,
+    /// Take over also from an orchestrator session that still runs.
+    pub replace: bool,
     pub authorization: Option<String>,
     pub goal_file: Option<String>,
     pub goal: String,
@@ -1255,7 +1381,7 @@ fn title(goal: &str) -> String {
 }
 
 /// `s10x run`.
-pub fn start(a: Start) -> R<()> {
+pub fn start(mut a: Start) -> R<()> {
     let dir = main_dir()?;
     if a.stop {
         let mut r = Run::open(&dir)?;
@@ -1275,10 +1401,18 @@ pub fn start(a: Start) -> R<()> {
     if !crate::repo::init_record(&dir)?.exists() {
         return Err(crate::repo::NOT_INIT.into());
     }
+    if a.here {
+        a.orchestrator = own_settings(a.orchestrator)?;
+    }
     let repo = approver(&dir)?;
     if crate::profile::launcher()?.is_none() {
         return Err(format!(
-            "the profile has no launcher, so the orchestrator session cannot start: {}",
+            "the profile has no launcher, so {} cannot start: {}",
+            if a.here {
+                "the issue sessions"
+            } else {
+                "the orchestrator session"
+            },
             crate::profile::PROFILE_DOCS
         ));
     }
@@ -1293,8 +1427,30 @@ pub fn start(a: Start) -> R<()> {
         None => a.goal.trim().to_string(),
     };
     let open = Run::read(&dir)?;
+    let (o, i) = (&a.orchestrator, &a.issues);
+    if let Some(m) = [&o.model, &i.model]
+        .into_iter()
+        .flatten()
+        .find(|m| m.is_empty() || m.contains(char::is_whitespace))
+    {
+        return Err(format!("the model must be one word: {m:?}"));
+    }
     if goal.is_empty() {
+        let named = a.board.map(|n| i_number(&n));
+        if let Some(n) = named.filter(|n| open.as_ref().is_none_or(|r| r.n != *n)) {
+            let r = Run::of_board(&dir, &repo, n)?;
+            if let Some(o) = open {
+                return Err(format!(
+                    "run #{} is open, and a repo has one open run at a time, so run #{n} does not resume\nboard: {}",
+                    o.n, o.url
+                ));
+            }
+            return r.take_over(&repo, o, a.replace);
+        }
         let r = open.ok_or("no run is open: start one with s10x run <goal>")?;
+        if a.here {
+            return r.take_over(&repo, o, a.replace);
+        }
         if let Some(session) = r.orchestrator() {
             return Err(format!(
                 "run #{} already has a running orchestrator session: {session}",
@@ -1309,7 +1465,6 @@ pub fn start(a: Start) -> R<()> {
             r.n
         ));
     }
-    let (o, i) = (&a.orchestrator, &a.issues);
     let flags = [
         ("--orchestrator-model", &o.model),
         ("--orchestrator-effort", &o.effort),
@@ -1323,13 +1478,6 @@ pub fn start(a: Start) -> R<()> {
         .collect();
     if !missing.is_empty() {
         return Err(format!("a run with a goal needs {}", missing.join(", ")));
-    }
-    if let Some(m) = [&o.model, &i.model]
-        .into_iter()
-        .flatten()
-        .find(|m| m.is_empty() || m.contains(char::is_whitespace))
-    {
-        return Err(format!("the model must be one word: {m:?}"));
     }
     let sessions = Settings {
         agent_profile: crate::profile::agent_profile(i.agent_profile.as_deref(), None)?,
@@ -1377,7 +1525,41 @@ pub fn start(a: Start) -> R<()> {
         ));
     };
     println!("board: {url}");
+    if a.here {
+        return promote(&dir, &repo, n);
+    }
     launch(&dir, &repo, n, &orch)
+}
+
+/// `s10x _run closed`: prints the closed boards that can resume and have an open issue on the list.
+// shortcut: reads the latest 10 closed boards, because each costs two queries; read more when an older one matters.
+pub fn closed() -> R<()> {
+    let dir = main_dir()?;
+    let repo = Repo::read(&dir)?;
+    for n in boards(&dir, &repo, "closed")?.into_iter().take(10) {
+        let r = match Run::of_board(&dir, &repo, n) {
+            Ok(r) => r,
+            Err(e) => {
+                eprintln!("skipped the board #{n}: {}", one_line(&e));
+                continue;
+            }
+        };
+        let open: Vec<String> = r
+            .issues
+            .iter()
+            .filter(|i| i.open)
+            .map(|i| format!("#{} {}", i.n, i.title))
+            .collect();
+        if r.void.is_none() && !open.is_empty() {
+            print!(
+                "Run #{n}: closed\nBoard: {}\nGoal:\n{}Open issues on its list:\n{}",
+                r.url,
+                indent(&r.goal),
+                indent(&open.join("\n"))
+            );
+        }
+    }
+    Ok(())
 }
 
 /// `s10x board [--wait <n>]`: prints the run; with `--wait`, returns once the board does not stop issue `n`, or fails after `minutes`.
@@ -1457,9 +1639,9 @@ fn slots(running: &R<Vec<Running>>) -> (bool, String) {
     })
 }
 
-/// The file `s10x _run wait` locks while it runs, which tells the Stop hook that something wakes the orchestrator.
-fn wait_lock(dir: &Path) -> R<fs::File> {
-    let path = dir.join(".worktrees/s10x/run-wait.lock");
+/// Opens the file that `session::wait_lock` names.
+fn wait_lock(dir: &Path, pid: &str) -> R<fs::File> {
+    let path = crate::session::wait_lock(dir, pid);
     fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
     fs::File::create(&path).map_err(|e| e.to_string())
 }
@@ -1480,11 +1662,17 @@ fn drop_keys(reported: &str, prefixes: &[&str]) -> String {
 /// It reports an event with a key only once, until `drop_keys` drops the key; it ends the sessions of closed issues on the list; it starts no issue.
 pub fn wait(minutes: Option<u64>) -> R<()> {
     let dir = main_dir()?;
-    let lock = wait_lock(&dir)?;
-    // Shared, so a second wait does not fail.
-    lock.lock_shared().map_err(|e| e.to_string())?;
     let end = minutes.map(|m| Instant::now() + Duration::from_secs(m * 60));
-    let mut r = Run::open(&dir)?;
+    // Before the first read, which takes seconds: the orchestrator can end its turn at once. A wait in a terminal wakes no session.
+    let lock = crate::session::own_pid()
+        .map(|pid| wait_lock(&dir, &pid))
+        .transpose()?;
+    if let Some(lock) = &lock {
+        // Shared, so a second wait does not fail.
+        lock.lock_shared().map_err(|e| e.to_string())?;
+    }
+    let mut r = Run::mine(&dir)?;
+    let holder = r.latest().map(|s| s.0);
     let mut failed = 0;
     let mut unread = 0;
     loop {
@@ -1504,6 +1692,12 @@ pub fn wait(minutes: Option<u64>) -> R<()> {
         // Another line already wakes the orchestrator and says more.
         if new.is_empty() {
             new.extend(r.quiet(&running).filter(is_new));
+        }
+        if r.latest().map(|s| s.0) != holder {
+            return Err(format!(
+                "another session is the orchestrator of run #{} now, so this wait ends",
+                r.n
+            ));
         }
         if !new.is_empty() {
             let keys: Vec<&str> = new.iter().filter_map(|e| e.0.as_deref()).collect();
@@ -1538,7 +1732,7 @@ pub fn wait(minutes: Option<u64>) -> R<()> {
 
 /// `s10x _run list [<n>...]`: records the list of the run on the board, in order; with no issue, records that no open issue matches the goal.
 pub fn list(issues: &[String]) -> R<()> {
-    let r = Run::open(&main_dir()?)?;
+    let r = Run::mine(&main_dir()?)?;
     let mut list: Vec<u64> = Vec::new();
     for n in issues.iter().map(|n| i_number(n)) {
         if !list.contains(&n) {
@@ -1557,7 +1751,7 @@ pub fn list(issues: &[String]) -> R<()> {
 
 /// The open run, for a command that starts a session of issue `n`: fails when the run is stopping or `n` is not on its list.
 fn for_session(n: &str) -> R<Run> {
-    let r = Run::open(&main_dir()?)?;
+    let r = Run::mine(&main_dir()?)?;
     if r.stopped {
         return Err(format!("run #{} is stopping, so no session starts", r.n));
     }
@@ -1619,7 +1813,7 @@ fn start_session(r: &Run, n: &str, reply: &str) -> R<()> {
 /// `s10x _run restart <n>`: ends the running sessions that issue `n`'s session records name, then starts a new one with the reply no session has carried out.
 pub fn restart(n: &str) -> R<()> {
     let r = for_session(n)?;
-    crate::session::end_sessions(&r.dir, n, None)?;
+    crate::session::end_sessions(&r.dir, n, "next", None)?;
     let reply = r.pending_reply(r.issue(i_number(n))?).unwrap_or_default();
     start_session(&r, n, &reply)
 }
@@ -1629,20 +1823,25 @@ const DECLINED: &str = "s10x declined this permission request, because no person
 
 /// The issue of the session that runs this hook, and the open run; None in a session without an issue or when no run is open.
 fn of_session() -> R<Option<(u64, Run)>> {
-    let n = env::var("S10X_ISSUE").ok().and_then(|n| n.parse().ok());
-    let Some(n) = n else {
+    let Some((dir, n)) = crate::session::current() else {
         return Ok(None);
     };
-    Ok(Run::read(&main_dir()?)?.map(|r| (n, r)))
+    let Ok(n) = n.parse() else {
+        return Ok(None);
+    };
+    Ok(Run::read(&dir)?.map(|r| (n, r)))
 }
 
 /// `s10x _permission`, the PermissionRequest hook: declines the request in the orchestrator session and in each session of an issue on the list of an open run.
+/// A session that a person started asks that person again once its issue is closed.
 /// Prints nothing in other sessions, or when the run cannot be read, so Claude Code asks as before.
 pub fn permission() -> R<()> {
     let Some((n, r)) = of_session()? else {
         return Ok(());
     };
-    if r.n == n || r.list().contains(&n) {
+    let given_back = r.issue(n).is_ok_and(|i| !i.open)
+        && crate::session::own_pid().is_some_and(|pid| crate::session::by_hand(&pid));
+    if r.n == n || (r.list().contains(&n) && !given_back) {
         let decision = serde_json::json!({ "hookSpecificOutput": {
             "hookEventName": "PermissionRequest",
             "decision": { "behavior": "deny", "message": DECLINED, "interrupt": false },
@@ -1666,15 +1865,14 @@ pub fn turn_ended(again: bool, pauses: bool) -> R<()> {
     let orchestrator = n == r.n;
     let skill = if orchestrator { "run" } else { "next" };
     // A Claude Code that the session started inherits its variables, so only the pid tells them apart.
-    let latest = crate::session::sessions_of(&r.dir, &n.to_string(), skill)
-        .pop()
-        .is_some_and(|s| env::var("CLAUDE_PID").is_ok_and(|pid| pid == s.0));
-    if !latest {
+    let latest = crate::session::sessions_of(&r.dir, &n.to_string(), skill).pop();
+    let Some((pid, ..)) = latest.filter(|s| crate::session::own_pid().as_ref() == Some(&s.0))
+    else {
         return Ok(());
-    }
+    };
     if orchestrator {
         // Other background work does not report what needs the orchestrator, so `pauses` does not count.
-        if !again && wait_lock(&r.dir)?.try_lock().is_ok() {
+        if !again && wait_lock(&r.dir, &pid)?.try_lock().is_ok() {
             block("The run is open and no s10x _run wait runs, so nothing wakes you. Run s10x _run wait in the background. When the run is over, end it as the s10x:run skill says.");
         }
         return Ok(());
@@ -1714,14 +1912,14 @@ fn block(reason: &str) {
 
 /// `s10x _limited`, the StopFailure hook for `rate_limit`: records that the session of the issue stopped at a rate limit.
 pub fn limited() -> R<()> {
-    let n = env::var("S10X_ISSUE").map_err(|e| e.to_string())?;
+    let (dir, n) = crate::session::current().ok_or("this session works on no issue")?;
     crate::util::issue_number(&n)?;
-    crate::util::write_file(&crate::session::state_file(&main_dir()?, &n, "limited"), "")
+    crate::util::write_file(&crate::session::state_file(&dir, &n, "limited"), "")
 }
 
 /// `s10x _run reply <n> <grounds file> <reply>`: records on the issue that the orchestrator replies and why, then replies as `s10x next` does.
 pub fn reply(n: &str, file: &str, reply: &str) -> R<()> {
-    let r = Run::open(&main_dir()?)?;
+    let r = Run::mine(&main_dir()?)?;
     if r.stopped {
         return Err(format!(
             "run #{} is stopping, so the orchestrator replies to no card",
@@ -1792,7 +1990,7 @@ fn waiting_card(r: &Run, n: &str) -> R<Card> {
 
 /// `s10x _run leave <n> <grounds file>`: records on the issue that the orchestrator leaves its card for the requester.
 pub fn leave(n: &str, file: &str) -> R<()> {
-    let r = Run::open(&main_dir()?)?;
+    let r = Run::mine(&main_dir()?)?;
     let c = waiting_card(&r, n)?;
     // An interrupted reply can still be left, and the leave record then wins.
     if !matches!(c.handled, Handled::No | Handled::Interrupted(_)) {
@@ -1818,7 +2016,7 @@ fn i_number(n: &str) -> u64 {
 
 /// `s10x _run stepped-in <n> <note file>`: records on the issue what the orchestrator did about its lack of progress.
 pub fn stepped_in(n: &str, file: &str) -> R<()> {
-    let r = Run::open(&main_dir()?)?;
+    let r = Run::mine(&main_dir()?)?;
     let n = r.issue(i_number(n))?.n;
     let text = format!(
         "The orchestrator of run #{} stepped in.\n\n{}",
@@ -1831,7 +2029,7 @@ pub fn stepped_in(n: &str, file: &str) -> R<()> {
 /// `s10x _run rule <name> [file]`: writes the file as a standing rule of the run, or without a file removes that rule.
 pub fn rule(name: &str, file: Option<&str>) -> R<()> {
     let dir = main_dir()?;
-    let r = Run::open(&dir)?;
+    let r = Run::mine(&dir)?;
     let ok = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
     if name.is_empty() || !name.chars().all(ok) {
         return Err(format!(
@@ -1856,7 +2054,7 @@ pub fn rule(name: &str, file: Option<&str>) -> R<()> {
 
 /// `s10x _run blockers <file>`: replaces the shared blockers on the board; an empty file clears them.
 pub fn blockers(file: &str) -> R<()> {
-    let r = Run::open(&main_dir()?)?;
+    let r = Run::mine(&main_dir()?)?;
     match read_text(file)?.as_str() {
         "" => r.post(r.n, "No shared blocker is left.", "blockers=none"),
         text => r.post(r.n, text, "blockers"),
@@ -1866,7 +2064,7 @@ pub fn blockers(file: &str) -> R<()> {
 /// `s10x _run end [file]`: ends the run, with the problems left unfixed in the file added to the summary.
 pub fn end(file: Option<&str>) -> R<()> {
     let left = file.map(read_text).transpose()?;
-    Run::open(&main_dir()?)?.end(left.as_deref())
+    Run::mine(&main_dir()?)?.end(left.as_deref())
 }
 
 #[cfg(test)]

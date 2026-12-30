@@ -5,8 +5,8 @@ use common::{auto, output, session, session_of, T};
 use serde_json::{json, Value};
 use std::{
     fs,
-    path::PathBuf,
-    process::{Child, Stdio},
+    path::{Path, PathBuf},
+    process::{Child, Command, Stdio},
     time::{Duration, Instant},
 };
 
@@ -18,10 +18,11 @@ case "$1 $2" in
 "api user") cat "$f/login" ;;
 "label list") cat "$f/labels" 2>/dev/null; true ;;
 "label create") echo "$3" >> "$f/labels" ;;
-"issue list") cat "$f/runs" 2>/dev/null; true ;;
+"issue list") case "$*" in *"--state closed"*) cat "$f/closed_runs" 2>/dev/null ;; *) cat "$f/runs" 2>/dev/null ;; esac; true ;;
 "issue create") cat > "$f/created"; echo "40 o" > "$f/runs"; echo "https://github.com/o/r/issues/40" ;;
 "issue comment") cat >> "$f/comment_$3"; echo "https://github.com/o/r/issues/$3#issuecomment-1" ;;
 "issue close") echo "$3" >> "$f/closed"; : > "$f/runs" ;;
+"issue reopen") echo "$3 o" > "$f/runs"; echo "$3" >> "$f/reopened" ;;
 "issue view") cat "$f/view_$3" 2>/dev/null || echo "OPEN o " ;;
 "issue edit") ;;
 "pr list") cat "$f/prs" 2>/dev/null; true ;;
@@ -29,9 +30,10 @@ case "$1 $2" in
 "api graphql")
   q=; for a; do case "$a" in query=*) q=$a ;; esac; done
   case "$q" in
-  "query=query RunBoard"*) cat "$f/board.json" ;;
+  "query=query RunBoard"*) sh "$f/board_read" 2>/dev/null; cat "$f/board.json" ;;
   "query=query RunIssues"*) cat "$f/issues.json" ;;
-  *) cat "$f/inbox" 2>/dev/null; true ;;
+  *"viewer { login } repository"*) cat "$f/issue.json" ;;
+  *) sh "$f/meanwhile" 2>/dev/null; cat "$f/inbox" 2>/dev/null; true ;;
   esac ;;
 *) echo "unexpected: gh $*" >&2; exit 1 ;;
 esac
@@ -225,26 +227,7 @@ impl H {
 
     /// Runs the plugin's Stop hook as Claude Code does when the Claude Code `pid`, started for issue `n`, ends a turn, with `input` as the hook input, and returns what it prints.
     fn stop(&self, n: u64, pid: u32, input: Value) -> String {
-        self.serve();
-        let hooks: Value = serde_json::from_str(include_str!("../../hooks/hooks.json")).unwrap();
-        let command = hooks["hooks"]["Stop"][0]["hooks"][0]["command"]
-            .as_str()
-            .unwrap();
-        let exe = env!("CARGO_BIN_EXE_s10x");
-        self.t
-            .tool("s10x", &format!("#!/bin/sh\nexec '{exe}' \"$@\"\n"));
-        let file = self.file("stop.json", &input.to_string());
-        let o = self
-            .t
-            .cmd("sh", &self.t.repo)
-            .args(["-c", command])
-            .env("S10X_ISSUE", n.to_string())
-            .env("CLAUDE_PID", pid.to_string())
-            .stdin(fs::File::open(file).unwrap())
-            .output()
-            .unwrap();
-        assert!(o.status.success());
-        String::from_utf8(o.stdout).unwrap()
+        self.plugin_hook_of("Stop", Some(n), pid, input)
     }
 
     /// Starts a run toward a goal with `args` and serves the board the CLI created as issue #40, with `list` as its list.
@@ -273,6 +256,26 @@ impl H {
 
     fn commands(&self) -> String {
         fs::read_to_string(self.t.fake.join("commands")).unwrap_or_default()
+    }
+
+    /// Checks the two names of the orchestrator session that the launcher and `out` got.
+    fn orchestrator_names(&self, out: &str) {
+        let session = out
+            .lines()
+            .find_map(|l| l.strip_prefix("started the orchestrator session: "))
+            .unwrap_or_else(|| panic!("{out}"));
+        let stamp = session.strip_prefix("r-40-orch-").unwrap_or_default();
+        assert!(
+            !stamp.is_empty() && stamp.chars().all(|c| c.is_ascii_alphanumeric()),
+            "{session}"
+        );
+        let commands = self.commands();
+        assert!(
+            commands
+                .trim()
+                .ends_with(&format!(" 40 {session} r-40-orch")),
+            "{commands}"
+        );
     }
 
     fn forget_launches(&self) {
@@ -333,6 +336,7 @@ fn starts_a_run_toward_a_goal_with_a_board_and_an_orchestrator_session() {
     // The settings print before the board opens.
     assert!(out.find("authorization:") < out.find("board:"), "{out}");
     assert_eq!(h.launched().trim(), "/s10x:run 40");
+    h.orchestrator_names(&out);
     assert_eq!(
         h.t.read(".worktrees/s10x/40.model"),
         "model opus\neffort high\n"
@@ -1352,16 +1356,21 @@ fn the_orchestrator_stops_only_while_a_wait_runs() {
     assert_eq!(h.stop(40, pid, ended(true)), "");
     assert_eq!(h.stop(40, pid + 1, ended(false)), "");
 
+    // The hook sees the wait also while the wait still reads the board for the first time.
+    h.t.gh("board_read", r#"mkdir "$FAKE/gh/held" && while [ ! -e "$FAKE/gh/go" ] && [ "$((i += 1))" -lt 200 ]; do sleep 0.05; done"#);
     let wait =
         h.t.cmd(env!("CARGO_BIN_EXE_s10x"), &h.t.repo)
             .args(["_run", "wait"])
+            .env("CLAUDE_PID", pid.to_string())
             .spawn()
             .unwrap();
     h.children.push(wait);
     let end = Instant::now() + Duration::from_secs(5);
-    while !h.stop(40, pid, ended(false)).is_empty() {
-        assert!(Instant::now() < end, "the wait is not seen");
+    while !h.t.fake.join("gh/held").exists() {
+        assert!(Instant::now() < end, "the wait does not read the board");
     }
+    assert_eq!(h.stop(40, pid, ended(false)), "");
+    h.t.gh("go", "");
     let mut wait = h.children.pop().unwrap();
     wait.kill().unwrap();
     wait.wait().unwrap();
@@ -1717,6 +1726,7 @@ fn a_new_session_carries_on_the_open_run_with_its_settings() {
     let (ok, out) = h.s10x(&["run"]);
     assert!(ok, "{out}");
     assert_eq!(h.launched().trim(), "/s10x:run 40");
+    h.orchestrator_names(&out);
     assert_eq!(
         h.t.read(".worktrees/s10x/40.model"),
         "model opus\neffort high\n"
@@ -2215,4 +2225,428 @@ fn an_interrupted_reply_with_backticks_is_sent_again_or_left() {
     let grounds = h.file("grounds.md", "An item is not tested.");
     let (ok, out) = h.s10x(&["_run", "leave", "12", &grounds]);
     assert!(ok, "{out}");
+}
+
+/// The flags of `s10x run --here` that name the session's model.
+const HERE: [&str; 4] = ["run", "--here", "--orchestrator-model", "fable"];
+
+impl H {
+    /// Starts a stand-in for a Claude Code session that a person opened, and returns its pid.
+    fn person(&mut self) -> u32 {
+        let c = Command::new("sh")
+            .args(["-c", "sleep 30; true", "claude"])
+            .spawn()
+            .unwrap();
+        let pid = c.id();
+        self.children.push(c);
+        pid
+    }
+
+    /// Starts an orchestrator session of run #40 as `s10x run` does, and returns its pid.
+    fn orchestrator(&mut self, name: &str) -> u32 {
+        let c = session_of(&self.t.repo, 40, "run", name, true);
+        let pid = c.id();
+        self.children.push(c);
+        pid
+    }
+
+    /// Runs s10x in the Claude Code session `pid`.
+    fn within(&self, pid: u32, args: &[&str]) -> (bool, String) {
+        self.serve();
+        let mut c = self.t.cmd(env!("CARGO_BIN_EXE_s10x"), &self.t.repo);
+        c.args(args)
+            .env("CLAUDE_PID", pid.to_string())
+            .env("CLAUDE_EFFORT", "xhigh")
+            .env_remove("S10X_ISSUE");
+        output(c)
+    }
+
+    /// Runs the plugin's hook for `event` as Claude Code does in the session `pid`, which s10x started for `issue` or a person opened, and returns what it prints.
+    fn plugin_hook_of(&self, event: &str, issue: Option<u64>, pid: u32, input: Value) -> String {
+        self.plugin_hook_in(&self.t.repo, event, issue, pid, input)
+    }
+
+    /// As `plugin_hook_of`, for a session that was opened in `dir`.
+    fn plugin_hook_in(
+        &self,
+        dir: &Path,
+        event: &str,
+        issue: Option<u64>,
+        pid: u32,
+        input: Value,
+    ) -> String {
+        self.serve();
+        let hooks: Value = serde_json::from_str(include_str!("../../hooks/hooks.json")).unwrap();
+        let command = &hooks["hooks"][event][0]["hooks"][0]["command"];
+        let exe = env!("CARGO_BIN_EXE_s10x");
+        self.t
+            .tool("s10x", &format!("#!/bin/sh\nexec '{exe}' \"$@\"\n"));
+        let input = self.file("hook.json", &input.to_string());
+        let mut c = self.t.cmd("sh", dir);
+        c.args(["-c", command.as_str().unwrap()])
+            .env("CLAUDE_PID", pid.to_string())
+            .env_remove("S10X_ISSUE")
+            .stdin(fs::File::open(input).unwrap());
+        if let Some(n) = issue {
+            c.env("S10X_ISSUE", n.to_string());
+        }
+        let o = c.output().unwrap();
+        assert!(o.status.success());
+        String::from_utf8(o.stdout).unwrap()
+    }
+
+    fn plugin_hook(&self, event: &str, pid: u32) -> String {
+        self.plugin_hook_of(event, None, pid, ended(false))
+    }
+
+    /// Adds the latest comment that s10x posted on the board to the board.
+    fn board_gets_comments(&mut self) {
+        let text = self.posted("comment_40");
+        fs::remove_file(self.t.fake.join("gh/comment_40")).unwrap();
+        comment(&mut self.run, 2000, "o", NEW, &text);
+    }
+
+    /// Records in the session `pid` that a person runs `/s10x:next <n>` there.
+    fn next_by_hand(&self, n: u64, pid: u32) {
+        self.next_in(n, pid, None);
+    }
+
+    /// As `next_by_hand`, for a session that s10x started for issue `launched`.
+    fn next_in(&self, n: u64, pid: u32, launched: Option<u64>) {
+        let mut i = issue(n, "By hand", "o", &["stage:building"]);
+        i["createdAt"] = json!(OLD);
+        let v = json!({"data": {"viewer": {"login": "o"}, "repository": {"issue": i}}});
+        self.t.gh("issue.json", &v.to_string());
+        let mut c = self.t.cmd(env!("CARGO_BIN_EXE_s10x"), &self.t.repo);
+        c.args(["_issue", &n.to_string(), "--start"])
+            .env("CLAUDE_PID", pid.to_string())
+            .env_remove("S10X_ISSUE");
+        if let Some(n) = launched {
+            c.env("S10X_ISSUE", n.to_string());
+        }
+        let (ok, out) = output(c);
+        assert!(ok, "{out}");
+    }
+}
+
+#[test]
+fn a_session_of_a_person_becomes_the_orchestrator_of_a_new_run() {
+    let mut h = H::new();
+    let me = h.person();
+    let goal = ["--model", "sonnet", "--effort", "low", "Ship", "it"];
+    let (ok, out) = h.within(me, &[&["run", "--here"], &goal[..]].concat());
+    assert!(!ok && out.contains("needs --orchestrator-model"), "{out}");
+    assert!(h.posted("created").is_empty());
+
+    let (ok, out) = h.within(me, &[&HERE[..], &goal[..]].concat());
+    assert!(ok, "{out}");
+    assert!(
+        out.contains("this session is the orchestrator of run #40"),
+        "{out}"
+    );
+    assert_eq!(h.launched(), "", "a session started");
+    assert!(h
+        .posted("created")
+        .contains("orchestrator-model=fable orchestrator-effort=xhigh model=sonnet effort=low"));
+    h.run = issue(40, "s10x run", "o", &["s10x-run"]);
+    h.run["body"] = json!(h.posted("created"));
+
+    // The hooks treat it as the orchestrator, and no other session of the person.
+    assert!(h.plugin_hook("PermissionRequest", me).contains("deny"));
+    assert!(h.plugin_hook("Stop", me).contains("s10x _run wait"));
+    // A session that a person opened outside the repo runs its hooks there.
+    let elsewhere = h.t.root.clone();
+    for (event, want) in [("PermissionRequest", "deny"), ("Stop", "s10x _run wait")] {
+        let out = h.plugin_hook_in(&elsewhere, event, None, me, ended(false));
+        assert!(out.contains(want), "{event}: {out}");
+    }
+    let other = h.person();
+    assert_eq!(h.plugin_hook("PermissionRequest", other), "");
+    assert_eq!(h.plugin_hook("Stop", other), "");
+    let (ok, out) = h.within(other, &["_run", "list"]);
+    assert!(
+        !ok && out.contains("this session is not the orchestrator"),
+        "{out}"
+    );
+    let (ok, out) = h.within(me, &["_run", "list"]);
+    assert!(ok, "{out}");
+    h.board_gets_comments();
+
+    // A stop leaves the end to this session, and permission prompts come back after the run.
+    let (ok, out) = h.s10x(&["run", "--stop"]);
+    assert!(ok && out.contains("ends the run"), "{out}");
+    let (ok, out) = h.within(me, &["_run", "end"]);
+    assert!(ok, "{out}");
+    assert_eq!(h.plugin_hook("PermissionRequest", me), "");
+    assert!(runs(me));
+}
+
+#[test]
+fn a_session_that_s10x_started_for_an_issue_does_not_become_the_orchestrator() {
+    let mut h = H::new();
+    h.start(&[], &[5]);
+    let pid = h.running(5);
+    h.serve();
+    let mut c = h.t.cmd(env!("CARGO_BIN_EXE_s10x"), &h.t.repo);
+    c.args(HERE)
+        .env("CLAUDE_PID", pid.to_string())
+        .env("S10X_ISSUE", "5");
+    let (ok, out) = output(c);
+    assert!(
+        !ok && out.contains("s10x started this session for issue #5"),
+        "{out}"
+    );
+    assert_eq!(h.posted("comment_40"), "");
+}
+
+#[test]
+fn a_session_replaces_a_running_orchestrator_only_with_replace() {
+    let mut h = H::new();
+    h.start(&[], &[]);
+    let launched = h.orchestrator("r-40-orch-x");
+    let (first, second) = (h.person(), h.person());
+    let (ok, out) = h.within(first, &HERE);
+    assert!(
+        !ok && out.contains("r-40-orch-x") && out.contains("issues/40"),
+        "{out}"
+    );
+    assert!(runs(launched));
+    assert_eq!(h.posted("comment_40"), "");
+
+    // s10x ends the session it started.
+    let (ok, out) = h.within(first, &[&HERE[..], &["--replace"]].concat());
+    assert!(ok, "{out}");
+    assert!(!runs(launched));
+    h.board_gets_comments();
+    let (_, out) = h.s10x(&["board"]);
+    assert!(
+        out.contains("Orchestrator session: the current Claude Code config directory, model fable, effort xhigh"),
+        "{out}"
+    );
+
+    // It never ends one that a person started, which then is an ordinary session again.
+    let (ok, out) = h.within(second, &[&HERE[..], &["--replace"]].concat());
+    assert!(ok, "{out}");
+    assert!(runs(first));
+    let (ok, out) = h.within(first, &["_run", "wait", "--timeout", "0"]);
+    assert!(
+        !ok && out.contains("this session is no longer the orchestrator of run #40"),
+        "{out}"
+    );
+    assert_eq!(h.plugin_hook("PermissionRequest", first), "");
+    assert_eq!(h.plugin_hook("Stop", first), "");
+    assert!(h.plugin_hook("PermissionRequest", second).contains("deny"));
+}
+
+#[test]
+fn a_session_takes_over_a_run_whose_orchestrator_ended() {
+    let mut h = H::new();
+    h.start(&[], &[]);
+    let c = session_of(&h.t.repo, 40, "run", "r-40-orch-x", false);
+    h.children.push(c);
+    let me = h.person();
+    let (ok, out) = h.within(me, &[&HERE[..], &["--board", "40"]].concat());
+    assert!(ok, "{out}");
+    h.forget_launches();
+    let (ok, out) = h.s10x(&["run"]);
+    assert!(
+        !ok && out.contains("already has a running orchestrator session"),
+        "{out}"
+    );
+    // A second time changes nothing.
+    fs::remove_file(h.t.fake.join("gh/comment_40")).unwrap();
+    let (ok, out) = h.within(me, &HERE);
+    assert!(ok, "{out}");
+    assert_eq!(h.posted("comment_40"), "");
+}
+
+#[test]
+fn a_wait_ends_without_the_events_once_another_session_took_over() {
+    let mut h = H::new();
+    h.start(&[], &[5]);
+    h.add(issue(5, "Closed", "o", &["stage:shipped"]))["state"] = json!("CLOSED");
+    h.running(6);
+    let (first, second) = (h.person(), h.person());
+    let (ok, out) = h.within(first, &HERE);
+    assert!(ok, "{out}");
+    // The other session takes over while the first one's wait reads the sessions.
+    let file = h.t.repo.join(".worktrees/s10x/40.session");
+    let line = format!("echo '{second} r-40-pid{second}' >> '{}'", file.display());
+    h.t.gh("meanwhile", &line);
+    let (ok, out) = h.within(first, &["_run", "wait", "--timeout", "0"]);
+    assert!(
+        !ok && out.contains("another session is the orchestrator of run #40 now"),
+        "{out}"
+    );
+    assert!(!out.contains("the run is over"), "{out}");
+    assert!(!h.t.repo.join(".worktrees/s10x/40.reported").exists());
+}
+
+#[test]
+fn a_session_resumes_a_closed_run() {
+    let mut h = H::new();
+    h.start(&[], &[5]);
+    h.add(issue(5, "Still open", "o", &[]));
+    comment(
+        &mut h.run,
+        1001,
+        "o",
+        NEW,
+        "Stopped.\n\n<!-- s10x-run stop -->",
+    );
+    comment(
+        &mut h.run,
+        1002,
+        "o",
+        NEW,
+        "Ended.\n\n<!-- s10x-run end -->",
+    );
+    h.run["state"] = json!("CLOSED");
+    h.t.gh("runs", "");
+    h.t.gh("closed_runs", "40 o\n39 stranger\n");
+    let me = h.person();
+    let take = [&HERE[..], &["--board", "40"]].concat();
+
+    let (ok, out) = h.s10x(&["_run", "closed"]);
+    assert!(
+        ok && out.contains("Run #40: closed") && out.contains("  #5 Still open\n"),
+        "{out}"
+    );
+
+    // Another run is open.
+    h.t.gh("runs", "41 o\n");
+    let mut open = h.run.clone();
+    open["number"] = json!(41);
+    let closed = std::mem::replace(&mut h.run, open);
+    let (ok, out) = h.within(me, &take);
+    assert!(!ok && out.contains("run #41 is open"), "{out}");
+    assert_eq!(h.posted("reopened"), "");
+    h.run = closed;
+    h.t.gh("runs", "");
+
+    let (ok, out) = h.within(me, &take);
+    assert!(ok, "{out}");
+    assert_eq!(h.posted("reopened"), "40\n");
+    h.run["state"] = json!("OPEN");
+    h.board_gets_comments();
+    let (_, out) = h.s10x(&["board"]);
+    assert!(out.contains("Run #40: running"), "{out}");
+    assert!(out.contains("model fable, effort xhigh"), "{out}");
+    assert!(out.contains("#5 Still open | not started"), "{out}");
+
+    // The session reopens its own board after a person closed it on GitHub.
+    h.run["state"] = json!("CLOSED");
+    h.t.gh("runs", "");
+    let (ok, out) = h.within(me, &take);
+    assert!(ok, "{out}");
+    assert_eq!(h.posted("reopened"), "40\n40\n");
+    h.run["state"] = json!("OPEN");
+
+    // The issues that are done leave nothing to resume.
+    h.get(5)["state"] = json!("CLOSED");
+    let (ok, out) = h.s10x(&["_run", "closed"]);
+    assert!(ok && out.is_empty(), "{out}");
+}
+
+#[test]
+fn a_run_with_a_changed_authorization_or_an_issue_without_a_board_does_not_resume() {
+    let mut h = authorized();
+    change(&mut h, "reply=gate", "reply=gate,exception");
+    let me = h.person();
+    let take = [&HERE[..], &["--board", "40"]].concat();
+    let (ok, out) = h.within(me, &take);
+    assert!(
+        !ok && out.contains("authorization") && out.contains("s10x run --stop"),
+        "{out}"
+    );
+    h.run["state"] = json!("CLOSED");
+    h.t.gh("runs", "");
+    let (ok, out) = h.within(me, &take);
+    assert!(
+        !ok && out.contains("authorization") && out.contains("Start a new run"),
+        "{out}"
+    );
+    h.run = issue(7, "Not a board", "o", &[]);
+    let (ok, out) = h.within(me, &[&HERE[..], &["--board", "7"]].concat());
+    assert!(!ok && out.contains("#7 is not the board of a run"), "{out}");
+    assert_eq!(h.posted("reopened"), "");
+    assert_eq!(h.posted("comment_40"), "");
+}
+
+#[test]
+fn a_run_starts_no_second_session_beside_one_of_a_person_and_never_ends_it() {
+    let mut h = H::new();
+    h.start(&[], &[5]);
+    h.add(issue(5, "By hand", "o", &["stage:building"]));
+    let me = h.person();
+    h.next_by_hand(5, me);
+    // A second read of the issue adds no record.
+    h.next_by_hand(5, me);
+    let record = format!("{me} r-5-pid{me}\n");
+    assert_eq!(h.t.read(".worktrees/s10x/5.session"), record);
+
+    h.t.gh("view_5", "OPEN o stage:building");
+    let (ok, out) = h.s10x(&["_run", "start", "5"]);
+    assert!(
+        !ok && out.contains("already has a running session"),
+        "{out}"
+    );
+    assert_eq!(h.launched(), "/s10x:run 40\n");
+    assert!(h.plugin_hook("PermissionRequest", me).contains("deny"));
+
+    // After the issue closes, the session goes on and does not keep the run open.
+    let i = h.get(5);
+    i["state"] = json!("CLOSED");
+    i["closedAt"] = json!(OLD);
+    h.t.gh("view_5", "CLOSED o ");
+    assert_eq!(h.plugin_hook("PermissionRequest", me), "");
+    let out = h.wait();
+    assert!(out.contains("the run is over"), "{out}");
+    h.s10x(&["next", "5"]);
+    assert!(runs(me));
+}
+
+#[test]
+fn a_person_hands_their_session_over() {
+    let mut h = H::new();
+    let me = h.person();
+    h.next_by_hand(5, me);
+    h.t.gh("view_5", "OPEN o stage:building");
+    let (ok, out) = h.within(me, &["handoff", "5"]);
+    assert!(ok && h.launched().contains("/s10x:next 5"), "{out}");
+}
+
+#[test]
+fn the_session_s10x_started_counts_again_once_the_one_of_a_person_ended() {
+    let mut h = H::new();
+    h.start(&[], &[5]);
+    comment(
+        h.add(issue(5, "Both", "o", &["stage:building"])),
+        7,
+        "o",
+        NEW,
+        "progress",
+    );
+    let started = h.running(5);
+    h.t.gh("view_5", "OPEN o stage:building");
+    let me = h.person();
+    h.next_by_hand(5, me);
+    let mut mine = h.children.pop().unwrap();
+    mine.kill().unwrap();
+    mine.wait().unwrap();
+    let (ok, out) = h.s10x(&["next", "5"]);
+    assert!(
+        !ok && out.contains("#5 already has a running session: r-5-x"),
+        "{out}"
+    );
+    assert_eq!(h.wait(), "");
+
+    // It also counts again after it worked on another issue for a while.
+    h.next_in(7, started, Some(5));
+    h.next_in(5, started, Some(5));
+    let (ok, out) = h.s10x(&["next", "5"]);
+    assert!(
+        !ok && out.contains("#5 already has a running session: r-5-x"),
+        "{out}"
+    );
 }
