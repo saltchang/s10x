@@ -33,7 +33,7 @@ Write each grounds file, note file and rule file below in a `mktemp -d` director
 
 1. Run `s10x board`. When it prints a list, go to the section "Advance".
 2. When the goal names a phase issue, read the phase issue with `s10x _issue <n>`. A phase issue lists other issues, their order and which of them block which. Take the list and the order from it. Leave the phase issue itself off the list.
-3. Otherwise list the open issues with `s10x list --status new,building,shipping,waiting`. Read each issue that can match the goal with `s10x _issue <n>`. Choose the issues that the goal covers, and order them by what the goal says and by which issue blocks which.
+3. Otherwise list the open issues with `s10x list --status new,designing,building,shipping,waiting`. Read each issue that can match the goal with `s10x _issue <n>`. Choose the issues that the goal covers, and order them by what the goal says and by which issue blocks which.
 4. Run `s10x _run list <n>...` with the issues in order. When no open issue matches the goal, run `s10x _run list` with no issue, then go to the section "End".
 
 ## Advance
@@ -49,6 +49,7 @@ Read the issue with `s10x _issue <n>`, then the card, then what the card links t
 
 Leave the card for the requester only in these cases:
 
+- The card is from the design stage, or its options include starting that stage or deviating from an approved design. Only the requester decides about a design.
 - The reply starts an action that cannot be undone. Examples are deleting or migrating data, a message to people outside the repo, a payment, and a force-push to a shared branch.
 - The card asks for a product or preference decision that no experiment can settle.
 - The issue is at a dead end: no reply that you can give advances the issue.

@@ -18,7 +18,7 @@ When a title suggests that another issue blocks this one or is its duplicate, re
 
 Judge these three things, each with evidence. Evidence is a quote or section of the issue, another issue's number, or a file path in the repo. Write the evidence in the language the issue is written in.
 
-1. Agent-ready: the `s10x:build` skill can start, which means you can tell what the issue asks for and nothing in it contradicts itself. Undecided points do not count against it. Build settles them or asks the requester.
+1. Agent-ready: the `s10x:build` skill can start, or the `s10x:design` skill when the body has `Design questions`, which means you can tell what the issue asks for and nothing in it contradicts itself. Undecided points do not count against it. These skills settle them or ask the requester.
 2. Blocked: the numbers of the open issues that must finish before this one can start. When something other than an issue blocks it, such as a third party or an environment, say what it is.
 3. Duplicate: the number of the issue that already asks for the same thing. The original is the issue opened first. Name only an issue with a lower number.
 

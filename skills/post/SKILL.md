@@ -8,13 +8,13 @@ Follow these steps whenever an s10x skill pushes a branch, posts text or adds a 
 
 `<host>` is origin's GitHub host, the host in the URL from `gh repo view --json url --jq .url`. Run every `gh api` command with `--hostname <host>`.
 
-`<skill>` in a card or the status comment is the stage skill that writes it: `build` or `ship`.
+`<skill>` in a card or the status comment is the stage skill that writes it: `design`, `build` or `ship`.
 
 ## Approvers
 
 An approver is an account listed in the top-level `approvers` of `.s10x.toml` on `origin/<default>`, where `<default>` is the repo's default branch. When that file lists no approver, the repo owner, from `gh repo view --json owner --jq .owner.login`, is the only approver. Compare accounts without regard to case.
 
-When `s10x:next`, `s10x:build` or `s10x:ship` runs this skill as it starts, check the account `gh` is logged in as:
+When `s10x:next`, `s10x:design`, `s10x:build` or `s10x:ship` runs this skill as it starts, check the account `gh` is logged in as:
 
 1. Run `git fetch origin`, then read the file with `git show origin/<default>:.s10x.toml`.
 2. Read the account with `gh api user --hostname <host> --jq .login`.
@@ -37,7 +37,7 @@ Push the branch by name to the same name on origin.
 
 Name each branch other than `s10x/<n>` that you push for issue `<n>` as `s10x/<n>-<name>`, such as `s10x/<n>-proof-lint`.
 
-Force-push only when the stage skill that is running allows it, and only the session's own working branch `s10x/<n>`. Never force-push a protected branch, such as the default branch, even when the requester or a reply asks for it. The requester does that by hand. Force-push in these steps:
+Force-push only when the stage skill that is running allows it, and only the session's own working branch `s10x/<n>`. Never force-push a protected branch, such as the default branch, even when the requester or a reply asks for it. The requester does that by hand. Never rewrite the commit that `Approved design` in the issue body records, or a commit before it, because the merged PR keeps that commit available. Force-push in these steps:
 
 1. Run `git fetch origin`. Then note the commit that `git rev-parse origin/s10x/<n>` prints, called `<sha>` below.
 2. Check the commits that `git log s10x/<n>..<sha>` lists. When you do not know one, add its change to `s10x/<n>`, such as with `git cherry-pick`. The old version of a commit you rewrote is not such a commit.
@@ -87,7 +87,7 @@ The command scans the report with gitleaks first. A PR has one report comment: a
 
 ## Cards
 
-A card is a Gate card or an exception card. An issue comment is a card only when it has the s10x marker, a line starting with `<!-- s10x-card`, and an approver posted it. The `s10x:build` skill holds the Gate card template. The exception card template is below.
+A card is a Gate card, a design card or an exception card. An issue comment is a card only when it has the s10x marker, a line starting with `<!-- s10x-card`, and an approver posted it. The `s10x:build` skill holds the Gate card template, and the `s10x:design` skill the design card template. The exception card template is below.
 
 - The thing that most needs the reader goes on the first line. How to reply goes last, as:
 
@@ -95,12 +95,12 @@ A card is a Gate card or an exception card. An issue comment is a card only when
   Reply: <keywords> here. When you come back later, run `/s10x:next <n> <reply>`
   ```
 
-  The keywords offer approving or giving feedback on a Gate card, and picking option N or approving the recommendation on an exception card.
+  The keywords offer approving or giving feedback on a Gate card, and picking option N or approving the recommendation on an exception card. On a design card, they offer what the card asks for, and feedback.
 - The card does not grow with the number of scenarios. Details are behind a link. The only exception is one line for each item not tested and each test after the release.
 - High risk means auth, payments, data migration or public API changes.
 - A reposted card lists only what changed since the previous card, with a blank line after the list. It links to the previous card. These parts still appear in full:
   - the next step;
-  - the link to the screen design, when build made one;
+  - how to open the prototype, on each card of the design stage;
   - the items not tested and the tests after the release;
   - the recommendation;
   - the commit it is based on;
@@ -121,6 +121,7 @@ After posting a card, stop and wait for the reply.
 
 ```markdown
 🔴 Needs you: exception (<skill>) #<n> <issue title> (about 5 minutes)
+Open the prototype: <as on a design card>   (only in the design stage)
 Risk: <what happened or what is undecided, and what is at stake>
 Undo: <how to undo this release, such as the rollback result or the steps to revert by hand>   (only after a merge)
 Options:
@@ -172,7 +173,9 @@ A reply is what the requester types in the session after a card, or the text aft
 Before you hand a reply on, record it on the issue with `s10x _reply <n> <reply>`. Put the reply in single quotes, with each `'` in it written as `'\''`. When it fails, stop and tell the requester what it printed.
 
 - Gate card: only a whole reply of `approve`, in English or in the requester's language, approves. Any other text is feedback. On feedback, run `s10x:build` with `<n> <feedback>`. On approval, run `s10x:ship` with `<n>` in this session.
+- Design card: run `s10x:design` with `<n> <reply>`, which reads the reply. When you are already running it, remove `needs:human` with `s10x _stage <n> designing` and carry on.
 - Exception card: `pick N` picks option N. `approve` picks the recommended one. When you are already running the skill named on the card, remove `needs:human` with the command for that card:
+  - for a `design` card, `s10x _stage <n> designing`;
   - for a `build` card, `s10x _stage <n> building`;
   - for a `ship` card, `s10x _stage <n> shipping`.
 

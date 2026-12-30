@@ -1,6 +1,6 @@
 ---
 name: list
-description: List the repo's s10x issues with their status - building, shipping, waiting for you, new or closed - by running the s10x CLI.
+description: List the repo's s10x issues with their status - designing, building, shipping, waiting for you, new or closed - by running the s10x CLI.
 argument-hint: "[--status <status>,... | -s <letters>]"
 disable-model-invocation: true
 ---

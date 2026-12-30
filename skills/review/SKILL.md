@@ -60,8 +60,9 @@ Start the verification subagent with the brief below. The brief runs to the end 
    - When the change alters or removes an existing presentation, save one on the default branch and one on the PR head. For a new one, save it on the PR head only.
 
    Before saving any evidence, check that it shows no host name, internal address, local account name, secret or real personal data. When it does, edit, retake or crop it. When you cannot, leave it out and say why.
-4. Clean up as the verification skill says, keeping the evidence.
-5. Report each completion condition and each scenario as passed, failed, after the release or not tested, with the reason and where its evidence is. Say for each failure whether it is a blocking problem. Name the tests you left to CI, and never report them as passed. After the release means that a test needs only ship's own steps before it can run. These steps are the merge, and the `release` and `deploy` that `[ship]` in `.s10x.toml` sets. When a test also needs another step, such as a manual promotion, mark it as not tested and name that step. For each item after the release, give a read-only command that ship runs as the test after the release. Ship fetches from origin first. When no read-only command can check it, mark it as not tested, with that reason. Save the report, with the commit you verified, as `.s10x/evidence/<n>/verification-report.md`. For a small fix, update the report from the PR instead: name the new commit, change the results you checked again, and remove each problem that is fixed. The caller posts the report on the PR, where everyone who can read the repo sees it. Quote in it only the lines of output that prove each result, and keep it under 60,000 characters, because GitHub limits the length of a comment. End it with these facts: the other evidence files are in `.s10x/evidence/<n>/` of the worktree, only on the machine that ran the verification, and ship removes them with the worktree.
+4. When the issue body has `Approved design`, open the design as that section says. Compare each page and each state that `site.json` of the plan lists, and that the issue covers, with the app. Compare the screen, the flow, the state, the look and the text, but not the code and the made-up data. For a small fix, compare only the pages it touches. Leave out each deviation that `Decided` in the issue body records.
+5. Clean up as the verification skill says, keeping the evidence. Remove the worktree and stop the preview of the design.
+6. Report each completion condition and each scenario as passed, failed, after the release or not tested, with the reason and where its evidence is. Say for each failure whether it is a blocking problem. Name the tests you left to CI, and never report them as passed. After the release means that a test needs only ship's own steps before it can run. These steps are the merge, and the `release` and `deploy` that `[ship]` in `.s10x.toml` sets. When a test also needs another step, such as a manual promotion, mark it as not tested and name that step. For each item after the release, give a read-only command that ship runs as the test after the release. Ship fetches from origin first. When no read-only command can check it, mark it as not tested, with that reason. With an approved design, list each page and state you compared, and each difference with its evidence, under the heading `Differences from the approved design`. A difference is a blocking problem only by the section `Blocking problems`. Save the report, with the commit you verified, as `.s10x/evidence/<n>/verification-report.md`. For a small fix, update the report from the PR instead: name the new commit, change the results you checked again, and remove each problem that is fixed. The caller posts the report on the PR, where everyone who can read the repo sees it. Quote in it only the lines of output that prove each result, and keep it under 60,000 characters, because GitHub limits the length of a comment. End it with these facts: the other evidence files are in `.s10x/evidence/<n>/` of the worktree, only on the machine that ran the verification, and ship removes them with the worktree.
 
 ## Check
 
@@ -76,7 +77,7 @@ Report two lists, each item with its file and line or section:
 1. Blocking problems. Give for each one the command of the run, its output and the output the issue requires. Keep the files of a run under `.s10x/evidence/<n>/`.
 2. Other problems. Include content in the code and docs the PR changes that is unneeded or repeated. Include each problem you could not reproduce, with what stopped the run. Feature files are also the list of scenarios a later change reruns to find regressions. Therefore never list a scenario only because it goes beyond the issue's `Completion conditions`.
 
-A deviation from the docs that the issue body records under `Decided` is not a problem.
+A deviation from the docs or from the approved design that the issue body records under `Decided` is not a problem.
 
 ## Report
 
@@ -84,4 +85,5 @@ Write both lists of the Check subagent into the verification report, so that a l
 
 - the blocking problems;
 - the other problems;
+- the differences from the approved design, when the issue has one;
 - the verification report.
