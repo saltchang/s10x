@@ -1674,7 +1674,6 @@ pub fn wait(minutes: Option<u64>) -> R<()> {
         if new.is_empty() {
             new.extend(r.quiet(&running).filter(is_new));
         }
-        // The events are for the session that took over.
         if r.latest().map(|s| s.0) != holder {
             return Err(format!(
                 "another session is the orchestrator of run #{} now, so this wait ends",

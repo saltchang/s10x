@@ -575,7 +575,6 @@ pub(crate) fn is_own(s: &(String, String, bool)) -> bool {
 /// The issue, or the board of the run, that the session running this command works on; None in any other session.
 pub(crate) fn current(main: &Path) -> Option<String> {
     match own_pid().and_then(|pid| registered(&pid)) {
-        // A session that took over leaves this one without work.
         Some(r) => (r.main == main && runs(main, &r.n, &r.skill)).then_some(r.n),
         None => env::var("S10X_ISSUE").ok(),
     }
