@@ -305,7 +305,7 @@ pub(crate) fn forget_sessions(main: &Path, n: &str) {
     for (pid, session, _) in sessions(main, n) {
         fs::remove_file(state_file(main, &session, "wait")).ok();
         fs::remove_file(state_file(main, &session, "auto")).ok();
-        fs::remove_file(state_file(main, &session, "lock")).ok();
+        fs::remove_file(wait_lock(main, &pid)).ok();
         if registered(&pid).is_some_and(|r| r.n == n && r.main == main) {
             registry().map(|d| fs::remove_file(d.join(&pid))).ok();
         }
@@ -447,6 +447,12 @@ pub(crate) fn state_file(main: &Path, n: &str, ext: &str) -> PathBuf {
     main.join(".worktrees/s10x").join(format!("{n}.{ext}"))
 }
 
+/// The file that `s10x _run wait` locks while it runs in the session `pid`, which tells the Stop hook that something wakes the orchestrator.
+/// Each session has its own, so a wait of a replaced orchestrator does not count.
+pub(crate) fn wait_lock(main: &Path, pid: &str) -> PathBuf {
+    state_file(main, &format!("run-wait-{pid}"), "lock")
+}
+
 /// The key of the agent profile in a `.model` file.
 pub(crate) const AGENT_KEY: &str = "agent_profile";
 
@@ -486,9 +492,11 @@ pub(crate) fn sessions(main: &Path, n: &str) -> Vec<(String, String, bool)> {
 }
 
 /// As `sessions`, for the sessions that run `/s10x:<skill> <n>`; the orchestrator of run <n> runs `/s10x:run <n>`.
+/// An ended session of an issue that a person started comes first, so the one that s10x started counts again as the latest. A replaced orchestrator never does.
 pub(crate) fn sessions_of(main: &Path, n: &str, skill: &str) -> Vec<(String, String, bool)> {
     let text = fs::read_to_string(state_file(main, n, "session")).unwrap_or_default();
-    text.lines()
+    let mut all: Vec<(String, String, bool)> = text
+        .lines()
         .filter_map(|l| l.split_once(' '))
         .map(|(pid, name)| {
             let alive = issue_number(pid).is_ok()
@@ -498,7 +506,11 @@ pub(crate) fn sessions_of(main: &Path, n: &str, skill: &str) -> Vec<(String, Str
                 };
             (pid.to_string(), name.to_string(), alive)
         })
-        .collect()
+        .collect();
+    if skill == "next" {
+        all.sort_by_key(|(pid, name, alive)| *alive || !name.ends_with(&by_hand_suffix(pid)));
+    }
+    all
 }
 
 /// Whether `pid` is a claude that was started with the prompt `/s10x:<skill> <n>`.
@@ -555,6 +567,11 @@ fn registered(pid: &str) -> Option<Registered> {
     })
 }
 
+/// What the name of a session that a person started ends with.
+fn by_hand_suffix(pid: &str) -> String {
+    format!("-pid{pid}")
+}
+
 /// Whether a person started the running session `pid`. s10x never ends such a session, and no attach command reaches it.
 pub(crate) fn by_hand(pid: &str) -> bool {
     registered(pid).is_some()
@@ -572,11 +589,12 @@ pub(crate) fn is_own(s: &(String, String, bool)) -> bool {
     own_pid().as_ref() == Some(&s.0) || env::var("S10X_SESSION").as_ref() == Ok(&s.1)
 }
 
-/// The issue, or the board of the run, that the session running this command works on; None in any other session.
-pub(crate) fn current(main: &Path) -> Option<String> {
+/// The main working tree and the issue, or the board of the run, that the session running this command works on; None in any other session.
+/// A person can open the session outside the repo, and its hooks then run there.
+pub(crate) fn current() -> Option<(PathBuf, String)> {
     match own_pid().and_then(|pid| registered(&pid)) {
-        Some(r) => (r.main == main && runs(main, &r.n, &r.skill)).then_some(r.n),
-        None => env::var("S10X_ISSUE").ok(),
+        Some(r) => runs(&r.main, &r.n, &r.skill).then_some((r.main, r.n)),
+        None => Some((main_dir(&here().ok()?).ok()?, env::var("S10X_ISSUE").ok()?)),
     }
 }
 
@@ -610,7 +628,7 @@ pub(crate) fn register(main: &Path, repo: &str, n: &str, skill: &str) -> R<Strin
         &dir.join(&pid),
         &format!("{mark}\n{skill} {n}\n{}\n", path_str(main)?),
     )?;
-    let name = format!("{}-pid{pid}", issue_ops::session_prefix(repo, n));
+    let name = issue_ops::session_prefix(repo, n) + &by_hand_suffix(&pid);
     if sessions_of(main, n, skill).pop().is_none_or(|s| s.0 != pid) {
         record(main, n, &pid, &name)?;
     }
@@ -619,8 +637,13 @@ pub(crate) fn register(main: &Path, repo: &str, n: &str, skill: &str) -> R<Strin
 
 /// Records the session that starts `/s10x:next <n>` as issue `n`'s session, unless s10x started it for that issue or it orchestrates a run.
 pub(crate) fn register_next(main: &Path, repo: &str, n: &str) -> R<()> {
-    let orchestrates = current(main).is_some_and(|b| runs(main, &b, "run"));
-    if own_pid().is_none() || launched_issue().as_deref() == Some(n) || orchestrates {
+    let orchestrates = current().is_some_and(|(main, board)| runs(&main, &board, "run"));
+    let Some(pid) = own_pid().filter(|_| !orchestrates) else {
+        return Ok(());
+    };
+    if launched_issue().as_deref() == Some(n) {
+        // It can have worked on another issue in between.
+        fs::remove_file(registry()?.join(pid)).ok();
         return Ok(());
     }
     register(main, repo, n, "next").map(|_| ())

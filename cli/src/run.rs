@@ -1137,23 +1137,25 @@ impl Run {
         self.latest().filter(|s| s.1).map(|s| s.0)
     }
 
-    /// The file `s10x _run wait` locks while it runs, which tells the Stop hook that something wakes the orchestrator.
-    /// Each orchestrator session has its own, so a wait of the session it replaced does not count.
-    fn wait_lock(&self) -> R<fs::File> {
-        let name = self.latest().map_or(self.n.to_string(), |s| s.0);
-        let path = crate::session::state_file(&self.dir, &name, "lock");
-        fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
-        fs::File::create(&path).map_err(|e| e.to_string())
-    }
-
     /// Makes the session that runs this command the orchestrator, with the settings `orch`; reopens a closed board.
     fn take_over(&self, repo: &Repo, orch: &Settings, replace: bool) -> R<()> {
         let n = self.n.to_string();
-        if !self.closed && crate::session::runs(&self.dir, &n, "run") {
+        let own = crate::session::runs(&self.dir, &n, "run");
+        if own && !self.closed {
             println!("this session is the orchestrator of run #{n}");
             return Ok(());
         }
-        if let Some(session) = self.orchestrator().filter(|_| !replace) {
+        if let Some(why) = &self.void {
+            return Err(format!(
+                "run #{n} cannot resume: {why}. {} with the goal instead",
+                if self.closed {
+                    "Start a new run"
+                } else {
+                    "Stop it with s10x run --stop, then start a new run"
+                }
+            ));
+        }
+        if let Some(session) = self.orchestrator().filter(|_| !replace && !own) {
             return Err(format!(
                 "run #{n} already has a running orchestrator session: {session}\nboard: {}\nto make this session the orchestrator instead, add --replace",
                 self.url
@@ -1209,7 +1211,7 @@ impl Run {
             println!("removed the rule .s10x/rules/{name}");
         }
         crate::session::forget_sessions(&self.dir, &n);
-        for ext in ["model", "reported", "lock"] {
+        for ext in ["model", "reported"] {
             fs::remove_file(crate::session::state_file(&self.dir, &n, ext)).ok();
         }
         println!("{summary}{left}");
@@ -1433,11 +1435,6 @@ pub fn start(mut a: Start) -> R<()> {
                     o.n, o.url
                 ));
             }
-            if let Some(why) = r.void {
-                return Err(format!(
-                    "run #{n} cannot resume: {why}. Start a new run with the goal instead"
-                ));
-            }
             return r.take_over(&repo, o, a.replace);
         }
         let r = open.ok_or("no run is open: start one with s10x run <goal>")?;
@@ -1632,6 +1629,13 @@ fn slots(running: &R<Vec<Running>>) -> (bool, String) {
     })
 }
 
+/// Opens the file that `session::wait_lock` names.
+fn wait_lock(dir: &Path, pid: &str) -> R<fs::File> {
+    let path = crate::session::wait_lock(dir, pid);
+    fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
+    fs::File::create(&path).map_err(|e| e.to_string())
+}
+
 /// How many reads of the run in a row may fail before `s10x _run wait` fails.
 const READ_TRIES: u32 = 5;
 
@@ -1649,11 +1653,16 @@ fn drop_keys(reported: &str, prefixes: &[&str]) -> String {
 pub fn wait(minutes: Option<u64>) -> R<()> {
     let dir = main_dir()?;
     let end = minutes.map(|m| Instant::now() + Duration::from_secs(m * 60));
+    // Before the first read, which takes seconds: the orchestrator can end its turn at once. A wait in a terminal wakes no session.
+    let lock = crate::session::own_pid()
+        .map(|pid| wait_lock(&dir, &pid))
+        .transpose()?;
+    if let Some(lock) = &lock {
+        // Shared, so a second wait does not fail.
+        lock.lock_shared().map_err(|e| e.to_string())?;
+    }
     let mut r = Run::mine(&dir)?;
     let holder = r.latest().map(|s| s.0);
-    let lock = r.wait_lock()?;
-    // Shared, so a second wait does not fail.
-    lock.lock_shared().map_err(|e| e.to_string())?;
     let mut failed = 0;
     let mut unread = 0;
     loop {
@@ -1804,21 +1813,25 @@ const DECLINED: &str = "s10x declined this permission request, because no person
 
 /// The issue of the session that runs this hook, and the open run; None in a session without an issue or when no run is open.
 fn of_session() -> R<Option<(u64, Run)>> {
-    let dir = main_dir()?;
-    let n = crate::session::current(&dir).and_then(|n| n.parse().ok());
-    let Some(n) = n else {
+    let Some((dir, n)) = crate::session::current() else {
+        return Ok(None);
+    };
+    let Ok(n) = n.parse() else {
         return Ok(None);
     };
     Ok(Run::read(&dir)?.map(|r| (n, r)))
 }
 
 /// `s10x _permission`, the PermissionRequest hook: declines the request in the orchestrator session and in each session of an issue on the list of an open run.
+/// A session that a person started asks that person again once its issue is closed.
 /// Prints nothing in other sessions, or when the run cannot be read, so Claude Code asks as before.
 pub fn permission() -> R<()> {
     let Some((n, r)) = of_session()? else {
         return Ok(());
     };
-    if r.n == n || r.list().contains(&n) {
+    let given_back = r.issue(n).is_ok_and(|i| !i.open)
+        && crate::session::own_pid().is_some_and(|pid| crate::session::by_hand(&pid));
+    if r.n == n || (r.list().contains(&n) && !given_back) {
         let decision = serde_json::json!({ "hookSpecificOutput": {
             "hookEventName": "PermissionRequest",
             "decision": { "behavior": "deny", "message": DECLINED, "interrupt": false },
@@ -1842,15 +1855,14 @@ pub fn turn_ended(again: bool, pauses: bool) -> R<()> {
     let orchestrator = n == r.n;
     let skill = if orchestrator { "run" } else { "next" };
     // A Claude Code that the session started inherits its variables, so only the pid tells them apart.
-    let latest = crate::session::sessions_of(&r.dir, &n.to_string(), skill)
-        .pop()
-        .is_some_and(|s| crate::session::own_pid() == Some(s.0));
-    if !latest {
+    let latest = crate::session::sessions_of(&r.dir, &n.to_string(), skill).pop();
+    let Some((pid, ..)) = latest.filter(|s| crate::session::own_pid().as_ref() == Some(&s.0))
+    else {
         return Ok(());
-    }
+    };
     if orchestrator {
         // Other background work does not report what needs the orchestrator, so `pauses` does not count.
-        if !again && r.wait_lock()?.try_lock().is_ok() {
+        if !again && wait_lock(&r.dir, &pid)?.try_lock().is_ok() {
             block("The run is open and no s10x _run wait runs, so nothing wakes you. Run s10x _run wait in the background. When the run is over, end it as the s10x:run skill says.");
         }
         return Ok(());
@@ -1890,8 +1902,7 @@ fn block(reason: &str) {
 
 /// `s10x _limited`, the StopFailure hook for `rate_limit`: records that the session of the issue stopped at a rate limit.
 pub fn limited() -> R<()> {
-    let dir = main_dir()?;
-    let n = crate::session::current(&dir).ok_or("this session works on no issue")?;
+    let (dir, n) = crate::session::current().ok_or("this session works on no issue")?;
     crate::util::issue_number(&n)?;
     crate::util::write_file(&crate::session::state_file(&dir, &n, "limited"), "")
 }
