@@ -648,6 +648,17 @@ mod tests {
     }
 
     #[test]
+    fn a_shipping_label_added_again_is_no_return_from_ship() {
+        let mut d = data(vec![issue(47, None, &["stage:shipping"])]);
+        d.events = vec![
+            ev(47, "stage:shipping", true, 0),
+            ev(47, "stage:shipping", false, H),
+            ev(47, "stage:shipping", true, 2 * H),
+        ];
+        assert_eq!(row(&d, 47, 3 * H).ship_back, 0);
+    }
+
+    #[test]
     fn counts_gate_rounds_and_exception_cards() {
         let mut d = data(vec![
             issue(44, None, &["stage:building"]),
