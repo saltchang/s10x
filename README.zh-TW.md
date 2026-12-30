@@ -105,6 +105,8 @@ launcher = "env -u ZMX_SESSION zmx attach {session} {command} --remote-control <
 - `WAIT-gate` 或 `WAIT-exception`：issue 在等你回覆最新的卡片，而且這個 session 啟動時沒有附回覆。
 - `building` 或 `shipping`：issue 的階段。沒有階段時，狀態是 `building`。有 `send` 時，上線完成後 session 顯示 `shipped`。
 
+run（見下方）的 orchestrator session 有自己的兩個名稱。launcher 的名稱是 `<repo>-<board 編號>-orch-<時間戳>`，例如 `s10x-74-orch-tqfye5`。顯示名稱是 `<repo>-<board 編號>-orch`，例如 `s10x-74-orch`，不含狀態。
+
 profile 有 `send`（見下方）時，s10x 每次改階段或貼卡片都會改目前 session 的名稱。你輸入但還沒送出的文字，會和 `/rename` 一起送出。交接啟動的 session 在啟動時取得新的顯示名稱。這有三個限制：
 
 - s10x 只改目前 session 的名稱。你用 `s10x next <issue 編號> <回覆>` 從別處回覆時，貼卡後停下的 session 保留原本的名稱。
