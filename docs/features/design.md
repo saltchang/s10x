@@ -11,12 +11,13 @@ The design stage is optional and comes before build. It makes a prototype in `pr
 - `design-look`: shows one key screen in three styles.
 - `design-detail`: completes the pages and the states of the chosen plan. A subagent that took no part in the design does the tasks in a browser, and the stage fixes each place where the flow breaks off before the design Gate.
 - `design-current-page`: when the design changes a page that the product has, starts from that page as it is now.
-- `design-terminal`: shows a terminal program as pages that look like the terminal and react to its keys.
+- `design-terminal`: shows a terminal program as terminal pages of `s10x protozero`, which react to its keys.
 - `design-card`: each card says how to open the prototype and recommends an answer. When `## s10x: design` in the repo's instructions says how to share a prototype, the card has the shared link.
-- `design-gate`: the prototype of the design Gate holds only the chosen plan and passes `s10x protozero check`. When the design has one choice only, the card with the options is also the Gate, and `pick N` approves option N. The stage then deletes the other plans and changes nothing else.
+- `design-gate`: the prototype of the design Gate holds only the chosen plan and passes `s10x protozero check`. When the design has one choice only, the card with the options is also the Gate, and `pick N` approves option N. The stage then deletes the other plans and changes nothing else. When the repo has CI, a card that can approve the design comes after the checks pass.
 - `design-approved`: replaces `## Design questions` in the issue body with `## Approved design`, which has the full SHA of the approved commit and the commands that open the design. It also writes the completion conditions of the screens and the flow. The commands work in a new clone after the branch is gone.
 - `design-then-build`: when development follows in the same issue, goes on with build on the same branch and the same pull request.
 - `design-only`: when the issue ends with the design, goes on with ship. After the merge, the session lists the development issues it suggests, and opens only those that the requester picks.
+- `design-from-ship`: when ship sends an issue that ends with the design back, merges the default branch, fixes what the card of ship reports and posts a new design Gate card. Ship never runs again without a new approval.
 
 ## How to get to it (user POV)
 
@@ -41,6 +42,7 @@ Scenarios:
 - **Approve, then build.** Run `/s10x:next <n> approve`. The issue body has `## Approved design` with a full SHA, has `## Completion conditions`, and has no `## Design questions`. The issue goes on with `stage:building` to a card that starts with `🟡 Needs you: Gate (acceptance) #<n>`. That card has the line `Differences from the approved design:`. The same pull request is ready, and none of its files is in `prototypes/`.
 - **Back from the Gate.** Run `/s10x:next <n> 'Make a few versions of the first step so that I can choose'`. No card asks whether to switch. The issue has `stage:designing`, its latest card is a design card, and the prototype has the pages of the approved design again.
 - **One choice, design only.** Run `/s10x:next <m>`. The first card has options and says that the reply approves the design. Run `/s10x:next <m> 'pick 2'`. The commits after the card's `Based on:` commit only delete files of the other plans, or their components. The issue is closed with `stage:shipped`. `prototypes/` on the default branch has one plan. The session lists the development issues it suggests, or says that there is none, and `gh issue list` shows no new issue.
+- **Back from ship.** Open an issue like `<m>`, approve its design, and stop the session before the merge. Push a commit to the default branch that changes a file of the prototype in another way. Post a card with `s10x _card <number> ship <file>`: a ship exception card that names the conflict and has going back to development as its only option. Run `/s10x:next <number> 'pick 1'`, then `/s10x:next <number>` when the first session hands off. The branch has the default branch's commit. The body has `## Design questions` again, and the latest card starts with `🟡 Needs you: design (Gate) #<number>`. The pull request is not merged.
 - **Open the approved design later.** Clone the throwaway repo again. Run in it the commands under `## Approved design` of issue `<m>`, although origin no longer has the branch `s10x/<m>`. `s10x protozero` prints the address of the preview, which shows option 2.
 
 ## Gotchas

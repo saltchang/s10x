@@ -49,7 +49,7 @@ init 改寫之前，`AGENTS.md` 的 `## s10x` 段落寫著 shape 時，照這一
 
 舊版的 issue 先經過 shape 階段。shape 用 OpenSpec 在 branch `s10x/<n>` 的 `openspec/changes/<change>/proposal.md` 寫需求。shape 接著貼 Gate 1 卡等核准。small flow 跳過 Gate 1。build 結束時貼 Gate 2 卡。
 
-新版的 issue 只經過 build 與 ship。build 結束時貼的卡叫 Gate 卡。build 從 issue body 的 `## Completion conditions` 讀完成條件。驗收情境寫在 `docs/features/`。新流程的第一次 build 建立這個目錄。
+新版的 issue 經過 build 與 ship，build 之前有選用的設計階段。build 結束時貼的卡叫 Gate 卡。build 從 issue body 的 `## Completion conditions` 讀完成條件。驗收情境寫在 `docs/features/`。新流程的第一次 build 建立這個目錄。
 
 ### `openspec/` 目錄
 

@@ -21,9 +21,9 @@ The argument is an issue number `<n>`, or the text of a request that has no issu
      - It adds a page or a flow.
      - It changes the steps of a task or how the information is organised.
      - It has several reasonable solutions on the screen, and the requester named none.
-     - It changes the overall style, or a component that several pages share.
+     - It gives a new look to the whole product, or to a component that several pages share.
 
-     A change that follows a pattern the product already has is no design question. Neither is a point that `Approved design` or `Decided` in the issue settles, or that the request says an approved design settles.
+     A change that follows a pattern the product already has is no design question. Neither is a new value for one property of an existing style, such as a padding, also when several pages share the style. Neither is a point that `Approved design` or `Decided` in the issue settles, or that the request says an approved design settles.
    - The repo's code, its docs or common practice answers it: decide it yourself.
    - An experiment can settle it, such as a measurement or a side-by-side build: prototype each option, observe, and pick by what you observed. Commit none of these prototypes. When there is a PR branch, build them outside it.
    - Only the requester can decide it, such as a product or preference choice: write it as a question with a recommended answer. What they chose in another repo is a recommended answer, never a decision for this one.

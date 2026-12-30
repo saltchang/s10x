@@ -35,7 +35,7 @@ The goal: at any moment, you know within 3 seconds whether anything needs you.
 
 ### Design
 
-- **The design stage is optional.** Most changes follow a pattern the product has, and a prototype for them only adds a wait. s10x suggests a design only when you must see or use something before you can decide, such as a new page or another order of steps. The size of the change does not count.
+- **The design stage is optional.** Most changes follow a pattern the product has, and a prototype for them only adds a wait. s10x suggests a design only when you must see or use something before you can decide, such as a new page or another order of steps. The size of the change does not count. A new value in an existing style, such as a padding, needs no design, also when many pages share the style.
 - **The result is a standard that you approved, not a specification.** The issue holds the goal, the scope and the decisions. s10x writes no PRD, UX spec or handoff document next to it, because two sources for the same decision drift apart.
 - **The approved design is one commit, and the issue records it.** The pull request keeps this commit available after its branch is deleted, so any clone can open the design later.
 - **`prototypes/` on the default branch holds only approved designs that still wait for development.** Development deletes the pages it finished. A design that nobody will develop is deleted too. After a release, the product itself is the standard, and nobody keeps a prototype in step with it.

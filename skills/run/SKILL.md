@@ -75,7 +75,7 @@ Leave the card for the requester only in these cases:
 
 To leave a card, write the reason to a file and run `s10x _run leave <n> <file>`.
 
-In every other case, reply yourself. A high-risk change, as the `s10x:post` skill defines it, is a reason to leave the card only when it falls under the first case. Items that a Gate card lists as not tested, and your earlier feedback on the issue, are no reason to leave the card.
+In every other case, reply yourself. A high-risk change, as the `s10x:post` skill defines it, is a reason to leave the card only when the reply starts an action that cannot be undone. Items that a Gate card lists as not tested, and your earlier feedback on the issue, are no reason to leave the card.
 
 - A Gate card: reply `approve` only when the evidence shows each completion condition done and each check of the PR passed. When the evidence does not show that a completion condition is done, reply with feedback that names the condition and asks for the evidence. When the evidence shows a completion condition failing, reply with feedback that names the condition and the evidence. After you sent feedback, judge the next Gate card of that issue in the same way.
 - An exception card: reply `approve` or `pick <N>` for the option that advances the issue.

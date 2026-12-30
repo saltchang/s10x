@@ -49,7 +49,7 @@ Follow this section when the `## s10x` section of `AGENTS.md` mentioned shape be
 
 In the old version, an issue went through the shape stage first. shape wrote the request with OpenSpec in `openspec/changes/<change>/proposal.md` on branch `s10x/<n>`. shape then posted a Gate 1 card and waited for approval. The small flow skipped Gate 1. build posted a Gate 2 card at its end.
 
-In the new version, an issue goes only through build and ship. The card build posts at its end is the Gate card. build reads the completion conditions from `## Completion conditions` in the issue body. Acceptance scenarios live in `docs/features/`. The first build of the new flow creates this directory.
+In the new version, an issue goes through build and ship, with an optional design stage before build. The card build posts at its end is the Gate card. build reads the completion conditions from `## Completion conditions` in the issue body. Acceptance scenarios live in `docs/features/`. The first build of the new flow creates this directory.
 
 ### The `openspec/` directory
 

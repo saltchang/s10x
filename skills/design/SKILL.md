@@ -15,12 +15,13 @@ The instructions under `## s10x: design` in the repo add to this skill. When som
 ## 1. Set up
 
 1. Follow steps 1 to 3 of the section `Set up` in `../build/SKILL.md`, relative to this skill's directory. Read the stage of the issue before you change it.
-2. When the issue has `stage:designing`, its body has `Approved design` and there is no reply, continue from step 3 of section 4.
+2. When the issue has `stage:designing`, its body has `Approved design`, there is no reply and the last card is not an exception card from `s10x:ship`, continue from step 3 of section 4.
 3. Run `s10x _stage <n> designing`. When the branch has an open PR that is ready, turn it into a draft with `gh pr ready <pr> --undo`.
 4. When the body has no `Design questions`, a new design starts:
    - When the body has `Approved design`, bring back its plan folder and the components the plan uses from the approved commit, and commit them.
-   - Write `Design questions` into the body, in place of any `Approved design`, as the template of the `s10x:create-issue` skill says. Take the questions from the issue and the reply. Development follows in the same issue, unless the requester said otherwise.
-5. When the reply answers a card of this skill, read it as section 3 says. Otherwise go on to section 2. With commits on the branch and no reply, continue from the next step in the status comment.
+   - Write `Design questions` into the body, in place of any `Approved design`, as the template of the `s10x:create-issue` skill says. Take the questions from the issue and the reply. Development follows in the same issue, unless the requester or the `Approved design` it replaces said otherwise.
+5. When the last card is an exception card from `s10x:ship`, merge `origin/<default>` into `s10x/<n>`, resolve the conflicts and fix what the card reports. A reply is feedback. Unless the reply opens a new question, go on to the design Gate of section 3.
+6. When the reply answers a card of this skill, read it as section 3 says. Otherwise go on to section 2. With commits on the branch and no reply, continue from the next step in the status comment.
 
 After the first commit, run the `s10x:create-pr` skill.
 
@@ -37,14 +38,14 @@ Rules for every round:
 
 - When the design changes a page the product already has, start from that page as the product shows it now.
 - Make each option its own plan. Name its folder after the feature and what sets it apart, such as `checkout-one-page`.
-- Draw a terminal program as `.tsx` pages that look like the terminal and react to its keys.
+- Draw a terminal program as terminal pages, which `../../docs/prototypes.md` describes, that react to its keys.
 - Before a card that can approve the design, start a new subagent when the design has a flow. Give it only the goal, the tasks and the address of the prototype, never any part of this conversation. It does each task in a browser and reports each place where the flow breaks off. Fix all of them.
 - Before each card, run `s10x protozero check` and the `lint` command under `[build]` in `.s10x.toml`, when it is set. Fix what this change causes. Then commit, push and post the card.
 - Stop each preview you start.
 
 ## 3. Cards
 
-When one choice settles the whole design, make each option complete. Its card then also approves the design. Otherwise the design Gate is a card of its own: its prototype has the chosen plan only, without the other plans and without components that no plan uses. For an issue that ends with the design, when the repo has CI, wait for the checks before that card as the `s10x:post` skill says, and fix each failed one.
+When one choice settles the whole design, make each option complete. Its card then also approves the design. Otherwise the design Gate is a card of its own: its prototype has the chosen plan only, without the other plans and without components that no plan uses. When the repo has CI, wait for the checks before a card that can approve the design, as the `s10x:post` skill says. Fix each failed one first, because an approved commit can no longer be rewritten.
 
 Post each card with the `s10x:post` skill, with `design` as `<skill>`:
 
