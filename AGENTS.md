@@ -1,6 +1,6 @@
 # AGENTS.md
 
-s10x is a lightweight AI development workflow. An issue moves through build and ship, with no spec written first. The AI stops only at cards that need the requester. The core principles, the decisions with their reasons, the known limits and the roadmap are in `docs/decisions.md`. Before changing workflow behaviour or adding a skill, read it.
+s10x is a lightweight AI development workflow. An issue moves through build and ship, with no spec written first. When the requester must see a screen or a flow before they decide, an optional design stage comes before build. The AI stops only at cards that need the requester. The core principles, the decisions with their reasons, the known limits and the roadmap are in `docs/decisions.md`. Before changing workflow behaviour or adding a skill, read it.
 
 ## Where the project is
 
@@ -43,4 +43,4 @@ Run the tests and test each skill you change as `CONTRIBUTING.md` says.
 
 ## s10x
 
-This repo uses s10x. Each issue moves through build and ship. The AI stops only at cards that need a person. Run an issue with `/s10x:next <issue number>`. Before you write docs, commit messages or code comments, or post text to an issue or PR, run the `s10x:writing` skill and follow it. Add instructions for one stage under a `## s10x: <stage>` heading, such as `## s10x: build`. `s10x init` leaves those sections alone. A standing rule for the sessions that work on issues is one file in `.s10x/rules/` of the repo's main working tree. Only the requester, or a session that manages several issues for the requester, adds one. Such a session deletes only the files it added.
+This repo uses s10x. Each issue moves through build and ship. The design stage before build is optional and runs with `/s10x:design <issue number>`. The AI stops only at cards that need a person. Run an issue with `/s10x:next <issue number>`. Before you write docs, commit messages or code comments, or post text to an issue or PR, run the `s10x:writing` skill and follow it. Add instructions for one stage under a `## s10x: <stage>` heading, such as `## s10x: build`. `s10x init` leaves those sections alone. A standing rule for the sessions that work on issues is one file in `.s10x/rules/` of the repo's main working tree. Only the requester, or a session that manages several issues for the requester, adds one. Such a session deletes only the files it added.
