@@ -659,6 +659,12 @@ async function terminal(address, name, want, engine) {
   await until("dragging changes the columns", async () => [await size(), await typed()], [[107, 30], [107, 30]]);
   check("dragging the bottom edge gives whole rows on the way", await drag("bottom", 0, -47));
   await until("dragging changes the rows", async () => [await size(), await typed()], [[107, 28], [107, 28]]);
+  // The preview applies each digit, so 50 rows start as 5.
+  await sizes.selectOption("80x24");
+  await until("80 × 24 before typing", size, [80, 24]);
+  await field("Rows").selectText();
+  await page.keyboard.type("50", { delay: 100 });
+  await until("the page survives the sizes on the way to a typed one", async () => [await size(), await frame.locator("[data-pz^='Box.']").count()], [[80, 50], 2]);
 
   // Keys.
   await sizes.selectOption("80x24");

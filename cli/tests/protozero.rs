@@ -273,6 +273,8 @@ fn text_saves_each_state_of_each_terminal_page() {
     for (cols, rows, files) in [
         (80, 24, files),
         (120, 40, saved(&t, &["--cols", "120", "--rows", "40"])),
+        // The smallest size, which the preview passes through while the user types or drags.
+        (10, 5, saved(&t, &["--cols", "10", "--rows", "5"])),
     ] {
         for (name, text) in files {
             assert!(!text.contains('\u{1b}'), "{name}");

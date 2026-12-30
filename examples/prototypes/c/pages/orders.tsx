@@ -41,7 +41,8 @@ export default function Orders() {
 
   // The detail is beside the list when there is room, and under it otherwise.
   const wide = cols >= 120;
-  const list = wide ? { width: cols - 50, height: rows - 1 } : { width: cols, height: rows - 6 };
+  // A box needs two rows for its lines, also on the smallest screen.
+  const list = wide ? { width: cols - 50, height: rows - 1 } : { width: cols, height: Math.max(2, rows - 6) };
   const detail = wide ? { left: list.width, top: 0, width: 50, height: rows - 1 } : { left: 0, top: list.height, width: cols, height: 5 };
   return (
     <>

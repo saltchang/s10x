@@ -116,7 +116,7 @@ export default function OrdersPage() {
 }
 ```
 
-- **Size.** The unit is the cell, which is always 10 × 20 px. The page counts its columns with `innerWidth / 10` and its rows with `innerHeight / 20`, and listens to `resize`. In Protozero, the user chooses 80 × 24 or 120 × 40, types another size, or drags an edge.
+- **Size.** The unit is the cell, which is always 10 × 20 px. The page counts its columns with `innerWidth / 10` and its rows with `innerHeight / 20`, and listens to `resize`. In Protozero, the user chooses 80 × 24 or 120 × 40, types another size, or drags an edge. The page must work at every size from 10 × 5 to 400 × 200, because it also gets the sizes in between while the user types or drags.
 - **Elements.** Use only `<div>`, `<span>` and `<a>`. A `<div>` starts on a new line. A line break in a text is `{"\n"}`. Spaces stay as they are. An empty `<div>` takes no line. The page cannot import CSS, and only a pane can have `style`.
 - **Panes.** In a `"screen"` page, the class `pane` puts an element at a place on the screen. Its `style` has exactly `left` and `width` in whole `ch`, and `top` and `height` in whole `lh`. The place counts from the pane around it, or from the screen. A pane cuts off what does not fit, and covers what comes before it.
 - **Long content.** A `"screen"` page cuts off what does not fit on the screen. An `"output"` page wraps a line at the last column, and scrolls when it has more lines than the screen.

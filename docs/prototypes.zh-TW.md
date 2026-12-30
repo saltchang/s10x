@@ -116,7 +116,7 @@ export default function OrdersPage() {
 }
 ```
 
-- **尺寸。** 單位是字元格，每格固定為 10 × 20 px。頁面以 `innerWidth / 10` 計算欄數，以 `innerHeight / 20` 計算列數，並監聽 `resize`。使用者在 Protozero 選擇 80 × 24 或 120 × 40、輸入其他尺寸，或拖曳邊緣。
+- **尺寸。** 單位是字元格，每格固定為 10 × 20 px。頁面以 `innerWidth / 10` 計算欄數，以 `innerHeight / 20` 計算列數，並監聽 `resize`。使用者在 Protozero 選擇 80 × 24 或 120 × 40、輸入其他尺寸，或拖曳邊緣。頁面在 10 × 5 到 400 × 200 的每個尺寸都必須能運作，因為使用者輸入或拖曳時，頁面也會收到過程中的尺寸。
 - **元素。** 只使用 `<div>`、`<span>` 與 `<a>`。`<div>` 從新的一列開始。文字中的換行寫成 `{"\n"}`。空格會保留。空的 `<div>` 不佔任何一列。頁面不能 import CSS，只有 pane 可以有 `style`。
 - **pane。** 在 `"screen"` 頁面中，class `pane` 把元素放在畫面上的指定位置。它的 `style` 必須剛好有 `left`、`width`、`top` 與 `height`。`left` 與 `width` 是整數的 `ch`，`top` 與 `height` 是整數的 `lh`。位置從外層的 pane 算起，沒有外層的 pane 時從畫面算起。pane 會裁切放不下的內容，並蓋住在它之前的內容。
 - **過長的內容。** `"screen"` 頁面會裁切超出畫面的內容。`"output"` 頁面的內容超過最後一欄時換行，列數超過畫面時可以捲動。
