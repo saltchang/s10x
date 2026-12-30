@@ -48,7 +48,7 @@ fn prints_a_line_per_issue_and_a_summary_reading_only() {
     let line = out.lines().find(|l| l.starts_with("#42 ")).unwrap();
     assert!(
         line.starts_with(
-            "#42 done stopped at shipped | total 8.0 waiting 0.0 | building 7.0 shipping 1.0 | Gate rounds back 0 |"
+            "#42 done stopped at shipped | total 8.0 waiting 0.0 | designing 0.0 building 7.0 shipping 1.0 | Gate rounds back 0 |"
         ),
         "{line}"
     );
@@ -82,7 +82,7 @@ fn prints_only_json_with_json() {
     assert_eq!(out.lines().count(), 1, "{out}");
     assert!(out.starts_with("{\"issues\":[{\"number\":42,"), "{out}");
     assert!(
-        out.contains("\"stage_hours\":{\"building\":7.0,\"shipping\":1.0}"),
+        out.contains("\"stage_hours\":{\"designing\":0.0,\"building\":7.0,\"shipping\":1.0}"),
         "{out}"
     );
     assert!(out.contains("\"outcome\":\"done\""), "{out}");

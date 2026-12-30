@@ -119,7 +119,8 @@ pub fn write_tool(p: &Path, body: &str) {
 pub const PROFILE: &str =
     "launcher = '{command}'\nattach = 'zmx attach {session}'\nsend = 'cat >/dev/null'\n";
 
-pub const LABELS: [&str; 4] = [
+pub const LABELS: [&str; 5] = [
+    "stage:designing",
     "stage:building",
     "stage:shipping",
     "stage:shipped",

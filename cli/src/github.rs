@@ -2,7 +2,8 @@
 use crate::util::{git, run, R};
 use std::path::Path;
 
-pub(crate) const LABELS: [&str; 4] = [
+pub(crate) const LABELS: [&str; 5] = [
+    "stage:designing",
     "stage:building",
     "stage:shipping",
     "stage:shipped",
@@ -169,7 +170,14 @@ pub(crate) fn init_prs(main: &Path, repo: &str) -> R<Vec<String>> {
         .collect())
 }
 
+/// The heading is the one the template in `skills/create-issue/SKILL.md` has.
+const ISSUE_JQ: &str = r###"[.labels[].name] as $labels
+| (.body | test("(^|\n)## Design questions\\s*(\n|$)")) as $design
+| .state + " " + .author.login + " "
+  + ($labels + (if $design and ($labels | any(startswith("stage:")) | not) then ["stage:designing"] else [] end) | join(","))"###;
+
 /// Issue `n`'s state, author and comma-joined labels, as `<state> <author> <labels>`.
+/// An issue with no stage label that has design questions gets `stage:designing` here, because `s10x:next` starts it with the design stage.
 pub(crate) fn issue_line(main: &Path, n: &str) -> R<String> {
     run(
         main,
@@ -179,9 +187,9 @@ pub(crate) fn issue_line(main: &Path, n: &str) -> R<String> {
             "view",
             n,
             "--json",
-            "state,author,labels",
+            "state,author,labels,body",
             "--jq",
-            r#".state + " " + .author.login + " " + ([.labels[].name] | join(","))"#,
+            ISSUE_JQ,
         ],
     )
     .map_err(|e| format!("cannot find issue #{n}: {e}"))

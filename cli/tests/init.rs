@@ -484,7 +484,7 @@ fn creates_only_missing_labels() {
     t.labels(&["needs:human"]);
     init(&t, "y\n");
     assert!(!t.log().contains("label create needs:human"), "{}", t.log());
-    assert_eq!(t.log().matches("label create stage:").count(), 3);
+    assert_eq!(t.log().matches("label create stage:").count(), 4);
     assert!(t.log().contains("-R github.com/o/r"), "{}", t.log());
 }
 

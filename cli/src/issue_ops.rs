@@ -246,6 +246,7 @@ pub fn display(repo: &str, n: &str, state: &str) -> String {
 /// The state of an issue waiting for a reply to a card that `skill` posted.
 fn wait(skill: &str, exception: bool) -> &'static str {
     match skill {
+        "design" => "WAIT-design",
         "build" if !exception => "WAIT-gate",
         // ship posts no Gate card.
         _ => "WAIT-exception",
@@ -270,7 +271,9 @@ pub fn state(
         }
     }
     // An issue with no stage label has not reached shipping, so build runs it.
-    if has("stage:shipping") {
+    if has("stage:designing") {
+        "designing"
+    } else if has("stage:shipping") {
         "shipping"
     } else {
         "building"
@@ -307,7 +310,7 @@ pub fn stage(dir: &Path, n: &str, stage: &str) -> R<()> {
     let label = format!("stage:{stage}");
     if !LABELS.contains(&label.as_str()) {
         return Err(format!(
-            "the stage must be building, shipping or shipped: {stage}"
+            "the stage must be designing, building, shipping or shipped: {stage}"
         ));
     }
     let repo = Repo::read(dir)?;
@@ -319,10 +322,12 @@ pub fn stage(dir: &Path, n: &str, stage: &str) -> R<()> {
     Ok(())
 }
 
-/// `s10x _card <n> <build|ship> <file>`.
+/// `s10x _card <n> <design|build|ship> <file>`.
 pub fn card(dir: &Path, n: &str, skill: &str, file: &str) -> R<()> {
-    if !["build", "ship"].contains(&skill) {
-        return Err(format!("the stage skill must be build or ship: {skill}"));
+    if !["design", "build", "ship"].contains(&skill) {
+        return Err(format!(
+            "the stage skill must be design, build or ship: {skill}"
+        ));
     }
     let text =
         fs::read_to_string(file).map_err(|e| format!("cannot read the card file {file}: {e}"))?;
@@ -678,6 +683,8 @@ mod tests {
             (false, "", false, "building"),
             (true, "stage:building,needs:human", false, "closed"),
             (false, "stage:shipping", false, "shipping"),
+            (false, "stage:designing", false, "designing"),
+            (false, "stage:designing,needs:human", true, "designing"),
         ] {
             assert_eq!(state(closed, labels, replied, none), want, "{labels}");
         }
@@ -694,6 +701,12 @@ mod tests {
             state(false, waiting, false, card("ship", false)),
             "WAIT-exception"
         );
+        for exception in [false, true] {
+            assert_eq!(
+                state(false, waiting, false, card("design", exception)),
+                "WAIT-design"
+            );
+        }
         assert_eq!(
             state(false, waiting, true, card("build", false)),
             "building"
