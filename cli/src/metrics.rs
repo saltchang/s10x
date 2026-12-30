@@ -133,7 +133,9 @@ pub fn compute(d: &Data, now: u64) -> Vec<Row> {
                 if let Some(k) = current.and_then(|c| STAGES.iter().position(|s| *s == c)) {
                     stages[k] += e.at.min(end).saturating_sub(since);
                 }
-                ship_back += u64::from(current == Some("shipping") && stage != "shipped");
+                ship_back += u64::from(
+                    current == Some("shipping") && matches!(stage, "designing" | "building"),
+                );
                 (current, since) = (Some(stage), e.at);
             } else if e.added {
                 waiting_since = waiting_since.or(Some(e.at));
@@ -290,7 +292,7 @@ fn table(rows: &[Row], s: &Summary) -> String {
             .map(|k| format!("{} {}", SKILLS[k], r.exceptions[k]))
             .collect();
         out += &format!(
-            "#{} {} stopped at {} | total {} waiting {} | {} | Gate rounds back {} | exception cards {} | ship back to development {} | cards {} | defect after ship {} | {}\n",
+            "#{} {} stopped at {} | total {} waiting {} | {} | Gate rounds back {} | exception cards {} | returned from ship {} | cards {} | defect after ship {} | {}\n",
             r.n,
             r.outcome.name(),
             r.stopped.as_deref().unwrap_or("none"),
@@ -308,7 +310,7 @@ fn table(rows: &[Row], s: &Summary) -> String {
     let stopped: Vec<String> = s.stopped.iter().map(|(k, v)| format!("{k} {v}")).collect();
     let opt = |v: Option<u64>| v.map_or("none".into(), hours);
     out += &format!(
-        "\nSummary\nissues {}: done {}, unfinished {} (stopped at: {}), not started {}, in progress {}\nCompletion rate: {}\nMedians of closed issues: total time {}, waiting for the requester {}\nTime in each stage, summed: {}\nGate rounds back, summed: {}\nexception cards, summed: {}\nship back to development {}, cards {}, defects after ship {}\n",
+        "\nSummary\nissues {}: done {}, unfinished {} (stopped at: {}), not started {}, in progress {}\nCompletion rate: {}\nMedians of closed issues: total time {}, waiting for the requester {}\nTime in each stage, summed: {}\nGate rounds back, summed: {}\nexception cards, summed: {}\nreturned from ship {}, cards {}, defects after ship {}\n",
         rows.len(),
         s.counts[0],
         s.counts[2],
