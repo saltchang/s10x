@@ -20,6 +20,10 @@ const FILES: &[(&str, &str)] = engine_files!(
     "package.json",
     "package-lock.json",
     "engine.mjs",
+    "cells.ts",
+    "text.ts",
+    "jsx-runtime.ts",
+    "terminal.ts",
     "frame.ts",
     "picture.ts",
     "shell.tsx",
@@ -32,6 +36,8 @@ const NODE: (u32, u32) = (22, 18);
 pub(crate) enum Op {
     Serve(u16),
     Build,
+    /// Columns and rows.
+    Text(u16, u16),
     Check,
 }
 
@@ -42,18 +48,23 @@ pub(crate) fn protozero(op: Op) -> R<()> {
     tools(&here)?;
     let prototypes = prototypes(&here, &cache)?;
     let engine = install(&cache)?;
-    let (name, arg) = match op {
-        Op::Serve(port) => ("serve", port.to_string()),
-        Op::Check => ("check", String::new()),
-        Op::Build => {
-            let out = cache.join("export").join(key(&prototypes));
-            ("build", path_str(&out)?.to_string())
-        }
+    let out = |folder: &str| path_str(&cache.join(folder).join(key(&prototypes))).map(String::from);
+    let args = match op {
+        Op::Serve(port) => vec!["serve".into(), port.to_string()],
+        Op::Check => vec!["check".into()],
+        Op::Build => vec!["build".into(), out("export")?],
+        Op::Text(cols, rows) => vec![
+            "text".into(),
+            out("text")?,
+            cols.to_string(),
+            rows.to_string(),
+        ],
     };
     // exec makes the engine this process, so a signal that ends s10x also ends the server.
     let e = Command::new("node")
         .arg(engine.join("engine.mjs"))
-        .args([name, path_str(&prototypes)?, &arg])
+        .args([args[0].as_str(), path_str(&prototypes)?])
+        .args(&args[1..])
         .exec();
     Err(format!("cannot run node: {e}"))
 }
