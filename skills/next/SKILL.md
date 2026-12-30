@@ -1,6 +1,6 @@
 ---
 name: next
-description: Start or continue an s10x issue - run the stage it is in (build or ship), and pass on the requester's reply to the waiting card.
+description: Start or continue an s10x issue - run the stage it is in (design, build or ship), and pass on the requester's reply to the waiting card.
 argument-hint: <issue number> [reply]
 disable-model-invocation: true
 ---

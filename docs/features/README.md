@@ -11,6 +11,7 @@ This directory records the s10x features a user sees, one file per feature. When
 - [Cards and replies](./cards-and-replies.md): Gate cards, exception cards, replies and the status comment.
 - [Secret scan](./secret-scan.md): the gitleaks hooks before `git push` and `gh` commands.
 - [Open an issue](./create-issue.md): `/s10x:create-issue` and `/s10x:create-issue-and-start`.
+- [Design](./design.md): the optional design stage, from the design questions to the approved prototype.
 - [Build](./build.md): the build stage, from reading the issue to the Gate card.
 - [Pull request and delivery report](./delivery-report-and-pr.md): `/s10x:create-pr` and `/s10x:delivery-report`.
 - [Ship](./ship.md): the ship stage, from approval to closing the issue.

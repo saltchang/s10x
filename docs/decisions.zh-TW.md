@@ -82,7 +82,7 @@
 - **做完的 session 會占用記憶體，直到 s10x 結束它。**
 - **交付報告上傳的截圖無法收回。** 請在 Gate 檢查截圖，公開 repo 上尤其要檢查。
 - **worktree 放在 repo 裡。** AI 在 worktree 工作時，也會讀到主目錄的 `CLAUDE.md` 和 `AGENTS.md`。issue 正在改這些檔時，AI 會同時看到新舊兩版。
-- **Gate 能防止流程出錯，防止不了被劫持的 AI。** build 與 ship 會略過核准者以外的帳號在 issue 上寫的內容。prompt injection 仍然可能經由其他內容（例如 repo 裡的檔案）進到 AI。session 使用你帳號的 token，所以這時 AI 可以假冒你的回覆或直接 merge。分支保護防止不了，因為 AI 和你用同一個帳號。根本解法是 roadmap 列出的身份分離。
+- **Gate 能防止流程出錯，防止不了被劫持的 AI。** 每個階段都會略過核准者以外的帳號在 issue 上寫的內容。prompt injection 仍然可能經由其他內容（例如 repo 裡的檔案）進到 AI。session 使用你帳號的 token，所以這時 AI 可以假冒你的回覆或直接 merge。分支保護防止不了，因為 AI 和你用同一個帳號。根本解法是 roadmap 列出的身份分離。
 - **s10x 不限制 session 的 token 能存取什麼。** 要減少 AI 被劫持時的損害，請使用只能存取你工作所在 repo 的 token。
 - **CI 只保留一個等候中的上線。** 一次上線正在執行、一次在等候時再觸發，CI 會取消等候中的那一次。被取消的上線，它的 ship 階段會看到 `cancelled`。它的變更有沒有跟著下一次上線，沒有實測。實測紀錄在[設定](configuration.zh-TW.md#ci-如何排隊上線)。
 

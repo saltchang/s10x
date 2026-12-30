@@ -14,7 +14,7 @@ A user runs `s10x init` once in each clone before s10x can start issues there. `
 - `init-config`: creates `.s10x.toml` when the repo has none. It holds the workflows found, and the `lint` and `smoke` that the setup agent proposes. The plan gives the source of each value, or the reason for leaving a key out, in English.
 - `init-section`: writes or updates the `## s10x` section in `AGENTS.md`. When there is no `CLAUDE.md`, it creates a `CLAUDE.md` whose content is `@AGENTS.md`.
 - `init-pre-push`: writes the git `pre-push` hook that scans each push. It keeps a hook that is already there as `pre-push.s10x-previous`, and the new hook runs it after the scan. When `core.hooksPath` is set, it writes no hook.
-- `init-labels`: creates whichever of `stage:building`, `stage:shipping`, `stage:shipped` and `needs:human` is missing.
+- `init-labels`: creates whichever of `stage:designing`, `stage:building`, `stage:shipping`, `stage:shipped` and `needs:human` is missing.
 - `init-authorization`: when `~/.config/s10x/authorization.toml` does not exist, shows it as new and writes the default authorization of `s10x run`: a generic `fix` text and the line `# reply = ["gate"]`. It neither shows nor changes an existing file, also an empty one.
 - `init-agent-profiles`: when the profile has no `[agent_profiles]` table and the s10x plugin is installed in at least two Claude Code config directories, adds the table with one agent profile for each directory. It never changes a table that exists.
 - `init-commit-line`: prints one command. The command commits the repo files written to a new branch and opens a PR.
@@ -32,7 +32,7 @@ A user runs `s10x init` once in each clone before s10x can start issues there. `
 Preconditions:
 
 - `$run/clone` is a new clone on the default branch, matches origin, and `s10x init` has not run in it.
-- origin already has the four labels.
+- origin already has the five labels.
 - origin has no unmerged PR that `s10x init` opened.
 
 To restore the files written, run `git -C "$run/clone" checkout HEAD -- <file> 2>/dev/null || rm -f "$run/clone/<file>"` for each file that the `these files are not on` line lists. The command works for both tracked and untracked files.

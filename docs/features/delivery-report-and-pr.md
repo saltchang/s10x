@@ -11,7 +11,7 @@ Build opens a draft pull request for the issue and writes the delivery report as
 - `report-tests`: counts the tests added, changed and deleted with a command, and writes its numbers.
 - `report-evidence`: links to the verification report on the pull request. When the pull request has none, links none and writes under `Verification` that the change was not verified on the app.
 - `report-screenshots`: uploads each screenshot of the delivery report as an attachment of the pull request, so that anyone with read access to the repo can see it, also after the issue is closed.
-- `report-screen-design`: when build made a screenshot of the screen design, shows it next to the screenshots of the finished screen.
+- `report-design`: when the issue has an approved design, lists under `Verification` the differences from it, or says that there are none. For an issue that ends with the design, it gives the result of `s10x protozero check` and how to open the design instead.
 - `report-update`: when the description already has a report, changes only the parts that changed.
 - `report-decisions`: lists as the requester's decisions only `Decided` in the issue and what the requester wrote in replies. When the requester replied `approve` to a Gate card, the decisions the AI made on its own from that card are listed as the AI's decisions.
 

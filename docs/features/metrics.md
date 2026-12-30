@@ -1,10 +1,11 @@
 # Flow metrics
 
-`s10x metrics` reads a repo's issue history from GitHub and shows how work flows. For each issue, it counts the hours in each stage and the hours spent waiting for the requester. It also counts the Gate round trips, the exception cards, and the returns from ship to build. A summary comes last. It changes nothing. `--json` prints the same numbers as JSON.
+`s10x metrics` reads a repo's issue history from GitHub and shows how work flows. For each issue, it counts the hours in each stage and the hours spent waiting for the requester. It also counts the Gate round trips, the exception cards, and the returns from ship to design or build. A summary comes last. It changes nothing. `--json` prints the same numbers as JSON.
 
 ## Sub-features
 
-- `metrics-row`: prints one line for each issue, in this order: the outcome, the stage it stopped at, the total and waiting hours, the hours of each stage, the Gate round trips, the exception cards, the returns to build, the cards, whether a defect followed the ship, and the title.
+- `metrics-row`: prints one line for each issue, in this order: the outcome, the stage it stopped at, the total and waiting hours, the hours of each stage, the Gate round trips, the exception cards, the returns from ship, the cards, whether a defect followed the ship, and the title.
+- `metrics-design`: counts the design stage as a stage of its own. A design card does not count as a Gate round trip.
 - `metrics-outcome`: puts each issue in `done`, `not started`, `unfinished` (closed without being done) or `in progress`.
 - `metrics-defect`: marks a defect when a shipped change needed a fix within 14 days. A change needed a fix when any of these holds:
   - its pull request was reverted;
@@ -27,7 +28,7 @@ Preconditions:
 
 Scenarios:
 
-- **Table.** Run `s10x metrics`. The first line is `Times are in hours`. One line starts with `#<n> in progress stopped at building |`. After a blank line come `Summary` and a line that starts with `issue`. The exit code is `0`.
+- **Table.** Run `s10x metrics`. The first line is `Times are in hours`. One line starts with `#<n> in progress stopped at building |` and has the hours of `designing`, `building` and `shipping`, in this order. After a blank line come `Summary` and a line that starts with `issue`. The exit code is `0`.
 - **JSON.** Run `s10x metrics --json > metrics.json`, then `python3 -m json.tool metrics.json`, which succeeds. The entry with `"number": <n>` has `"outcome": "in_progress"` and `"stopped_stage": "building"`. `summary.issues` equals the number of lines in the table that start with `#`.
 - **Read-only.** `gh issue view <n> --json labels,comments` gives the same result before and after both runs.
 - **Outside a repo.** Run `s10x metrics` in `$HOME/s10x-verify-outside`. Standard error starts with `s10x:`, and the exit code is `1`. Then delete the directory with `rmdir "$HOME/s10x-verify-outside"`.

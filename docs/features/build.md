@@ -1,6 +1,6 @@
 # Build
 
-Build is the stage where s10x does an issue's work. `/s10x:next <n>` runs it for an issue with no stage or with `stage:building`. It works on its own branch, checks the result on the running app, has the change reviewed, and ends with a ready pull request and a Gate card. It asks the requester only through exception cards.
+Build is the stage where s10x does an issue's work. `/s10x:next <n>` runs it for an issue with `stage:building`, and for an issue with no stage and no `## Design questions` in its body. It works on its own branch, checks the result on the running app, has the change reviewed, and ends with a ready pull request and a Gate card. It asks the requester only through exception cards.
 
 ## Sub-features
 
@@ -8,7 +8,10 @@ Build is the stage where s10x does an issue's work. `/s10x:next <n>` runs it for
 - `build-issue-input`: reads the issue only through `s10x _issue <n>`. Its output holds only the title, the body and the comments that approvers wrote before this run started, without HTML comments and invisible characters.
 - `build-conditions`: when the issue body has no `Completion conditions`, writes them in and keeps every fact of the body.
 - `build-questions`: posts the questions that only the requester can answer together on one exception card, each with a recommended answer.
-- `build-screen-design`: when the issue, the feedback or the repo's instructions under `## s10x: build` ask for a screen design, commits a design of the screen with made-up data before the production code, and does not wait for approval. The form is the one those instructions set, or else a screenshot in the evidence. The Gate card links to the design. Later feedback that changes the screen updates the design first.
+- `build-design-first`: when the issue, a reply or the repo's instructions ask for a design, hands the issue to the design stage, as `design-back` in `design.md` says. When build itself finds something that the requester must see or use before they can decide, it posts an exception card with the options of a design first or direct development.
+- `build-approved-design`: when the issue has an approved design, follows it. It asks with an exception card before it deviates from the design, and when the same page of the product changed in a way that contradicts the design. An agreed deviation goes under `Decided` in the issue body.
+- `build-design-differences`: compares each page and state of the approved design with the app. The Gate card lists the differences that are left, without the agreed deviations.
+- `build-design-cleanup`: deletes the finished pages, and the components that no page left uses, from `prototypes/`. Designs that still wait for development stay and pass `s10x protozero check`.
 - `build-pr`: opens a draft pull request after the first commit.
 - `build-no-verify`: when the repo has no verification skill, posts an exception card that asks whether to run `s10x:create-verification-skill` first. It does not run it until the requester agrees.
 - `build-verify`: checks each completion condition and each affected scenario on the running app, and posts the verification report as a comment on the pull request. A later verification replaces the text of that comment. The other evidence files stay in `.s10x/evidence/<n>/` in the worktree. It takes every screenshot on this machine and waits for no CI run.
@@ -27,7 +30,7 @@ Build is the stage where s10x does an issue's work. `/s10x:next <n>` runs it for
 
 ## How to get to it (user POV)
 
-- Run `s10x next <n>` or `/s10x:next <n>` for an issue with no stage or with `stage:building`.
+- Run `s10x next <n>` or `/s10x:next <n>` for an issue with `stage:building`, or with no stage and no design questions.
 - Run `/s10x:build <n> [reply]` in Claude Code.
 - Reply to a Gate card with feedback. Build runs again with it.
 
@@ -53,10 +56,9 @@ Scenarios:
 - **Tests left to CI.** Use a throwaway repo with three test files, whose CI runs two of them on the pull request. Open another test issue whose change affects only one of those two. Build it to the Gate card. The verification report shows local runs of the affected test and of the test that CI does not run. It names the third test as left to CI and does not report it as passed. `## Verification` in the pull request description links to the CI run on the pull request head for that test.
 - **Tests without CI.** Remove the workflows from the default branch of the throwaway repo. Open another test issue whose change affects only one test, and build it to the Gate card. The verification report shows a local run of every test, and leaves none to CI.
 - **Feature file.** Open a third test issue that asks to change a behaviour a user sees, in a feature that already has a feature file. After build finishes, `gh pr view s10x/<third number> --json files` lists that feature's file under `docs/features/`. In the description, that `Changes` item starts with the file name in backticks.
-- **Screen design.** Open a seventh test issue that asks for a new web page and for a screen design of it. The repo's instructions set no form for the design. When build stops at the Gate card, no earlier card asks to approve the design. `git log --reverse --stat origin/<default>..origin/s10x/<seventh number>` lists the commit with the design before the commit that adds the page. `.s10x/evidence/<seventh number>/` in the worktree has `design.png`. The card's `Screen design` link opens that image. `## Changes` in the pull request description shows it next to the finished page. The design page is not in the pull request's files.
-- **No screen design.** Open another test issue that asks for a new web page and not for a design, in a repo whose instructions ask for none. Build it to the Gate card. No commit on its branch adds a design, and `.s10x/evidence/` in its worktree has no `design.png`. The Gate card has no `Screen design` line, and the pull request description shows no design.
-- **Screen design after feedback.** Reply to the Gate card of the seventh test issue with feedback that changes the page. The commit that changes the design comes before the commit that changes the page. The new card's link opens a design with that change.
-- **Screen design in the repo's form.** Add `## s10x: build` to `AGENTS.md` on the default branch, with a rule to make a screen design for each new page, as a text wireframe in `designs/`. Then build an eighth test issue that asks for a new page. The card's link opens the wireframe, and `.s10x/evidence/` in its worktree has no `design.png`.
+- **Design merged earlier.** Merge into the default branch a `prototypes/` with two plans that share one component in `prototypes/components/`. Open a seventh test issue that asks for the page of the first plan. Its body has `## Approved design` with the SHA of that merge and the path of the first plan. Build it to the Gate card. The card has the line `Differences from the approved design:`. The pull request deletes the first plan and keeps the second plan and the shared component. `s10x protozero check` in the worktree prints `prototypes: no problems`.
+- **Product changed since the design.** After the last scenario's merge of `prototypes/`, push a commit to the default branch that adds the page of the second plan with another order of steps. Open an eighth test issue for the second plan in the same way and run `/s10x:build <eighth number>`. The issue gains a card that starts with `🔴 Needs you: exception (build)` and lists the conflict. The branch has no commit that changes the page.
+- **Direct development.** Open another test issue that asks for one more field on a page, in the style the page has. Build it to the Gate card. The issue has no design card and no exception card about a design. The Gate card has no `Differences from the approved design:` line.
 - **Test resources.** Open a fourth test issue whose `Proof` asks to show that a check fails, with a pull request that breaks the check on purpose. When build stops at the Gate card, `git ls-remote origin 'refs/heads/s10x/<fourth number>*'` prints only `s10x/<fourth number>`. `gh pr list --state closed --json headRefName` lists a branch that starts with `s10x/<fourth number>-`. `## Verification` in the pull request description lists this branch and its pull request, and says that they are deleted and closed.
 
 ## Gotchas
