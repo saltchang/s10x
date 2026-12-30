@@ -275,6 +275,26 @@ impl H {
         fs::read_to_string(self.t.fake.join("commands")).unwrap_or_default()
     }
 
+    /// Checks the two names of the orchestrator session that the launcher and `out` got.
+    fn orchestrator_names(&self, out: &str) {
+        let session = out
+            .lines()
+            .find_map(|l| l.strip_prefix("started the orchestrator session: "))
+            .unwrap_or_else(|| panic!("{out}"));
+        let stamp = session.strip_prefix("r-40-orch-").unwrap_or_default();
+        assert!(
+            !stamp.is_empty() && stamp.chars().all(|c| c.is_ascii_alphanumeric()),
+            "{session}"
+        );
+        let commands = self.commands();
+        assert!(
+            commands
+                .trim()
+                .ends_with(&format!(" 40 {session} r-40-orch")),
+            "{commands}"
+        );
+    }
+
     fn forget_launches(&self) {
         fs::remove_file(self.t.fake.join("launched")).ok();
         fs::remove_file(self.t.fake.join("commands")).ok();
@@ -333,6 +353,7 @@ fn starts_a_run_toward_a_goal_with_a_board_and_an_orchestrator_session() {
     // The settings print before the board opens.
     assert!(out.find("authorization:") < out.find("board:"), "{out}");
     assert_eq!(h.launched().trim(), "/s10x:run 40");
+    h.orchestrator_names(&out);
     assert_eq!(
         h.t.read(".worktrees/s10x/40.model"),
         "model opus\neffort high\n"
@@ -1690,6 +1711,7 @@ fn a_new_session_carries_on_the_open_run_with_its_settings() {
     let (ok, out) = h.s10x(&["run"]);
     assert!(ok, "{out}");
     assert_eq!(h.launched().trim(), "/s10x:run 40");
+    h.orchestrator_names(&out);
     assert_eq!(
         h.t.read(".worktrees/s10x/40.model"),
         "model opus\neffort high\n"

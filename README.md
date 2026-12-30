@@ -105,6 +105,8 @@ Each session has two names. `{session}` is the launcher's name, `<repo>-<issue n
 - `WAIT-gate` or `WAIT-exception`: the issue waits for your reply to its latest card, and the session did not start with a reply.
 - `building` or `shipping`: the issue's stage. When it has none, the state is `building`. With `send`, a session shows `shipped` once shipping finishes.
 
+The orchestrator session of a run, described below, has its own two names. The launcher's name is `<repo>-<board number>-orch-<timestamp>`, as in `s10x-74-orch-tqfye5`. The display name is `<repo>-<board number>-orch`, as in `s10x-74-orch`. It has no state.
+
 With `send` in the profile, described below, whenever s10x changes the stage or posts a card, it renames the current session. Text you have typed but not sent goes out together with `/rename`. A session that a handoff starts gets its new display name when it starts. Three limits apply:
 
 - s10x renames only the current session. When you reply from elsewhere with `s10x next <issue number> <reply>`, the session that stopped after the card keeps its name.

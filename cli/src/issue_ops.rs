@@ -234,13 +234,18 @@ pub(crate) fn comment(dir: &Path, n: &str, body: &str) -> R<String> {
     }
 }
 
-/// The display name of issue `n`'s session: `<repo>-<n>-<state>`, without characters outside letters, digits and `._-` in the repo name.
+/// The display name of issue `n`'s session: `<repo>-<n>-<state>`.
 pub fn display(repo: &str, n: &str, state: &str) -> String {
+    format!("{}-{state}", session_prefix(repo, n))
+}
+
+/// What every name of issue or run `n`'s sessions starts with: `<repo>-<n>`, without characters outside letters, digits and `._-` in the repo name.
+pub fn session_prefix(repo: &str, n: &str) -> String {
     let repo: String = repo
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || "._-".contains(*c))
         .collect();
-    format!("{repo}-{n}-{state}")
+    format!("{repo}-{n}")
 }
 
 /// The state of an issue waiting for a reply to a card that `skill` posted.
