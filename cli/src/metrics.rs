@@ -8,9 +8,9 @@ use crate::{
 };
 use std::{collections::BTreeMap, env};
 
-const STAGES: [&str; 2] = ["building", "shipping"];
+const STAGES: [&str; 3] = ["designing", "building", "shipping"];
 /// The stage skills, in the order of `STAGES`; a card's marker names one of them.
-const SKILLS: [&str; 2] = ["build", "ship"];
+const SKILLS: [&str; 3] = ["design", "build", "ship"];
 const DEFECT_WINDOW: u64 = 14 * 86400;
 
 pub struct Issue {
@@ -85,13 +85,13 @@ pub struct Row {
     pub title: String,
     pub outcome: Outcome,
     pub stopped: Option<String>,
-    pub stages: [u64; 2],
+    pub stages: [u64; 3],
     pub waiting: u64,
     pub total: u64,
     pub closed: bool,
     /// Gate cards after the first.
     pub gate_rounds: u64,
-    pub exceptions: [u64; 2],
+    pub exceptions: [u64; 3],
     pub ship_back: u64,
     pub cards: u64,
     pub defect: bool,
@@ -122,7 +122,7 @@ pub fn compute(d: &Data, now: u64) -> Vec<Row> {
         let mut events: Vec<&Event> = d.events.iter().filter(|e| e.n == i.n).collect();
         events.sort_by_key(|e| e.at);
 
-        let (mut stages, mut ship_back, mut waiting) = ([0; 2], 0, 0);
+        let (mut stages, mut ship_back, mut waiting) = ([0; 3], 0, 0);
         let (mut current, mut since): (Option<&str>, u64) = (None, 0);
         let mut waiting_since = None;
         for e in &events {
@@ -133,7 +133,9 @@ pub fn compute(d: &Data, now: u64) -> Vec<Row> {
                 if let Some(k) = current.and_then(|c| STAGES.iter().position(|s| *s == c)) {
                     stages[k] += e.at.min(end).saturating_sub(since);
                 }
-                ship_back += u64::from(current == Some("shipping") && stage == "building");
+                ship_back += u64::from(
+                    current == Some("shipping") && matches!(stage, "designing" | "building"),
+                );
                 (current, since) = (Some(stage), e.at);
             } else if e.added {
                 waiting_since = waiting_since.or(Some(e.at));
@@ -233,10 +235,10 @@ pub struct Summary {
     pub rate: Option<u64>,
     pub median_total: Option<u64>,
     pub median_waiting: Option<u64>,
-    pub stages: [u64; 2],
+    pub stages: [u64; 3],
     /// Gate cards after the first.
     pub gate_rounds: u64,
-    pub exceptions: [u64; 2],
+    pub exceptions: [u64; 3],
     pub ship_back: u64,
     pub cards: u64,
     pub defects: u64,
@@ -254,9 +256,9 @@ pub fn summarize(rows: &[Row]) -> Summary {
                 .map(|r| r.waiting)
                 .collect(),
         ),
-        stages: [0; 2],
+        stages: [0; 3],
         gate_rounds: 0,
-        exceptions: [0; 2],
+        exceptions: [0; 3],
         ship_back: 0,
         cards: 0,
         defects: 0,
@@ -268,8 +270,8 @@ pub fn summarize(rows: &[Row]) -> Summary {
                 .entry(r.stopped.clone().unwrap_or_default())
                 .or_default() += 1;
         }
-        (0..2).for_each(|k| s.stages[k] += r.stages[k]);
-        (0..2).for_each(|k| s.exceptions[k] += r.exceptions[k]);
+        (0..3).for_each(|k| s.stages[k] += r.stages[k]);
+        (0..3).for_each(|k| s.exceptions[k] += r.exceptions[k]);
         s.gate_rounds += r.gate_rounds;
         s.ship_back += r.ship_back;
         s.cards += r.cards;
@@ -283,14 +285,14 @@ pub fn summarize(rows: &[Row]) -> Summary {
 fn table(rows: &[Row], s: &Summary) -> String {
     let mut out = String::from("Times are in hours\n");
     for r in rows {
-        let stages: Vec<String> = (0..2)
+        let stages: Vec<String> = (0..3)
             .map(|k| format!("{} {}", STAGES[k], hours(r.stages[k])))
             .collect();
-        let exceptions: Vec<String> = (0..2)
+        let exceptions: Vec<String> = (0..3)
             .map(|k| format!("{} {}", SKILLS[k], r.exceptions[k]))
             .collect();
         out += &format!(
-            "#{} {} stopped at {} | total {} waiting {} | {} | Gate rounds back {} | exception cards {} | ship back to development {} | cards {} | defect after ship {} | {}\n",
+            "#{} {} stopped at {} | total {} waiting {} | {} | Gate rounds back {} | exception cards {} | returned from ship {} | cards {} | defect after ship {} | {}\n",
             r.n,
             r.outcome.name(),
             r.stopped.as_deref().unwrap_or("none"),
@@ -308,7 +310,7 @@ fn table(rows: &[Row], s: &Summary) -> String {
     let stopped: Vec<String> = s.stopped.iter().map(|(k, v)| format!("{k} {v}")).collect();
     let opt = |v: Option<u64>| v.map_or("none".into(), hours);
     out += &format!(
-        "\nSummary\nissues {}: done {}, unfinished {} (stopped at: {}), not started {}, in progress {}\nCompletion rate: {}\nMedians of closed issues: total time {}, waiting for the requester {}\nTime in each stage, summed: {}\nGate rounds back, summed: {}\nexception cards, summed: {}\nship back to development {}, cards {}, defects after ship {}\n",
+        "\nSummary\nissues {}: done {}, unfinished {} (stopped at: {}), not started {}, in progress {}\nCompletion rate: {}\nMedians of closed issues: total time {}, waiting for the requester {}\nTime in each stage, summed: {}\nGate rounds back, summed: {}\nexception cards, summed: {}\nreturned from ship {}, cards {}, defects after ship {}\n",
         rows.len(),
         s.counts[0],
         s.counts[2],
@@ -318,9 +320,9 @@ fn table(rows: &[Row], s: &Summary) -> String {
         s.rate.map_or("none".into(), |r| format!("{r}%")),
         opt(s.median_total),
         opt(s.median_waiting),
-        (0..2).map(|k| format!("{} {}", STAGES[k], hours(s.stages[k]))).collect::<Vec<_>>().join(" "),
+        (0..3).map(|k| format!("{} {}", STAGES[k], hours(s.stages[k]))).collect::<Vec<_>>().join(" "),
         s.gate_rounds,
-        (0..2).map(|k| format!("{} {}", SKILLS[k], s.exceptions[k])).collect::<Vec<_>>().join(" "),
+        (0..3).map(|k| format!("{} {}", SKILLS[k], s.exceptions[k])).collect::<Vec<_>>().join(" "),
         s.ship_back,
         s.cards,
         s.defects,
@@ -604,7 +606,7 @@ mod tests {
             ev(42, "stage:shipped", true, 8 * H),
         ];
         let r = row(&d, 42, 100 * H);
-        assert_eq!(r.stages, [7 * H, H]);
+        assert_eq!(r.stages, [0, 7 * H, H]);
         assert_eq!(r.waiting, 3 * H);
         assert_eq!(r.total, 8 * H);
         assert_eq!(r.outcome, Outcome::Done);
@@ -621,10 +623,41 @@ mod tests {
             ev(43, "stage:building", true, 5 * H),
         ];
         let r = row(&d, 43, 7 * H);
-        assert_eq!(r.stages, [6 * H, H]);
+        assert_eq!(r.stages, [0, 6 * H, H]);
         assert_eq!(r.ship_back, 1);
         assert_eq!(r.outcome, Outcome::InProgress);
         assert_eq!(r.total, 7 * H);
+    }
+
+    #[test]
+    fn times_the_design_stage_and_leaves_its_cards_out_of_the_gate_rounds() {
+        let mut d = data(vec![issue(46, None, &["stage:designing"])]);
+        d.events = vec![
+            ev(46, "stage:designing", true, 0),
+            ev(46, "stage:shipping", true, 3 * H),
+            ev(46, "stage:designing", true, 4 * H),
+        ];
+        d.cards = vec![
+            card(46, "design", false),
+            card(46, "design", false),
+            card(46, "design", true),
+        ];
+        let r = row(&d, 46, 6 * H);
+        assert_eq!(r.stages, [5 * H, 0, H]);
+        assert_eq!(r.stopped.as_deref(), Some("designing"));
+        assert_eq!(r.ship_back, 1);
+        assert_eq!((r.gate_rounds, r.exceptions), (0, [1, 0, 0]));
+    }
+
+    #[test]
+    fn a_shipping_label_added_again_is_no_return_from_ship() {
+        let mut d = data(vec![issue(47, None, &["stage:shipping"])]);
+        d.events = vec![
+            ev(47, "stage:shipping", true, 0),
+            ev(47, "stage:shipping", false, H),
+            ev(47, "stage:shipping", true, 2 * H),
+        ];
+        assert_eq!(row(&d, 47, 3 * H).ship_back, 0);
     }
 
     #[test]
@@ -644,7 +677,7 @@ mod tests {
         let r = row(&d, 44, 0);
         assert_eq!(r.gate_rounds, 2);
         assert_eq!(r.cards, 4);
-        assert_eq!(row(&d, 45, 0).exceptions, [1, 1]);
+        assert_eq!(row(&d, 45, 0).exceptions, [0, 1, 1]);
     }
 
     #[test]

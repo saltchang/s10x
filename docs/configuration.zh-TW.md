@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | 核心 | s10x 本身 | 流程、卡片格式、停止規則、安全規則。**不能覆寫** |
 | Repo | `<repo>/.s10x.toml` | `approvers`、`[build]` 與 `[ship]` |
-| Repo（給 AI 的指示） | `AGENTS.md`（init 寫入的 `## s10x` 段落，以及你自己加的 `## s10x: <階段>` 小節） | 這個專案在各階段的額外指示。這些指示只能追加。`## s10x: build` 可以要求做畫面設計，並指定設計的形式與 Gate 卡連到設計的位置。沒有指定形式時，設計是證據裡的一張截圖 |
+| Repo（給 AI 的指示） | `AGENTS.md`（init 寫入的 `## s10x` 段落，以及你自己加的 `## s10x: <階段>` 小節） | 這個專案在各階段的額外指示。這些指示只能追加。`## s10x: design` 可以指定哪些變更先設計，以及怎麼分享 prototype，讓卡片附上連結。你對單一 issue 的要求優先 |
 | Clone（給 AI 的指示） | repo 主目錄的 `.s10x/rules/`，每條常設規則一個檔案 | 這個 repo 在這台機器上、不進 git 的指示。這些指示只能追加 |
 | Profile | `~/.config/s10x/profile.toml` | 這台機器的設定，列在 [Profile](#profile) |
 | Profile（給 AI 的指示） | 使用者層的 `CLAUDE.md` 或 `AGENTS.md` | 回覆語言、寫作風格 |

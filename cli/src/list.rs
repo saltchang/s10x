@@ -10,7 +10,8 @@ use std::{
 };
 
 /// Each status: name, letter, icon and ANSI color. An issue waiting for you shows the `waiting` icon.
-pub(crate) const STATUSES: [(&str, char, &str, &str); 5] = [
+pub(crate) const STATUSES: [(&str, char, &str, &str); 6] = [
+    ("designing", 'd', "🎨", "34"),
     ("building", 'b', "🔨", "35"),
     ("shipping", 'i', "🚀", "32"),
     ("waiting", 'w', "🟡", "1;33"),
@@ -59,6 +60,7 @@ pub(crate) fn list(wanted: Vec<&str>) -> R<()> {
         .map(|r| r.0.to_string().len())
         .max()
         .unwrap_or(0);
+    let status_width = rows.iter().map(|r| r.1.len()).max().unwrap_or(0).max(8);
     let color = io::stdout().is_terminal() && env::var_os("NO_COLOR").is_none_or(|v| v.is_empty());
     let paint = |code: &str, s: &str| {
         if color && !code.is_empty() {
@@ -85,7 +87,7 @@ pub(crate) fn list(wanted: Vec<&str>) -> R<()> {
         println!(
             "{icon} {} {}{mark} {title}\n   {}",
             paint("1", &format!("#{n:<width$}")),
-            paint(code, &format!("{status:<8}")),
+            paint(code, &format!("{status:<status_width$}")),
             paint("2", &url)
         );
     }

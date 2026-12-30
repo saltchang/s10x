@@ -113,7 +113,7 @@ impl T {
         self.set("labels", "stage:shipping,needs:human");
         self.set(
             "repo_labels",
-            "stage:building\nstage:shipping\nstage:shipped\nneeds:human",
+            "stage:designing\nstage:building\nstage:shipping\nstage:shipped\nneeds:human",
         );
     }
 
@@ -196,6 +196,25 @@ fn sets_the_stage_and_removes_the_others_and_needs_human() {
     assert_eq!(
         t.gh_log("gh issue edit"),
         ["gh issue edit 7 --add-label stage:building --remove-label stage:shipping,needs:human"]
+    );
+}
+
+#[test]
+fn moves_between_the_design_stage_and_building() {
+    let t = T::new();
+    t.repo("", "o");
+    t.set("labels", "stage:building");
+    let (ok, out) = t.s10x(&["_stage", "7", "designing"]);
+    assert!(ok, "{out}");
+    t.set("labels", "stage:designing,needs:human");
+    let (ok, out) = t.s10x(&["_stage", "7", "building"]);
+    assert!(ok, "{out}");
+    assert_eq!(
+        t.gh_log("gh issue edit"),
+        [
+            "gh issue edit 7 --add-label stage:designing --remove-label stage:building",
+            "gh issue edit 7 --add-label stage:building --remove-label stage:designing,needs:human"
+        ]
     );
 }
 

@@ -61,7 +61,7 @@ Refs #<n>
 
   The item's sentence then only summarises the change. Leave out of the text what the flowchart shows.
 
-  Under each item, show each presentation it adds, changes or removes, from `.s10x/evidence/<n>/`. Presentation is as the `s10x:review` skill defines it. Put screenshots in a table with a before and an after column. A new presentation has only the after column. Write each screenshot as `![<alt text>](.s10x/evidence/<n>/<file>)`, also one the report already shows. When `.s10x/evidence/<n>/design.png` exists, show it once, in a design column of the first table that shows a screen. For evidence saved as text, such as terminal output, quote the actual output before and after instead. When an item adds, changes or removes no presentation, write no line about it.
+  Under each item, show each presentation it adds, changes or removes, from `.s10x/evidence/<n>/`. Presentation is as the `s10x:review` skill defines it. Put screenshots in a table with a before and an after column. A new presentation has only the after column. Write each screenshot as `![<alt text>](.s10x/evidence/<n>/<file>)`, also one the report already shows. For evidence saved as text, such as terminal output, quote the actual output before and after instead. When an item adds, changes or removes no presentation, write no line about it.
 
   End each item with one line of proof: the test, CI run or command that shows it works, with a link to the CI run or the verification report.
 - **Verification**: a few lines, in this order:
@@ -70,6 +70,7 @@ Refs #<n>
   - when the PR branch's `.s10x.toml` sets no `lint` under `[build]`, that lint was skipped;
   - how many completion conditions and scenarios passed the verification on the app, with a link to the verification report;
   - each one not tested, with the reason;
+  - when the issue body has `Approved design`, the differences from it that the verification report lists, or that there are none. When the issue ends with the design, the result of `s10x protozero check` and how to open the design instead;
   - each test resource, as the `s10x:post` skill defines it, with its state: closed, deleted, or still there with the reason;
   - when the code changed after the evidence was captured, the commit the evidence was captured at;
   - the test changes. Run `s10x _test-changes origin/<default>` in the worktree. When all three numbers are 0, write that there are no test changes. Otherwise, write the command's numbers in words, without changing them.
@@ -85,6 +86,6 @@ Refs #<n>
 
 ## Update the PR
 
-Run `s10x _verification-report <n>` for the link of the verification report, a comment on the PR. When the PR has no verification report, the command says so. Then link none, and write in Verification that the change was not verified on the app.
+Run `s10x _verification-report <n>` for the link of the verification report, a comment on the PR. When the PR has no verification report, the command says so. Then link none, and write in Verification that the change was not verified on the app. For an issue that ends with the design, write nothing about it.
 
 Run the `s10x:post` skill and set the PR description to the report with `gh pr edit`, run in the worktree, with `--attach <path>` for each screenshot, the path exactly as in the report. When it exits with a code other than 0, stop and tell the requester what it printed.

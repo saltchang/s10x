@@ -12,10 +12,10 @@ A user starts or continues an issue by running `s10x next <n>` in a terminal or 
 - `next-model`: remembers `--model` and `--effort` for the issue on this machine and prints them.
 - `next-agent-profile`: starts Claude Code with the config directory of the agent profile that `--agent-profile` names in `[agent_profiles]` of the profile, and remembers it for the issue. When the profile lists one agent profile, it uses that one without the option. When it lists at least two and the issue remembers none, the command fails without the option and lists the names. When the profile has no `[agent_profiles]` table and the s10x plugin is installed in at least two Claude Code config directories, `s10x next` and `s10x handoff` start nothing, name the directories and say to run `s10x init`. A session whose config directory is `~/.claude` runs Claude Code without `CLAUDE_CONFIG_DIR`.
 - `next-attach`: when the profile has `attach`, attaches the terminal to the new session. With no terminal, it prints the attach command.
-- `next-stage`: runs `build` when the issue has `stage:building` or no stage. It runs `ship` when the issue has `stage:shipping`.
+- `next-stage`: runs `design` when the issue has `stage:designing`, or has no stage and `## Design questions` in its body. It runs `ship` when the issue has `stage:shipping`, and `build` in every other case.
 - `next-closed`: after the issue is closed, ends its sessions, except one that the user opened and typed `/s10x:next <n>` in. When it is safe to delete them, it removes the worktree and the local branch. It leaves the other items for `/s10x:next` to judge.
 - `next-default`: on every run, fast-forwards the default branch of the repo's main working tree without switching branches.
-- `session-name`: names the session `<repo>-<n>-<state>`. The state is `building`, `shipping`, `WAIT-gate`, `WAIT-exception` or `closed`.
+- `session-name`: names the session `<repo>-<n>-<state>`. The state is `designing`, `building`, `shipping`, `WAIT-design`, `WAIT-gate`, `WAIT-exception` or `closed`.
 - `handoff`: commits and pushes the work, starts a new session that takes over, and prints a handoff note.
 
 ## How to get to it (user POV)

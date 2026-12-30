@@ -1,6 +1,6 @@
 # Cards and replies
 
-s10x stops only at cards. A card is an issue comment that asks the requester for something, with the label `needs:human` added. Every issue gets a Gate card when build finishes. The AI posts an exception card only when it cannot go on by itself. The requester replies in the session, or later with `/s10x:next <n> <reply>` or `s10x next <n> <reply>`. s10x records each reply on the issue before it acts on it. Each issue also has one status comment that says what was just done and the next step.
+s10x stops only at cards. A card is an issue comment that asks the requester for something, with the label `needs:human` added. Every issue gets a Gate card when build finishes. The optional design stage posts design cards, as `design.md` says. The AI posts an exception card only when it cannot go on by itself. The requester replies in the session, or later with `/s10x:next <n> <reply>` or `s10x next <n> <reply>`. s10x records each reply on the issue before it acts on it. Each issue also has one status comment that says what was just done and the next step.
 
 ## Sub-features
 
@@ -12,6 +12,7 @@ s10x stops only at cards. A card is an issue comment that asks the requester for
 - `reply-exception`: `pick N` picks option N, and `approve` picks the recommended option. Then it removes `needs:human`.
 - `reply-decided`: after a build exception card gets a reply, adds only the picked option to `Decided` in the issue body, and nothing else from the card. On `approve`, that item says that the AI's recommendation was taken.
 - `reply-gate`: only a whole reply of `approve` approves the Gate. Any other text is feedback for build.
+- `reply-design`: hands each reply to a design card to the design stage. `approve` takes the recommendation, `pick N` takes option N, and any other text is an answer or feedback.
 - `reply-question`: when the requester types a question instead of a reply, answers it and keeps waiting.
 - `status-comment`: each issue has exactly one status comment, edited in place. It says what was just done, the next step, and whether the requester is needed.
 

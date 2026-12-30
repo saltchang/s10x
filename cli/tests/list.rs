@@ -123,6 +123,16 @@ fn filters_by_names() {
 }
 
 #[test]
+fn lists_and_filters_the_design_stage() {
+    let t = T::new();
+    let open = format!("{OPEN}7\thttps://x/7\tstage:designing\tSeven\n");
+    fs::write(t.root.join("open"), open).unwrap();
+    let (ok, out) = t.s10x(&["-s", "db"]);
+    assert!(ok, "{out}");
+    assert_eq!(out, "🟡 #2 building  waiting for you Two\n   https://x/2\n🎨 #7 designing Seven\n   https://x/7\n🔨 #3 building  Three\n   https://x/3\n");
+}
+
+#[test]
 fn filters_by_letters() {
     let t = T::new();
     let (ok, out) = t.s10x(&["-s", "wn"]);

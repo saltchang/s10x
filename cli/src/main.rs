@@ -45,7 +45,7 @@ use std::{path::PathBuf, process::exit};
 
 #[derive(Parser)]
 #[command(
-    about = "s10x: run GitHub issues through build and ship",
+    about = "s10x: run GitHub issues through design, build and ship",
     arg_required_else_help = true,
     args_conflicts_with_subcommands = true
 )]
@@ -113,7 +113,7 @@ enum Cmd {
     },
     /// List the repo's issues by s10x status
     #[command(
-        after_help = "Statuses: building (b), shipping (i), waiting (w), new (n), closed (c)"
+        after_help = "Statuses: designing (d), building (b), shipping (i), waiting (w), new (n), closed (c)"
     )]
     List {
         /// Comma-separated status names

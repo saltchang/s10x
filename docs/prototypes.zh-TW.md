@@ -2,7 +2,7 @@
 
 [English](prototypes.md)
 
-prototype 呈現規劃中的功能的外觀與行為，可以有一個或多個方案供比較。它放在產品 repo 根目錄的 `prototypes/`。`s10x protozero` 在瀏覽器中顯示它。頁面不使用 Protozero 的任何東西，Protozero 對頁面的了解也只限於這份文件的內容。
+prototype 呈現規劃中的功能的外觀與行為，可以有一個或多個方案供比較。它放在產品 repo 根目錄的 `prototypes/`。`s10x protozero` 在瀏覽器中顯示它。s10x 的[設計階段](features/design.md)製作 prototype，產品有了這些頁面後就刪除它。頁面不使用 Protozero 的任何東西，Protozero 對頁面的了解也只限於這份文件的內容。
 
 ```sh
 s10x protozero          # 預覽，印出網址

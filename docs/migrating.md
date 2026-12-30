@@ -33,13 +33,23 @@ A coding agent reads this document. `s10x update` lists the repos whose `## s10x
 12. Commit, then push to `s10x/init-<id>`. The PR init opened carries these commits.
 13. Write a short report for each repo: what changed, what was left and why.
 
+## Move the screen design to the design stage
+
+Follow this section when a `## s10x: build` section in `AGENTS.md` mentions a screen design, or when `AGENTS.md` sets where the Gate card links to one.
+
+In the old version, build made a static screen design without waiting for approval. In the new version, the optional design stage makes a prototype in `prototypes/`, and the requester approves it before development. Each instruction in the repo that asks for a design now starts this stage.
+
+1. Move the instructions that say which changes need a design to a `## s10x: design` section.
+2. Delete the instructions that set the form of the screen design. [The prototypes folder](prototypes.md) describes the new form.
+3. When an instruction says where to share a design, move it to `## s10x: design` as the way to share the folder that `s10x protozero build` exports.
+
 ## Remove the shape stage and OpenSpec
 
 Follow this section when the `## s10x` section of `AGENTS.md` mentioned shape before init rewrote it.
 
 In the old version, an issue went through the shape stage first. shape wrote the request with OpenSpec in `openspec/changes/<change>/proposal.md` on branch `s10x/<n>`. shape then posted a Gate 1 card and waited for approval. The small flow skipped Gate 1. build posted a Gate 2 card at its end.
 
-In the new version, an issue goes only through build and ship. The card build posts at its end is the Gate card. build reads the completion conditions from `## Completion conditions` in the issue body. Acceptance scenarios live in `docs/features/`. The first build of the new flow creates this directory.
+In the new version, an issue goes through build and ship, with an optional design stage before build. The card build posts at its end is the Gate card. build reads the completion conditions from `## Completion conditions` in the issue body. Acceptance scenarios live in `docs/features/`. The first build of the new flow creates this directory.
 
 ### The `openspec/` directory
 

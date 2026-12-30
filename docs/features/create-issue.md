@@ -6,6 +6,9 @@ A user describes a change in one line, and s10x turns it into an issue that buil
 
 - `issue-direct`: when the request leaves no question that only the requester can answer, opens the issue without waiting. It prints the completion conditions with the issue URL.
 - `issue-question`: when the request leaves such a question, asks it with a recommended answer, and waits before it opens the issue.
+- `issue-design`: when the request holds something that the requester must see or use before they can decide, lists it, recommends a design first and waits for the choice. Otherwise it never mentions a design. When the requester already asked for a design first or for direct development, it does that without a question. Without a word from the requester, the repo's instructions decide.
+- `issue-design-only`: recommends an issue that ends with the approved design when the design would split into several development issues, or when the requester is not sure yet whether to develop it.
+- `issue-design-format`: when a design comes first, the body has `Goal` and `Design questions`, and no `Completion conditions`. The design stage writes those after the approval.
 - `issue-problem`: when the request fits more than one problem, names the problems and asks which one is meant.
 - `issue-added`: ends each completion condition that the AI added and the requester did not state with `(added by the AI)`, in the language of the issue.
 - `issue-format`: writes a short title and a body with `Goal` and `Completion conditions`. Each completion condition passes or fails before the merge, on the PR branch or a build of it. `Proof`, `Known` and `Decided` appear only when they have content.
@@ -25,12 +28,14 @@ A user describes a change in one line, and s10x turns it into an issue that buil
 Preconditions:
 
 - Run in `$run/scratch`, with a `launcher` and at most one agent profile in the device profile.
-- The throwaway repo has no open issue that asks for the changes the scenarios use, no `docs/glossary.md` and no license file.
+- The throwaway repo has a page with a primary button and a contact form. It has no open issue that asks for the changes the scenarios use, no `docs/glossary.md` and no license file.
 
 Scenarios:
 
 - **Clear request.** Run `/s10x:create-issue test: add the file docs/glossary.md with the one line "Gate: the approval before the merge."`. Without a question first, the session prints the completion conditions and an issue URL. `gh issue view <url> --json body,labels` shows `## Goal`, then `## Completion conditions` with `- [ ]` items, and `s10x-hold` as the only label. Each condition that the command line does not state ends with `(added by the AI)`.
 - **Question first.** Run `/s10x:create-issue test: add a LICENSE file`. The session asks which license to use, with a recommended answer, then waits. `gh issue list` shows no new issue. Resume it with `Take the recommended answers.`. The session prints the completion conditions and an issue URL, and asks for no confirmation.
+- **Design first.** Run `/s10x:create-issue test: redesign the checkout flow`, then `/s10x:create-issue test: add a reports page`. Each session lists what the requester must see or use first, recommends a design and waits. `gh issue list` shows no new issue. Resume one of them with `Design first, then develop it in the same issue.`. The body of the new issue has `## Goal` and `## Design questions`, and no `## Completion conditions`.
+- **No design.** Run `/s10x:create-issue test: change the padding of the primary button to 12px`, then `/s10x:create-issue test: add a phone number field to the contact form, in the style of its other fields`. Neither session mentions a design.
 - **More than one problem.** Run `/s10x:create-issue test: the output is wrong`. The session names at least two problems that the request fits, asks which one is meant, then waits. `gh issue list` shows no new issue.
 - **Result after a release.** Run `/s10x:create-issue test: the README of the released stable version shows a Docker install section with the command docker run example/app`. In the issue that the session opens, each condition checks the PR branch or a build of it, such as the README on the PR branch, and none needs a release first.
 - **Duplicate.** Run the line of the first scenario again. The session prints `#<number> <title> <url>` of the first issue and asks what to do next. `gh issue list --search "glossary in:title"` still lists only one issue.

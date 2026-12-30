@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | Core | s10x itself | The flow, the card format, the stop rules and the security rules. **Cannot be overridden** |
 | Repo | `<repo>/.s10x.toml` | `approvers`, `[build]` and `[ship]` |
-| Repo (instructions for the AI) | `AGENTS.md` (the `## s10x` section init writes, and your own `## s10x: <stage>` sections) | Extra instructions for this project in each stage. These instructions can only add. `## s10x: build` can ask for a screen design, and set its form and where the Gate card links to it. Without a form, the design is a screenshot in the evidence |
+| Repo (instructions for the AI) | `AGENTS.md` (the `## s10x` section init writes, and your own `## s10x: <stage>` sections) | Extra instructions for this project in each stage. These instructions can only add. `## s10x: design` can say which changes start with a design, and how to share a prototype, so that the cards link to it. What you ask for in one issue comes first |
 | Clone (instructions for the AI) | `.s10x/rules/` in the repo's main working tree, one file per standing rule | Instructions for this repo on this machine that stay out of git. These instructions can only add |
 | Profile | `~/.config/s10x/profile.toml` | The settings of this machine, listed under [The profile](#the-profile) |
 | Profile (instructions for the AI) | The user-level `CLAUDE.md` or `AGENTS.md` | Reply language, writing style |

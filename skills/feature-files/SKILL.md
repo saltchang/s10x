@@ -6,7 +6,7 @@ user-invocable: false
 
 Bring the feature files under `docs/features/` in line with the app on the current branch. Run the `s10x:writing` skill and follow it.
 
-A feature is behaviour of the product that the repo builds. A user reaches it only by running or opening that product. A file that only the repo's contributors read is not a feature. Examples are a design document, a contribution guide and CI configuration.
+A feature is behaviour of the product that the repo builds. A user reaches it only by running or opening that product. A file that only the repo's contributors read is not a feature. Examples are a prototype in `prototypes/`, a design document, a contribution guide and CI configuration.
 
 A feature file describes one feature from the user's side, so that a later change can run its scenarios again. It leaves out how the code works.
 

@@ -33,13 +33,23 @@
 12. commit，再 push 到 `s10x/init-<id>`。init 開的 PR 會帶上這些 commit。
 13. 為每個 repo 寫一段簡短的報告：改了什麼，留下什麼與原因。
 
+## 把畫面設計移到設計階段
+
+`AGENTS.md` 的 `## s10x: build` 段落提到畫面設計，或 `AGENTS.md` 指定 Gate 卡連到設計的位置時，照這一節做。
+
+舊版的 build 製作靜態的畫面設計，不等待核准。新版由選用的設計階段在 `prototypes/` 製作 prototype，需求者核准後才開發。repo 裡每一條要求設計的指示，現在都會啟動這個階段。
+
+1. 把說明哪些變更需要設計的指示移到 `## s10x: design` 段落。
+2. 刪除指定畫面設計形式的指示。[prototypes 資料夾](prototypes.zh-TW.md)說明新的形式。
+3. 有指示說明在哪裡分享設計時，把它移到 `## s10x: design`，寫成分享 `s10x protozero build` 匯出的資料夾的方式。
+
 ## 拿掉 shape 階段與 OpenSpec
 
 init 改寫之前，`AGENTS.md` 的 `## s10x` 段落寫著 shape 時，照這一節做。
 
 舊版的 issue 先經過 shape 階段。shape 用 OpenSpec 在 branch `s10x/<n>` 的 `openspec/changes/<change>/proposal.md` 寫需求。shape 接著貼 Gate 1 卡等核准。small flow 跳過 Gate 1。build 結束時貼 Gate 2 卡。
 
-新版的 issue 只經過 build 與 ship。build 結束時貼的卡叫 Gate 卡。build 從 issue body 的 `## Completion conditions` 讀完成條件。驗收情境寫在 `docs/features/`。新流程的第一次 build 建立這個目錄。
+新版的 issue 經過 build 與 ship，build 之前有選用的設計階段。build 結束時貼的卡叫 Gate 卡。build 從 issue body 的 `## Completion conditions` 讀完成條件。驗收情境寫在 `docs/features/`。新流程的第一次 build 建立這個目錄。
 
 ### `openspec/` 目錄
 

@@ -1,6 +1,6 @@
 {
   "name": "s10x",
-  "description": "Lightweight AI development workflow for Claude Code and GitHub: each issue moves through build and ship, and the AI stops only at cards that need you",
+  "description": "Lightweight AI development workflow for Claude Code and GitHub: each issue moves through an optional design stage, build and ship, and the AI stops only at cards that need you",
   "license": "MIT",
   "repository": "https://github.com/saltchang/s10x",
   "homepage": "https://github.com/saltchang/s10x"

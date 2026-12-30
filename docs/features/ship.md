@@ -5,6 +5,7 @@ After the requester approves the Gate card, ship takes the change to production.
 ## Sub-features
 
 - `ship-approve`: starts when the requester replies `approve` to the Gate card.
+- `ship-design-only`: for an issue that ends with an approved design, takes the approval of the design in place of a Gate card, and the commit that the issue records as the approved commit. It runs no release, deploy or smoke test when the pull request changes only `prototypes/`. Going back means the design stage. At the end, it lists the suggested development issues, as `design-only` in `design.md` says.
 - `ship-guard`: stops without changing anything when any of these holds:
   - the issue is closed;
   - there is no pull request from `s10x/<n>`;

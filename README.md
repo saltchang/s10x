@@ -2,9 +2,9 @@
 
 [繁體中文](README.zh-TW.md)
 
-s10x is a lightweight AI development workflow for Claude Code and GitHub. You open an issue, and the AI builds it, verifies it on the running app and ships it, with no spec written first. The AI stops only at cards on the issue that need you: one Gate card to accept the result, and an exception card when it cannot decide on its own. The issue holds all state, so the work can go on from any session or machine.
+s10x is a lightweight AI development workflow for Claude Code and GitHub. You open an issue, and the AI builds it, verifies it on the running app and ships it, with no spec written first. The AI stops only at cards on the issue that need you: one Gate card to accept the result, and an exception card when it cannot decide on its own. When you must see a screen or a flow before you can decide, an optional design stage first gives you a prototype to use and approve. The issue holds all state, so the work can go on from any session or machine.
 
-**Status:** s10x is in early development, before version 1.0. It supports Claude Code and GitHub only. Commands, skills and the card format can change between versions. `s10x next` runs only issues an approver opened, and on those issues, build and ship read only what approvers wrote. The AI session uses your own GitHub account, so a prompt injection that reaches the AI can act as you: see "Known limits" in [docs/decisions.md](docs/decisions.md#known-limits).
+**Status:** s10x is in early development, before version 1.0. It supports Claude Code and GitHub only. Commands, skills and the card format can change between versions. `s10x next` runs only issues an approver opened, and on those issues, every stage reads only what approvers wrote. The AI session uses your own GitHub account, so a prompt injection that reaches the AI can act as you: see "Known limits" in [docs/decisions.md](docs/decisions.md#known-limits).
 
 The name: "Scale Everything 10×" sounds cool, but really, I just wanted to put my name and 10x together.
 
@@ -37,8 +37,10 @@ To develop s10x, load your clone instead with `claude --plugin-dir <path to your
 ## Usage
 
 1. Open an issue with `/s10x:create-issue <what you want>`. To open it and start it in one step, run `/s10x:create-issue-and-start <what you want>` instead. It opens the issue, then runs `s10x next <issue number>` for you, so it needs the `s10x` CLI.
-2. Run `/s10x:next <issue number>` to start the issue or carry on with it. It runs the stage the issue is in.
-3. When a card needs you, reply in the session with `approve`, `pick <N>` on an exception card, or your feedback, in any language. You can ask questions first. When you come back later, put the reply after the command, as in `/s10x:next 42 approve`. Comments on the issue never count as a reply.
+2. Run `/s10x:next <issue number>` to start the issue or carry on with it. It runs the stage the issue is in: design, build or ship.
+3. When a card needs you, reply in the session with `approve`, `pick <N>` on an exception card, or your feedback, in any language. `pick <N>` also works on a design card with options. You can ask questions first. When you come back later, put the reply after the command, as in `/s10x:next 42 approve`. Comments on the issue never count as a reply.
+
+The design stage is optional. When a request holds something you must see or use before you can decide, such as a new page or another order of steps, `/s10x:create-issue` recommends a design first. You choose. To start the stage yourself, run `/s10x:design <issue number>`, or ask for a few versions to choose from while the issue is in build or at its Gate. The stage makes a prototype in `prototypes/` and asks with cards only about what is still open: the problem, the direction, the look and the details. Each card says how to open the prototype. Once you approve, the issue records the approved commit. Build then follows the design and asks before it deviates from it, and the Gate card lists each difference that is left. An issue can also end with the approved design. Ship then merges the prototype and lists the development issues it suggests.
 
 When a session gets messy, run `/s10x:handoff <issue number>`. It commits and pushes the work, then runs `s10x handoff`. With a launcher in the profile, `s10x handoff` starts a new session running `/s10x:next`. Once that session takes over, the plugin's Stop hook ends the old one at the end of its turn. In that case, the handoff note names the new session. When no session can start, or the new one does not take over within 60 seconds, `s10x handoff` ends the new session. In that case, the old session keeps running. Its handoff note ends in a command to paste after `/clear` instead. After Claude Code compacts the session, s10x also hands off on its own. If the auto-compaction threshold is close to the context a new session uses to read the issue and its branch, handoffs come often and cost about as many tokens as the work itself.
 
@@ -81,7 +83,7 @@ Before you run `s10x next` in a clone for the first time, run `s10x init` there.
 It then shows every change it will make and asks once:
 
 - When the repo has no `.s10x.toml`, it creates one. It fills in the `release`, `deploy` and `rollback` workflows it finds, and the `lint` and `smoke` that the `s10x:setup` skill proposes. The other keys are commented examples. When the repo has one, it keeps it as it is. To check it later, run `/s10x:setup` in Claude Code.
-- It creates whichever of the labels `stage:building`, `stage:shipping`, `stage:shipped` and `needs:human` are missing.
+- It creates whichever of the labels `stage:designing`, `stage:building`, `stage:shipping`, `stage:shipped` and `needs:human` are missing.
 - It adds or updates the `## s10x` section of `AGENTS.md` and leaves the rest of the file alone, including your own `## s10x: <stage>` sections. When the repo has no `CLAUDE.md`, it creates one holding `@AGENTS.md`.
 - It adds `.worktrees/`, `.s10x/evidence/` and `.s10x/rules/` to the clone's local exclude list.
 - It writes a git `pre-push` hook that scans the commits of each push with gitleaks. It keeps a `pre-push` hook that is already there, and the new hook runs it after the scan. When `core.hooksPath` is set, it writes no hook, and `s10x doctor` gives the line to add to your own.
@@ -102,8 +104,8 @@ launcher = "env -u ZMX_SESSION zmx attach {session} {command} --remote-control <
 Each session has two names. `{session}` is the launcher's name, `<repo>-<issue number>-<timestamp>`. It never changes. `attach` uses it. The display name is `<repo>-<issue number>-<state>`, as in `s10x-42-building`. s10x sets it with Claude Code's `--name`, so Claude Code shows it. When `--remote-control` has no name of its own, the session list on claude.ai shows it too. With `--remote-control {session}`, that list may show the launcher's name until the first rename. The state is the first of these that applies:
 
 - `closed`: the issue is closed.
-- `WAIT-gate` or `WAIT-exception`: the issue waits for your reply to its latest card, and the session did not start with a reply.
-- `building` or `shipping`: the issue's stage. When it has none, the state is `building`. With `send`, a session shows `shipped` once shipping finishes.
+- `WAIT-design`, `WAIT-gate` or `WAIT-exception`: the issue waits for your reply to its latest card, and the session did not start with a reply.
+- `designing`, `building` or `shipping`: the issue's stage. When it has none, the state is `designing` while its body has `Design questions`, and `building` otherwise. With `send`, a session shows `shipped` once shipping finishes.
 
 The orchestrator session of a run, described below, has its own two names. The launcher's name is `<repo>-<board number>-orch-<timestamp>`, as in `s10x-74-orch-tqfye5`. The display name is `<repo>-<board number>-orch`, as in `s10x-74-orch`. It has no state.
 
@@ -133,6 +135,7 @@ send = "zmx send \"${ZMX_SESSION:?}\""
 
 | Status | Letter | Lists |
 | --- | --- | --- |
+| `designing` | `d` | open issues with `stage:designing` |
 | `building` | `b` | open issues with `stage:building` |
 | `shipping` | `i` | open issues with `stage:shipping` |
 | `waiting` | `w` | open issues with `needs:human` |
@@ -211,7 +214,7 @@ fix = "Restart the test database."
 
 - Outcome: `done`, `unfinished` (closed without shipping), `not started` (never had a `stage:` label) or `in progress` (open and started), with the stage the issue stopped in.
 - The time in each stage, the time waiting for you with `needs:human`, and the total time from opening the issue.
-- Gate rounds sent back, exception cards by stage, ship sent back to building, and the number of cards.
+- Gate rounds sent back, exception cards by stage, ship sent back to design or build, and the number of cards.
 - `defect after ship`: within 14 days after a done issue closed, a commit on the default branch reverted its PR, the `rollback` workflow in `.s10x.toml` ran after its PR merged, or an approver opened an issue titled `fix...` that mentions it.
 
 `s10x metrics --json` prints the same data as one JSON object.

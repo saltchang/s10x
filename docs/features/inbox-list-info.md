@@ -4,8 +4,8 @@ Three commands show how issues are going without opening GitHub. `s10x list` lis
 
 ## Sub-features
 
-- `list-status`: prints one line for each open issue, with an icon, the number, the state and the title, and the URL on the next line. The state is `building`, `shipping` or `new`. When a card waits, `waiting for you` follows the state.
-- `list-filter`: keeps only the states that `--status` or the letters of `-s` name. The letters are `b` building, `i` shipping, `w` waiting, `n` new and `c` closed. Closed adds the last 30 closed issues.
+- `list-status`: prints one line for each open issue, with an icon, the number, the state and the title, and the URL on the next line. The state is `designing`, `building`, `shipping` or `new`. When a card waits, `waiting for you` follows the state.
+- `list-filter`: keeps only the states that `--status` or the letters of `-s` name. The letters are `d` designing, `b` building, `i` shipping, `w` waiting, `n` new and `c` closed. Closed adds the last 30 closed issues.
 - `info-detail`: prints the issue's title, URL, stage, status comment, worktree, pull request, the card waiting for a reply, and the attach command of a running session that s10x started.
 - `inbox-waiting`: lists under `Waiting for you (<count>)` the issues that wait for you, and the new issues that triage judged not ready to start. An issue waits for you when any of these holds:
   - a card waits for a reply;
@@ -36,6 +36,7 @@ Scenarios:
 
 - **List.** Run `s10x list`. The output has the line `🟡 #<n> building waiting for you <title>`, with the issue's URL on the next line.
 - **Filter.** `s10x list --status waiting` has the line for `<n>`. `s10x list -s n` does not have it. `s10x list -s x` exits with `2`, and standard error has `unknown status: x`.
+- **Design stage.** Run `s10x _stage <d> designing` for another open test issue `<d>`. `s10x list -s d` has the line `🎨 #<d> designing <title>`. `s10x info <d>` has `stage: designing`. `s10x inbox` lists `<d>` with `designing`.
 - **Details.** Run `s10x info <n>`. The output starts with `#<n> <title>`, then the URL, then `stage: building`. It has the line `card waiting for a reply:` followed by the card's first line, with the card's URL on the next line.
 - **Inbox.** Run `s10x inbox`. The output starts with `Waiting for you (`. Below it is the line `<owner>/<repo> #<n> <title> | building | card waits for your reply | waited <time>`. After the waiting items comes a line that starts with `In progress (`.
 - **Ended orchestrator.** Run `s10x inbox`. Under `Waiting for you` is the line `<owner>/<repo> #<b> <title> | run | the orchestrator session ended while the run is open | waited <time>`, with the board's URL on the next line. Close issue `<b>` and run `s10x inbox` again. The output has no line for `#<b>`.

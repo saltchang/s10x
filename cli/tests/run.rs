@@ -1488,6 +1488,33 @@ fn without_an_authorization_every_card_waits_for_the_requester_and_the_run_stays
 }
 
 #[test]
+fn no_authorization_covers_a_card_of_the_design_stage() {
+    let mut h = H::new();
+    let i = h.add(issue(
+        12,
+        "Twelve",
+        "o",
+        &["stage:designing", "needs:human"],
+    ));
+    let body = "🔴 Needs you\n<!-- s10x-card stage=design -->";
+    comment(i, 7, "o", OLD, body);
+    let auth = h.file("auth.toml", "reply = [\"gate\", \"exception\"]\n");
+    h.start(&["--authorization", &auth], &[12]);
+    assert_eq!(
+        h.wait(),
+        "#12: waits for the requester: design card https://github.com/o/r/issues/1#issuecomment-7, outside the authorization | next: nothing; the run stays open\n"
+    );
+    let grounds = h.file("grounds.md", "The plan is good.");
+    let (ok, out) = h.s10x(&["_run", "reply", "12", &grounds, "approve"]);
+    assert!(!ok && out.contains("does not cover design cards"), "{out}");
+    assert!(h.posted("comment_12").is_empty());
+
+    comment(h.get(12), 9, "o", NEW, "pick 1\n\n<!-- s10x-reply -->");
+    let (_, out) = h.s10x(&["board"]);
+    assert!(out.contains("#12 Twelve | in progress: designing"), "{out}");
+}
+
+#[test]
 fn replies_to_a_card_within_the_authorization_and_records_the_grounds_on_the_issue() {
     let mut h = H::new();
     let i = h.add(issue(12, "Twelve", "o", &["stage:building", "needs:human"]));

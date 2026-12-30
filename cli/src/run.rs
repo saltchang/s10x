@@ -35,6 +35,8 @@ const REPLY_LINE: &str = "- The orchestrator may reply to: ";
 pub(crate) const DEFAULT_AUTHORIZATION: &str = ".config/s10x/authorization.toml";
 /// The kinds of card s10x has, which `reply` in the authorization may list.
 const KINDS: [&str; 2] = ["gate", "exception"];
+/// The kind of every card of the design stage. No authorization can list it, because only the requester decides about a design.
+const DESIGN: &str = "design";
 const INTERVAL: Duration = Duration::from_secs(60);
 
 const COMMENT: &str = "databaseId url author { login } body createdAt updatedAt userContentEdits(first: 100) { nodes { editor { login } } }";
@@ -666,8 +668,13 @@ impl Run {
             .rev()
             .find_map(|c| c.body.trim_end().strip_suffix(issue_ops::REPLY))
             .map(|reply| reply.trim().to_string());
-        // Only the exception card template starts with 🔴.
-        let kind = KINDS[c.body.trim_start().starts_with('🔴') as usize];
+        let design = format!("{} stage=design ", issue_ops::CARD);
+        let kind = if c.body.lines().any(|l| l.starts_with(&design)) {
+            DESIGN
+        } else {
+            // Only the exception card template starts with 🔴.
+            KINDS[c.body.trim_start().starts_with('🔴') as usize]
+        };
         let handled = match (record("leave"), record("reply"), replied) {
             (_, by, Some(reply)) => Handled::Replied {
                 by_orchestrator: by.is_some(),
@@ -738,7 +745,10 @@ impl Run {
             }
         }
         let working = State::Working {
-            stage: ["building", "shipping"][i.has("stage:shipping") as usize],
+            stage: ["designing", "shipping"]
+                .into_iter()
+                .find(|s| i.has(&format!("stage:{s}")))
+                .unwrap_or("building"),
             replied: replied == Some(true),
         };
         if replied.is_some() || i.labels.iter().any(|l| l.starts_with("stage:")) {

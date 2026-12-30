@@ -33,25 +33,29 @@ Paths in this section are relative to the repo's main working tree, even when yo
    - Merge `origin/<default>` into `s10x/<n>` and resolve the conflicts. Commit and push with the `s10x:post` skill.
 6. Continue by the reply:
    - When the last card is an exception card from this skill, read the reply by the `s10x:post` skill's rules. Under `Decided` in the issue body, record only what the requester decided, in the words of the option the reply picks or of the reply. After `approve`, write that the requester took the AI's recommendation.
+   - When the requester picks the design stage, or the reply asks for a design or for versions to choose from, run the `s10x:design` skill with `<n> <reply>` instead of the rest of this skill. Never ask whether to switch.
    - In every other case, the reply is feedback. When it is unclear, post an exception card whose options are readings of it. Otherwise apply it on the same branch as section 3 says, then go on to section 4.
    - With no reply, read the commits on `s10x/<n>` and the next step in the status comment. With no commit, continue from section 2. With every completion condition done, continue from section 4. Otherwise continue section 3 from the first completion condition not done.
 
 ## 2. Understand the request
 
 1. Read the issue and the code and docs it touches. State in your own words, in one sentence, the requester's goal and the problem it solves. State also the smallest change that meets the goal. Write both as what was just done in the status comment.
-2. When the issue body has `Completion conditions`, never change them, and go on to section 3.
-3. Otherwise write them into the issue body with the `s10x:post` skill, as the `s10x:create-issue` skill's template says. Keep every fact the body states. Then run the `s10x:sharpen` skill with `<n>`.
-4. When it returns questions, post an exception card. Its risk lists each question with the recommended answer and a one-sentence reason. Its only option is taking every recommended answer. Any other reply answers the questions. With no question, go on without waiting.
+2. When the issue body or the repo's instructions ask for a design before development, run the `s10x:design` skill with `<n>` instead of the rest of this skill. Leave this step out when the body has `Approved design`, or when `Decided` says to develop directly.
+3. When the issue body has `Completion conditions`, never change them, and go on to section 3.
+4. Otherwise write them into the issue body with the `s10x:post` skill, as the `s10x:create-issue` skill's template says. Keep every fact the body states. Then run the `s10x:sharpen` skill with `<n>`.
+5. When it returns questions, post an exception card. Its risk lists each question with the recommended answer and a one-sentence reason. Its only option is taking every recommended answer. Any other reply answers the questions. With no question, go on without waiting.
+6. When the `s10x:sharpen` skill returns design questions, or you find one later as that skill defines it, post an exception card that lists them. Its options are the design stage first, or developing directly. Put the questions of step 5 on the same card. After the requester picks developing directly, never ask again.
 
 ## 3. Implement
 
 Make the smallest change that meets the completion conditions. Mark each deliberate simplification that may need work later with a `shortcut:` comment that states its limit.
 
-Make a screen design only when the issue or the feedback asks for one, or when the repo's instructions under `## s10x: build` ask for one. Instructions that only set the form of a design do not ask for one. When this issue already has a screen design, feedback that changes the screen also changes the design. Otherwise go straight to the production code. A screen is a GUI, or a terminal program that redraws the whole screen. The screen design shows each screen that the issue adds or changes, with made-up data.
+When the issue body has `Approved design`, the change follows it:
 
-1. Make the screen design in the form those instructions set. When they set no form, make one static page and save a screenshot of the whole page as `.s10x/evidence/<n>/design.png`.
-2. Commit the screen design before any production code. Go on without waiting for approval.
-3. Write the production code in its own files. When you made a static page, delete it in a later commit, before section 4.
+1. Open the design as that section says. It is the standard for the screens, the flow, the states, the look and the text. Its code and its made-up data are not. Work on the pages the section names, or on all of them.
+2. Before you write code, look at the same pages of the product, and at what changed in them on `origin/<default>` since the approved commit left it. When a change contradicts the design, post an exception card that lists each conflict. Its options are following the design, keeping the change of the product, or going back to the design stage.
+3. Never deviate from the design on your own. When you need to, post an exception card with the deviation and its reason. Its options are the deviation, following the design, or going back to the design stage. Feedback of the requester that changes the design is an agreed deviation. Record each agreed deviation under `Decided` in the issue body.
+4. Once the pages work, delete them from `prototypes/` with their entries in `site.json`. Then delete each plan without pages, and each component and file that no page left uses. When `prototypes/` still holds a plan, `s10x protozero check` must pass.
 
 When the change adds or changes a type, a function signature or a module boundary, design it before you write code:
 
@@ -86,7 +90,7 @@ Commit when you see fit. Write `Refs #<n>` in each commit message, and the compl
    - Otherwise fix the errors this change causes: those the same command does not report on `origin/<default>`. Run it there in a temporary detached worktree, then remove the worktree. Unless the issue asks for it, never loosen lint: change no lint command, script or config, and add no rule-disabling comment or marker.
    - When only errors the default branch also reports are left, post an exception card. Its options are fixing them too, or leaving them and going on. Recommend the latter. After the requester leaves them, post no such card again while only such errors are left.
 5. Commit and push with the `s10x:post` skill. Run the `s10x:review` skill. When it returns a new verification report, post it with the `s10x:post` skill.
-6. When the review returns blocking problems, fix them, and fix the same problem wherever else the change has it. Then return to step 4. Never open an issue.
+6. When the review returns blocking problems, fix them, and fix the same problem wherever else the change has it. In the same round, fix each difference from the approved design. When the first review returns only such differences, fix them too. Then return to step 4. A difference that a later review returns alone goes on the Gate card. Never open an issue.
 7. Run the `s10x:delivery-report` skill.
 
 ## 5. Sync and post the Gate card
@@ -94,7 +98,7 @@ Commit when you see fit. Write `Refs #<n>` in each commit message, and the compl
 1. Run `git fetch origin`. When `s10x/<n>` lacks a commit of `origin/<default>`, merge `origin/<default>` into it. When the merge has conflicts, resolve them, commit and return to step 4 of section 4.
 2. Push with the `s10x:post` skill, then mark the PR ready for review. When the repo has CI, wait for the checks as that skill says. When every check passes and the verification report names tests left to CI, make the delivery report link to the CI run on the PR head that ran them. When you edited the PR description for that, wait for the checks again. When a check fails, wait until the other checks finish, then fix every failed one. When the fixes, or another session's commit that you added, change a file, return to step 4 of section 4. When they only rewrite commits, do this step again. When you cannot fix a check, or the time runs out, post an exception card. It has what the command printed and the link of each failed check. Its only option is waiting for the checks again.
 3. Run `git fetch origin` again. When `origin/<default>` has a new commit, return to step 1.
-4. Post the card with the `s10x:post` skill. In the session, give the PR URL instead of the comment URL. The screen design's link is the one the repo's instructions set. When they set no link, it is the image URL of `design.png` in the PR description. When there is no `design.png`, it is the design file's URL at the PR head commit.
+4. Post the card with the `s10x:post` skill. In the session, give the PR URL instead of the comment URL.
 
 Card template:
 
@@ -106,7 +110,7 @@ Not tested (<number>). Approving accepts them as not tested:   (only when the ve
 ⚠️ This repo has no CI. Approving also agrees to merge without CI   (only when the repo has no CI, as the `s10x:post` skill defines it)
 Goal as the AI understands it: <one sentence on the requester's goal and the problem it solves>
 Next step: open the delivery report and check each change with its evidence: [delivery report](<PR URL>)
-Screen design: [screen design](<link>)   (only when you made a screen design for this issue)
+Differences from the approved design: <one per line, or "none">   (only when the issue has an approved design)
 Please check:
 - [ ] Completion conditions are met:
   - <one line per completion condition that is neither not tested nor a test after the release, with its result on the app>
