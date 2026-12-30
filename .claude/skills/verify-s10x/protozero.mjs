@@ -1,6 +1,6 @@
 // Drives `s10x protozero` in a headless browser, on a copy of examples/prototypes. Run it from the root of the checkout:
-// node .claude/skills/verify-s10x/protozero.mjs <run dir> <evidence dir>
-// It prints one line per check and exits with 1 when one fails. SKILL.md says how to install the browser and playwright-core.
+// node .claude/skills/verify-s10x/protozero.mjs <run dir> <evidence dir> [web|terminal]
+// It prints one line per check and exits with 1 when one fails. SKILL.md says how to install the browsers and playwright-core.
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
@@ -8,9 +8,11 @@ import { createRequire } from "node:module";
 import path from "node:path";
 
 const tools = path.resolve("cli/target/verify-tools");
-const { chromium } = createRequire(`${tools}/`)("playwright-core");
+process.env.PLAYWRIGHT_BROWSERS_PATH ??= `${tools}/browsers`;
+const { chromium, webkit } = createRequire(`${tools}/`)("playwright-core");
 const s10x = path.resolve("cli/target/debug/s10x");
-const [run, evidence] = process.argv.slice(2).map((d) => path.resolve(d));
+const [run, evidence] = process.argv.slice(2, 4).map((d) => path.resolve(d));
+const part = process.argv[4];
 fs.mkdirSync(evidence, { recursive: true });
 
 let failed = 0;
@@ -40,13 +42,17 @@ try {
   });
   const out = execFileSync(s10x, ["protozero", "build"], { cwd: repo, encoding: "utf8" }).trim();
   check("build leaves git status clean", git("status", "--porcelain"), "");
-  await Promise.all([
-    drive(address, "preview"),
-    drive(await serveFolder(out, false), "export"),
-    drive(await serveFolder(out, true), "export-sandbox"),
-  ]);
-  await shots(address);
-  await edits(address);
+  const [folder, sandbox] = [await serveFolder(out, false), await serveFolder(out, true)];
+  if (part !== "terminal") {
+    await Promise.all([drive(address, "preview"), drive(folder, "export"), drive(sandbox, "export-sandbox")]);
+    await shots(address);
+    await edits(address);
+  }
+  if (part !== "web") {
+    const want = { ...texts(80, 24), ...texts(120, 40) };
+    await Promise.all([terminal(address, "terminal", want), terminal(folder, "terminal-export", want), terminal(sandbox, "terminal-sandbox", want)]);
+    await Promise.all([terminal(address, "terminal-webkit", want, webkit), terminal(folder, "terminal-webkit-export", want, webkit)]);
+  }
   check("the preview leaves git status clean", git("status", "--porcelain"), "");
 } finally {
   servers.forEach((stop) => stop());
@@ -86,8 +92,8 @@ async function until(name, read, want) {
 }
 
 // Each call has a browser of its own, because a headless browser has one clipboard for all its pages.
-async function open(address, name) {
-  const browser = await chromium.launch({ executablePath: `${tools}/chrome-headless-shell-linux64/chrome-headless-shell` });
+async function open(address, name, engine = chromium) {
+  const browser = await engine.launch(engine === chromium ? { executablePath: `${tools}/chrome-headless-shell-linux64/chrome-headless-shell` } : {});
   const outside = [];
   const errors = [];
   const view = async (width, height, options) => {
@@ -449,6 +455,26 @@ async function drive(address, name) {
   await browser.close();
 }
 
+// The share of pixels that differ, in the whole picture and in each area.
+function compare(page, real, file, areas = []) {
+  return page.evaluate(async ([a, b, areas]) => {
+    const read = async (text) => {
+      const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${text}`)).blob());
+      const context = new OffscreenCanvas(image.width, image.height).getContext("2d");
+      context.drawImage(image, 0, 0);
+      return { size: [image.width, image.height], pixels: (x, y, w, h) => context.getImageData(x, y, w, h).data };
+    };
+    const [one, two] = [await read(a), await read(b)];
+    const share = (...area) => {
+      const [p, q] = [one.pixels(...area), two.pixels(...area)];
+      let count = 0;
+      for (let i = 0; i < p.length; i += 4) if (Math.abs(p[i] - q[i]) + Math.abs(p[i + 1] - q[i + 1]) + Math.abs(p[i + 2] - q[i + 2]) > 60) count++;
+      return (count * 400) / p.length;
+    };
+    return { sizes: [one.size, two.size], all: share(0, 0, ...one.size), areas: areas.map((area) => share(...area)) };
+  }, [real.toString("base64"), fs.readFileSync(file).toString("base64"), areas]);
+}
+
 /** Compares the downloaded pictures with what the browser itself shows. */
 async function shots(address) {
   const { browser, view, check, until, errors } = await open(`${address}#ipad-mini-fixed@100/a/cart?state=full`, "shots");
@@ -476,24 +502,7 @@ async function shots(address) {
   await button("Current screen").click();
   await until("the current screen is one file", async () => names(), ["a-cart-full-ipad-mini-756x1158.png"]);
   await files[0].saveAs(`${evidence}/shots-current.png`);
-  // The share of pixels that differ, in the whole picture and in each area.
-  const compare = (real, file, areas) => page.evaluate(async ([a, b, areas]) => {
-    const read = async (text) => {
-      const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${text}`)).blob());
-      const context = new OffscreenCanvas(image.width, image.height).getContext("2d");
-      context.drawImage(image, 0, 0);
-      return { size: [image.width, image.height], pixels: (x, y, w, h) => context.getImageData(x, y, w, h).data };
-    };
-    const [one, two] = [await read(a), await read(b)];
-    const share = (...area) => {
-      const [p, q] = [one.pixels(...area), two.pixels(...area)];
-      let count = 0;
-      for (let i = 0; i < p.length; i += 4) if (Math.abs(p[i] - q[i]) + Math.abs(p[i + 1] - q[i + 1]) + Math.abs(p[i + 2] - q[i + 2]) > 60) count++;
-      return (count * 400) / p.length;
-    };
-    return { sizes: [one.size, two.size], all: share(0, 0, ...one.size), areas: areas.map((area) => share(...area)) };
-  }, [real.toString("base64"), fs.readFileSync(file).toString("base64"), areas]);
-  const differ = await compare(real, `${evidence}/shots-current.png`, areas);
+  const differ = await compare(page, real, `${evidence}/shots-current.png`, areas);
   check("the picture has two pixels per CSS pixel", differ.sizes, [[1512, 2316], [1512, 2316]]);
   check(`the picture is what the browser shows (${differ.all.toFixed(2)}% differ, ${differ.areas.map((n) => n.toFixed(2)).join("% and ")}% in the button and a link)`, differ.all < 0.5 && differ.areas.every((n) => n < 1));
 
@@ -528,8 +537,237 @@ async function shots(address) {
   await until("the scrolled page is one file", async () => files.length, 1);
   await files[0].saveAs(`${evidence}/shots-scrolled.png`);
   fs.writeFileSync(`${evidence}/shots-scrolled-real.png`, scrolled);
-  const moved = await compare(scrolled, `${evidence}/shots-scrolled.png`, boxes);
+  const moved = await compare(page, scrolled, `${evidence}/shots-scrolled.png`, boxes);
   check(`the picture of a scrolled <body> is what the browser shows (${moved.areas.map((n) => n.toFixed(2)).join("%, ")}% differ around the boxes)`, moved.areas.every((n) => n < 0.1));
+  check("no script error", errors, []);
+  await browser.close();
+}
+
+/** The files that `s10x protozero text` saves at this size, as { "80x24/orders.ship": text }. */
+function texts(cols, rows) {
+  const out = execFileSync(s10x, ["protozero", "text", "--cols", cols, "--rows", rows], { cwd: repo, encoding: "utf8" }).trim();
+  return Object.fromEntries(fs.readdirSync(`${out}/c`).map((f) => [`${cols}x${rows}/${f.replace(/\.txt$/, "")}`, fs.readFileSync(`${out}/c/${f}`, "utf8")]));
+}
+
+/** Runs in a terminal page. Reads the character that shows at the place of each cell, so that the text comes from the screen and not from the document. */
+function readCells() {
+  const [cols, rows] = [innerWidth / 10, Math.max(innerHeight, document.body.scrollHeight) / 20];
+  const grid = Array.from({ length: rows }, () => Array(cols).fill(" "));
+  const range = document.createRange();
+  const texts = document.createTreeWalker(document.getElementById("root"), NodeFilter.SHOW_TEXT);
+  while (texts.nextNode()) {
+    const node = texts.currentNode;
+    let end = 0;
+    for (const char of node.data) {
+      range.setStart(node, end);
+      range.setEnd(node, (end += char.length));
+      const cell = node.parentElement.closest(".cell");
+      const { left, right, top, bottom } = (cell ?? range).getBoundingClientRect();
+      const middle = (top + bottom) / 2;
+      const [x, y] = [Math.round(left / 10), Math.floor((middle + scrollY) / 20)];
+      if (char === "\n" || left === right || x >= cols || y >= rows) continue;
+      // A pane can cover the character. Below the screen nothing can, because only a page without panes scrolls.
+      const covered = middle < innerHeight && [left + 3, right - 3].some((px) => document.elementFromPoint(px, middle) !== node.parentElement);
+      if (covered) continue;
+      grid[y][x] = char;
+      if (cell?.classList.contains("wide")) grid[y][x + 1] = "";
+    }
+  }
+  return grid.map((line) => `${line.join("").trimEnd()}\n`).join("");
+}
+
+/** The terminal pages of plan c. */
+async function terminal(address, name, want, engine) {
+  const { browser, view, paste, outside, errors, check, until } = await open(`${address}#80x24-dark@100/c/orders`, name, engine);
+  const { page, frame } = await view(1700, 1000, { deviceScaleFactor: 2 });
+  const button = (text) => page.getByRole("button", { name: text });
+  const html = frame.locator("html");
+  const size = () => html.evaluate(() => [innerWidth / 10, innerHeight / 20]);
+  const field = (text) => page.getByRole("spinbutton", { name: text });
+  const typed = async () => [+(await field("Columns").inputValue()), +(await field("Rows").inputValue())];
+  const sizes = page.getByLabel("Screen size");
+  const screen = () => html.evaluate(readCells);
+  const line = async (n) => (await screen()).split("\n")[n];
+  const show = (title) => page.getByRole("navigation").getByRole("button", { name: title, exact: true }).click();
+
+  // Sizes and cells.
+  await until("the menu lists the terminal sizes only", () => sizes.locator("option").allInnerTexts(), ["80 × 24", "120 × 40"]);
+  check("a terminal has no landscape and no locked height", [await button(/^Switch to (landscape|portrait)$/).count(), await page.getByLabel("Lock device height").count()], [0, 0]);
+  for (const [title, id, states] of [["Orders, full screen", "orders", ["", "empty", "ship"]], ["shop orders", "list", ["", "terminal", "pipe"]]]) {
+    await show(title);
+    for (const grid of ["80x24", "120x40"]) {
+      await sizes.selectOption(grid);
+      for (const state of states) {
+        await page.getByLabel("State").selectOption(state);
+        const file = `${grid}/${id}${state && `.${state}`}`;
+        // Two states can look the same, so the address tells them apart. The page can be higher than its last line, which the file does not show.
+        await until(`the characters on the screen are those of the text file ${file}`, async () => [await html.evaluate(() => location.search), (await screen()).trimEnd()], [state && `?state=${state}`, want[file].trimEnd()]);
+        const { cells, spread } = await html.evaluate(() => {
+          const rights = [...document.querySelectorAll('[data-pz="Box.list"] > .cell, [data-pz="OrderTable"] .cell')].filter((e) => /[│┐┘┤]/.test(e.textContent)).reduce((rows, e) => {
+            const { left, top } = e.getBoundingClientRect();
+            return rows.set(top, Math.max(left, rows.get(top) ?? 0));
+          }, new Map());
+          return { cells: rights.size, spread: Math.max(...rights.values()) - Math.min(...rights.values()) };
+        });
+        if (state !== "pipe") check(`the right border of ${file} is straight in ${cells} rows (${spread.toFixed(3)} px)`, cells > 15 && spread < 1);
+      }
+    }
+  }
+  await page.getByLabel("State").selectOption("terminal");
+  await until("kana, Hangul and full-width marks take two cells, and lines take one", () => html.evaluate(() => ["ま", "ィ", "유", "茶", "（", "─", "│"].map((c) => {
+    const { left, right } = [...document.querySelectorAll(".cell")].find((e) => e.textContent === c).getBoundingClientRect();
+    return Math.round(right - left);
+  })), [20, 20, 20, 20, 20, 10, 10]);
+
+  // Lines that are printed wrap and scroll. A full screen does not scroll.
+  await sizes.selectOption("80x24");
+  const scrolls = async () => {
+    await html.evaluate(() => scrollTo(0, 0));
+    const { x, y } = await page.locator("iframe").boundingBox();
+    await page.mouse.move(x + 100, y + 100);
+    await page.mouse.wheel(0, 200);
+    await new Promise((r) => setTimeout(r, 300));
+    return html.evaluate(() => scrollY > 0);
+  };
+  check("printed lines scroll", await scrolls());
+  await show("Orders, full screen");
+  await until("the full screen shows", async () => (await line(0)).includes("Orders 訂單 (26)"), true);
+  check("a full screen does not scroll", await scrolls(), false);
+  check("at 80 columns the detail is under the list", [(await line(0)).includes("Detail"), (await line(18)).includes("Detail")], [false, true]);
+  await sizes.selectOption("120x40");
+  await until("at 120 columns the detail is beside the list", async () => (await line(0)).includes("Detail"), true);
+  await field("Columns").fill("100");
+  await field("Rows").fill("30");
+  await until("a typed size applies", size, [100, 30]);
+  check("another size is Custom", await sizes.locator("option:checked").innerText(), "Custom");
+  await field("Columns").fill("5");
+  await until("a size out of range changes nothing", size, [100, 30]);
+  const drag = async (side, dx, dy) => {
+    const { x, y, width, height } = await page.locator(`.grip.${side}`).boundingBox();
+    await page.mouse.move(x + width / 2, y + height / 2);
+    await page.mouse.down();
+    const steps = [];
+    for (let i = 1; i <= 10; i++) {
+      await page.mouse.move(x + width / 2 + (dx * i) / 10, y + height / 2 + (dy * i) / 10);
+      steps.push(...(await size()));
+    }
+    await page.mouse.up();
+    return steps.every(Number.isInteger);
+  };
+  // The page is centred, so its width grows by twice the way of the mouse.
+  check("dragging the right edge gives whole columns on the way", await drag("right", 33, 0));
+  await until("dragging changes the columns", async () => [await size(), await typed()], [[107, 30], [107, 30]]);
+  check("dragging the bottom edge gives whole rows on the way", await drag("bottom", 0, -47));
+  await until("dragging changes the rows", async () => [await size(), await typed()], [[107, 28], [107, 28]]);
+
+  // Keys.
+  await sizes.selectOption("80x24");
+  await until("80 × 24 again", size, [80, 24]);
+  const before = [page.url(), await page.locator("header").innerText()];
+  const active = () => html.evaluate(() => [...document.querySelectorAll("[data-pz^='Box.'].bold")].map((e) => e.dataset.pz));
+  await frame.locator("#root").click({ position: { x: 300, y: 100 }, force: true });
+  const press = async (...keys) => { for (const key of keys) await page.keyboard.press(key); };
+  await press("ArrowDown", "ArrowDown", "ArrowUp");
+  await until("the arrow keys move the selection", () => frame.locator("[data-pz=OrderRows] .inverse").innerText().then((t) => t.trim().slice(0, 4)), "1043");
+  await press("Enter");
+  await until("Enter opens the dialog", () => frame.locator("[data-pz=ShipDialog]").count(), 1);
+  await press("Escape");
+  await until("Esc closes it", () => frame.locator("[data-pz=ShipDialog]").count(), 0);
+  await press("Tab");
+  await until("Tab goes to the other box", active, ["Box.detail"]);
+  await press("s", "a", "m");
+  await until("letters filter the list", async () => [(await line(0)).includes("(5)"), (await line(23)).includes("Filter: sam")], [true, true]);
+  check("the frame did not react to the keys", [page.url(), await page.locator("header").innerText()], before);
+  check("the focus is still in the page", await page.evaluate(() => document.activeElement.tagName), "IFRAME");
+  await page.screenshot({ path: `${evidence}/${name}-keys.png` });
+
+  // Colours.
+  const palette = page.getByLabel("Colours");
+  await page.getByLabel("State").selectOption("ship");
+  await until("the dialog shows", () => frame.locator("[data-pz=ShipDialog]").count(), 1);
+  const names = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"].flatMap((n) => [n, `bright-${n}`]);
+  // The 16 colours as a text and as a background, then the colours of the page itself.
+  const colours = () => html.evaluate((html, names) => {
+    const [text, back] = ["fg", "bg"].map((kind) => names.map((n) => {
+      const el = document.createElement("span");
+      el.className = `${kind}-${n}`;
+      document.body.append(el);
+      const { color, backgroundColor } = getComputedStyle(el);
+      el.remove();
+      return kind === "fg" ? color : backgroundColor;
+    }));
+    const { color, backgroundColor } = getComputedStyle(html);
+    const used = new Set([...document.querySelectorAll("#root *")].flatMap((e) => [getComputedStyle(e).color, getComputedStyle(e).backgroundColor]));
+    return { text, back, used: [...used].filter((c) => ![color, backgroundColor, "rgba(0, 0, 0, 0)"].includes(c)).length, page: [color, backgroundColor] };
+  }, names);
+  const seen = {};
+  for (const id of ["dark", "light", "none"]) {
+    await palette.selectOption(id);
+    await until(`the page gets the palette ${id}`, () => html.getAttribute("data-palette"), id);
+    seen[id] = await colours();
+    await page.screenshot({ path: `${evidence}/${name}-${id}.png` });
+  }
+  for (const id of ["dark", "light"]) {
+    check(`${id} has 16 colours, the same for text and background`, [new Set(seen[id].text).size, JSON.stringify(seen[id].text) === JSON.stringify(seen[id].back), seen[id].used > 2], [16, true, true]);
+  }
+  check("no colour of dark is one of light", seen.dark.text.filter((c) => seen.light.text.includes(c)), []);
+  check("without colours, the page has only its two colours", [new Set(seen.none.text).size, seen.none.used], [1, 0]);
+  check("without colours, bold and inverse still show", await html.evaluate((html) => {
+    const [bold, inverse, own] = [document.querySelector("[data-pz=KeyHelp] .bold"), document.querySelector("[data-pz=OrderRows] .inverse"), html].map((e) => getComputedStyle(e));
+    return [bold.fontWeight, inverse.color === own.backgroundColor, inverse.backgroundColor === own.color];
+  }), ["700", true, true]);
+
+  // Reload.
+  await palette.selectOption("light");
+  await field("Columns").fill("101");
+  await field("Rows").fill("31");
+  await until("the size before the reload", size, [101, 31]);
+  await page.reload();
+  await until("a reload keeps the size, the palette and the state", async () => [await size(), await typed(), await palette.inputValue(), await html.getAttribute("data-palette"), await frame.locator("[data-pz=ShipDialog]").count()], [[101, 31], [101, 31], "light", "light", 1]);
+
+  // Picking and copying.
+  await page.getByLabel("State").selectOption("");
+  await sizes.selectOption("80x24");
+  await until("the list shows for picking", () => frame.locator("[data-pz=ShipDialog]").count(), 0);
+  await button("Select components").click();
+  await frame.getByText("1043").hover();
+  await until("the mouse shows the ID of the component", () => frame.getByText("orders/Box.list/OrderRows", { exact: true }).count(), 1);
+  await frame.getByText("1043").click();
+  await until("a component is picked", () => button("Copy").textContent(), "Copy (1)");
+  await page.screenshot({ path: `${evidence}/${name}-picked.png` });
+  if (!engine) {
+    // Only Chromium lets a test read the clipboard.
+    await button("Copy").click();
+    await until("copy reports success", () => page.getByRole("status").innerText(), "Copied");
+    const copied = (await paste()).split("\n");
+    check("the copied text gives the size in columns and rows", copied[0], "Plan: Orders in the terminal (c) / State: Live / Screen size: Terminal 80 columns × 24 rows");
+    check("the copied text has the ID", copied[1].startsWith('1. orders/Box.list/OrderRows "1042 paid Green tea'));
+  }
+  await button("Select components").click();
+
+  // Screenshots. In the sandbox, the browser blocks the file.
+  if (!engine && !name.endsWith("sandbox")) {
+    await page.locator(".screen").evaluate((e) => (e.style.borderRadius = 0));
+    for (const [title, id] of [["Orders, full screen", "orders"], ["shop orders", "list"]]) {
+      await show(title);
+      await until(`${id} shows`, async () => (await screen()).trimEnd(), want[`80x24/${id}`].trimEnd());
+      if (id === "list") await html.evaluate(() => scrollTo(0, 100));
+      await page.mouse.move(5, 500);
+      const real = await page.locator(".screen").screenshot({ path: `${evidence}/${name}-${id}-real.png` });
+      const file = `${evidence}/${name}-${id}.png`;
+      await button("Screenshot").click();
+      check("there is no device to choose", await page.locator("#shoot button").allInnerTexts(), ["Current screen"]);
+      const [download] = await Promise.all([page.waitForEvent("download"), button("Current screen").click()]);
+      check(`the file name of ${id} has the size`, download.suggestedFilename(), `c-${id}-80x24-800x480.png`);
+      await download.saveAs(file);
+      const { sizes, all } = await compare(page, real, file);
+      // The edges of the printed text are about 0.1 px off in the picture, which makes 2.1% of the pixels differ. Text that is 0.5 px off makes 5% differ.
+      check(`the picture of ${id} is what the browser shows (${all.toFixed(2)}% differ)`, [sizes[1], all < 3], [[1600, 960], true]);
+    }
+  }
+  await page.getByLabel("Plan").selectOption("a");
+  await until("a web page has its devices again", () => sizes.locator("option").count(), 11);
+  check("no request leaves the server", outside, []);
   check("no script error", errors, []);
   await browser.close();
 }
@@ -568,6 +806,6 @@ async function edits(address) {
   await page.getByLabel("Plan").selectOption("b");
   await until("the other plan still opens", () => frame.getByRole("button", { name: "Order one teapot" }).count(), 1);
   git("checkout", "-q", ".");
-  await until("a repaired site.json brings the plan back", () => page.getByLabel("Plan").locator("option").allInnerTexts(), ["Separate cart page", "Order in one step"]);
+  await until("a repaired site.json brings the plan back", () => page.getByLabel("Plan").locator("option").allInnerTexts(), ["Separate cart page", "Order in one step", "Orders in the terminal"]);
   await browser.close();
 }

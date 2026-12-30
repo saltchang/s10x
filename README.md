@@ -211,7 +211,9 @@ fix = "Restart the test database."
 
 `s10x protozero` shows the prototypes in the repo's `prototypes/` folder in the browser and prints the address. Only this machine can open it. To use a port other than 4870, add `--port <port>`. You can use the pages and switch between plans, pages, states, params and screen sizes, which include recent phones and tablets and three desktops. You can also click a width on the ruler, swap the width and the height, lock the height to that of the device, zoom, or drag the page to any size. The camera button saves the current screen, all devices or the devices you check as PNG files. To point an agent at a component, click `Select components`, click the components, then click `Copy`. The copied text has the fixed ID of each component, with labels in the language of the interface. The interface is in English or Traditional Chinese, light or dark. It follows the browser and the system until you use the two buttons at the top right.
 
-`s10x protozero build` exports the preview as a folder of static files and prints its path. `s10x protozero check` checks the component IDs and the list of pages. [docs/prototypes.md](docs/prototypes.md) describes the folder and its rules. These commands need Node.js 22.18 or later with npm. The other `s10x` commands do not.
+A page can also show the design of a terminal program. Its size is then in columns and rows, and you can switch between dark colours, light colours and no colour.
+
+`s10x protozero build` exports the preview as a folder of static files and prints its path. `s10x protozero text` saves each terminal page as plain text, so that an agent can compare the screen of the finished program with it. `s10x protozero check` checks the component IDs and the list of pages. [docs/prototypes.md](docs/prototypes.md) describes the folder and its rules. These commands need Node.js 22.18 or later with npm. The other `s10x` commands do not.
 
 ## Requirements
 

@@ -8,6 +8,7 @@ A prototype shows how a planned feature looks and behaves, with one or more plan
 s10x protozero          # preview; prints the address
 s10x protozero check    # check the IDs and each site.json
 s10x protozero build    # export a folder of static files; prints its path
+s10x protozero text     # save each terminal page as plain text; prints the folder's path
 ```
 
 The commands need Node.js 22.18 or later with npm. The first run downloads the engine to `~/.cache/s10x/protozero/`. The product repo needs no `package.json`.
@@ -59,6 +60,7 @@ prototypes/
 | `pages` | The pages of the plan, in the order of the Site Map. Required. |
 | `id` | Required for each page, state and param. It has only letters, digits, `_` and `-`. A page ID appears once in a plan. |
 | `children` | The pages one level below this page. |
+| `terminal` | Marks a page as a terminal screen: `"screen"` for a program that fills the screen, `"output"` for a command that prints lines. See [Terminal pages](#terminal-pages). |
 | `states` | The states with made-up data that the page can show. |
 | `params` | Other values that the page reads, each with its `values`. The param ID `state` is not allowed. |
 
@@ -81,6 +83,67 @@ export default function CartPage() {
 - **Data between pages.** Keep it in `sessionStorage`, with `getItem` and `setItem`. All plans share it, so start each key with the plan's ID.
 - **Other sites.** A page cannot load anything from another site. Put images and fonts in `prototypes/` and import them.
 - **Packages.** `react` and `react-dom` are always available. Any other package must be installed in the product repo.
+
+## Terminal pages
+
+A page with `terminal` in `site.json` shows the design of a TUI or a CLI. It runs no terminal program. Plan `c` in `examples/prototypes/` of the s10x repo is an example.
+
+```json
+{ "id": "orders", "title": "Orders", "terminal": "screen", "states": [{ "id": "empty", "title": "No orders" }] }
+```
+
+```tsx
+import { useEffect, useState } from "react";
+
+const size = () => ({ cols: Math.floor(innerWidth / 10), rows: Math.floor(innerHeight / 20) });
+
+export default function OrdersPage() {
+  const [{ cols, rows }, setSize] = useState(size);
+  useEffect(() => {
+    const update = () => setSize(size());
+    addEventListener("resize", update);
+    return () => removeEventListener("resize", update);
+  }, []);
+  return (
+    <>
+      <div className="bold">Orders</div>
+      <div><span className="fg-green">✓</span> 1042 烏龍茶</div>
+      <div className="pane inverse" style={{ left: "0ch", top: `${rows - 1}lh`, width: `${cols}ch`, height: "1lh" }}>
+        q quit
+      </div>
+    </>
+  );
+}
+```
+
+- **Size.** The unit is the cell, which is always 10 × 20 px. The page counts its columns with `innerWidth / 10` and its rows with `innerHeight / 20`, and listens to `resize`. In Protozero, the user chooses 80 × 24 or 120 × 40, types another size, or drags an edge.
+- **Elements.** Use only `<div>`, `<span>` and `<a>`. A `<div>` starts on a new line. A line break in a text is `{"\n"}`. Spaces stay as they are. An empty `<div>` takes no line. The page cannot import CSS, and only a pane can have `style`.
+- **Panes.** In a `"screen"` page, the class `pane` puts an element at a place on the screen. Its `style` has exactly `left` and `width` in whole `ch`, and `top` and `height` in whole `lh`. The place counts from the pane around it, or from the screen. A pane cuts off what does not fit, and covers what comes before it.
+- **Long content.** A `"screen"` page cuts off what does not fit on the screen. An `"output"` page wraps a line at the last column, and scrolls when it has more lines than the screen.
+- **Character width.** Chinese, Japanese and Korean characters, full-width punctuation and emoji take two cells. Every other character takes one, also a box line such as `│`. Protozero sets these widths. When a page fills a text with spaces, it counts the cells itself, as `pad` in the example does. Leave out emoji that join several characters, because their width differs between terminals.
+- **Colours.** The classes `fg-<name>` and `bg-<name>` set the colour of the text and of the background. The names are the 16 ANSI colours: `black`, `red`, `green`, `yellow`, `blue`, `magenta`, `cyan`, `white`, and each of them with `bright-` in front, such as `fg-bright-black`. `bold` makes the text bold. `inverse` swaps the default colours of the text and of the background. The user switches between a dark palette, a light palette and no colour. Without colour, only `bold` and `inverse` still show, so never show a meaning by colour alone.
+- **Keys.** Listen to `keydown` on `window`. The page gets the keys after a click on it.
+- **Terminal or pipe.** When a command prints something else to a pipe, make it a state in `site.json`, such as `terminal` and `pipe`.
+
+### Compare the text with the product
+
+`s10x protozero text` saves each state of each terminal page as `<plan>/<page>.<state>.txt`, and the page without a state as `<plan>/<page>.txt`. It needs no browser. `--cols` and `--rows` set the size, which is 80 × 24 by default. Each run replaces the files of the run before. The command names each element, class or style that this document does not allow.
+
+The text is the first screen of the page. Effects, timers and keys do not run, `sessionStorage` is empty, and each param has its default. To save a screen that comes after a key, add a state for it.
+
+A `"screen"` file has one line for each row of the screen. An `"output"` file has one line for each printed row. A file has no colours and no spaces at the end of a line. A character of two cells is there once, with no space after it.
+
+To compare the product with the design:
+
+1. Save the design at the size that the test of the product uses, such as `s10x protozero text --cols 80 --rows 24`.
+2. Write the screen of the product to a file in the same form. Ratatui's `TestBackend` and `ink-testing-library` give the text of a screen. Remove the colours and the spaces at the end of each line.
+3. Compare the two files:
+
+   ```sh
+   LC_ALL=C.UTF-8 git diff --no-index -U0 --word-diff --word-diff-regex=. <design file> <product file>
+   ```
+
+   Files with the same text give no output and the exit code 0. Otherwise the line with `@@` has the number of the row, and the row below it shows each different character: `[-茶-]` is in the design and `{+荼+}` is in the product. On a system without the locale `C.UTF-8`, use another UTF-8 locale.
 
 ## data-pz
 

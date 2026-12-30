@@ -8,6 +8,7 @@ prototype 呈現規劃中的功能的外觀與行為，可以有一個或多個�
 s10x protozero          # 預覽，印出網址
 s10x protozero check    # 檢查 ID 與每個 site.json
 s10x protozero build    # 匯出只有靜態檔案的資料夾，印出路徑
+s10x protozero text     # 把每個終端機頁面存成純文字檔，印出資料夾路徑
 ```
 
 這些指令需要 Node.js 22.18 以上的版本與 npm。第一次執行時，會把引擎下載到 `~/.cache/s10x/protozero/`。產品 repo 不需要 `package.json`。
@@ -59,6 +60,7 @@ prototypes/
 | `pages` | 方案的頁面，依 Site Map 的順序排列。必填。 |
 | `id` | 每個頁面、狀態與參數都必填。只能有英文字母、數字、`_` 與 `-`。一個頁面 ID 在一個方案中只出現一次。 |
 | `children` | 這個頁面下一層的頁面。 |
+| `terminal` | 把頁面標示為終端機畫面：`"screen"` 是佔滿畫面的程式，`"output"` 是逐行輸出的指令。見[終端機頁面](#終端機頁面)。 |
 | `states` | 頁面可以用假資料顯示的狀態。 |
 | `params` | 頁面讀取的其他值，每個參數以 `values` 列出可選的值。參數的 ID 不能是 `state`。 |
 
@@ -81,6 +83,67 @@ export default function CartPage() {
 - **頁面之間的資料。** 以 `getItem` 與 `setItem` 存放在 `sessionStorage`。所有方案共用 `sessionStorage`，所以每個 key 以方案的 ID 開頭。
 - **其他網站。** 頁面不能載入其他網站的任何資源。把圖片與字型放在 `prototypes/`，再 import 它們。
 - **套件。** `react` 與 `react-dom` 一律可用。其他套件必須安裝在產品 repo 中。
+
+## 終端機頁面
+
+`site.json` 中有 `terminal` 的頁面呈現 TUI 或 CLI 的設計。它不執行任何終端機程式。s10x repo 的 `examples/prototypes/` 中，方案 `c` 是範例。
+
+```json
+{ "id": "orders", "title": "Orders", "terminal": "screen", "states": [{ "id": "empty", "title": "No orders" }] }
+```
+
+```tsx
+import { useEffect, useState } from "react";
+
+const size = () => ({ cols: Math.floor(innerWidth / 10), rows: Math.floor(innerHeight / 20) });
+
+export default function OrdersPage() {
+  const [{ cols, rows }, setSize] = useState(size);
+  useEffect(() => {
+    const update = () => setSize(size());
+    addEventListener("resize", update);
+    return () => removeEventListener("resize", update);
+  }, []);
+  return (
+    <>
+      <div className="bold">Orders</div>
+      <div><span className="fg-green">✓</span> 1042 烏龍茶</div>
+      <div className="pane inverse" style={{ left: "0ch", top: `${rows - 1}lh`, width: `${cols}ch`, height: "1lh" }}>
+        q quit
+      </div>
+    </>
+  );
+}
+```
+
+- **尺寸。** 單位是字元格，每格固定為 10 × 20 px。頁面以 `innerWidth / 10` 計算欄數，以 `innerHeight / 20` 計算列數，並監聽 `resize`。使用者在 Protozero 選擇 80 × 24 或 120 × 40、輸入其他尺寸，或拖曳邊緣。
+- **元素。** 只使用 `<div>`、`<span>` 與 `<a>`。`<div>` 從新的一列開始。文字中的換行寫成 `{"\n"}`。空格會保留。空的 `<div>` 不佔任何一列。頁面不能 import CSS，只有 pane 可以有 `style`。
+- **pane。** 在 `"screen"` 頁面中，class `pane` 把元素放在畫面上的指定位置。它的 `style` 必須剛好有 `left`、`width`、`top` 與 `height`。`left` 與 `width` 是整數的 `ch`，`top` 與 `height` 是整數的 `lh`。位置從外層的 pane 算起，沒有外層的 pane 時從畫面算起。pane 會裁切放不下的內容，並蓋住在它之前的內容。
+- **過長的內容。** `"screen"` 頁面會裁切超出畫面的內容。`"output"` 頁面的內容超過最後一欄時換行，列數超過畫面時可以捲動。
+- **字元寬度。** 中文字、日文假名、韓文、全形標點與 emoji 佔兩格。其他字元佔一格，`│` 等框線字元也是。Protozero 會設定這些寬度。頁面以空格補齊文字時，由頁面計算格數，做法見範例的 `pad`。不要使用由多個字元組成的 emoji，因為它們在不同終端機的寬度不同。
+- **顏色。** class `fg-<名稱>` 與 `bg-<名稱>` 設定文字與背景的顏色。名稱是 16 個 ANSI 顏色：`black`、`red`、`green`、`yellow`、`blue`、`magenta`、`cyan`、`white`，以及在這些名稱前加上 `bright-` 的顏色，例如 `fg-bright-black`。`bold` 把文字設為粗體。`inverse` 交換文字與背景的預設顏色。使用者可以切換深色、淺色與無顏色三種色票。選擇無顏色時，只有 `bold` 與 `inverse` 仍然顯示，所以不要只以顏色表達意義。
+- **按鍵。** 在 `window` 監聽 `keydown`。使用者點擊頁面後，頁面會收到按鍵。
+- **終端機或 pipe。** 指令輸出到 pipe 的內容不同時，在 `site.json` 中列為狀態，例如 `terminal` 與 `pipe`。
+
+### 與正式程式比對文字
+
+`s10x protozero text` 把每個終端機頁面的每個狀態存成 `<方案>/<頁面>.<狀態>.txt`，沒有狀態的頁面存成 `<方案>/<頁面>.txt`。它不需要瀏覽器。`--cols` 與 `--rows` 設定尺寸，預設為 80 × 24。每次執行都會取代前一次的檔案。頁面使用這份文件不允許的元素、class 或 style 時，指令會指出是哪一個。
+
+純文字是頁面的第一個畫面。effect、計時器與按鍵都不執行，`sessionStorage` 是空的，每個參數都是預設值。要儲存按鍵之後的畫面時，為它新增一個狀態。
+
+`"screen"` 頁面的檔案中，畫面的每一列是一行。`"output"` 頁面的檔案中，輸出的每一列是一行。檔案沒有顏色，每行的結尾沒有空格。佔兩格的字元只出現一次，後面不補空格。
+
+把正式程式與設計比對的步驟：
+
+1. 以正式程式的測試所用的尺寸儲存設計，例如 `s10x protozero text --cols 80 --rows 24`。
+2. 把正式程式的畫面以相同的格式寫入檔案。Ratatui 的 `TestBackend` 與 `ink-testing-library` 可以取得畫面的文字。移除顏色與每行結尾的空格。
+3. 比對兩個檔案：
+
+   ```sh
+   LC_ALL=C.UTF-8 git diff --no-index -U0 --word-diff --word-diff-regex=. <設計的檔案> <正式程式的檔案>
+   ```
+
+   兩個檔案的文字相同時，沒有輸出，exit code 是 0。不同時，`@@` 那一行有列的編號，它的下一行標出每個不同的字元：`[-茶-]` 是設計中的字元，`{+荼+}` 是正式程式中的字元。系統沒有 `C.UTF-8` 這個 locale 時，使用其他 UTF-8 的 locale。
 
 ## data-pz
 
