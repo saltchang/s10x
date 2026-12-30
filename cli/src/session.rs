@@ -99,6 +99,7 @@ fn start(n: &str, reply: &str, settings: Settings) -> R<Option<Started>> {
     let [name, default, owner] = repo.split(' ').collect::<Vec<_>>()[..] else {
         return Err(format!("cannot read the repo's default branch: {repo}"));
     };
+    let prefix = issue_ops::session_prefix(name, n);
     let fetched = match git(&main, &["fetch", "--quiet", "--prune", "origin"]) {
         Ok(_) => {
             update_default(&main, default);
@@ -127,7 +128,7 @@ fn start(n: &str, reply: &str, settings: Settings) -> R<Option<Started>> {
             &main,
             &main,
             n,
-            name,
+            &prefix,
             &display,
             &format!("/s10x:next {n}"),
             config_dir.as_deref(),
@@ -192,7 +193,7 @@ fn start(n: &str, reply: &str, settings: Settings) -> R<Option<Started>> {
         &main,
         &wt,
         n,
-        name,
+        &prefix,
         &display,
         &prompt,
         config_dir.as_deref(),
@@ -522,13 +523,13 @@ pub(crate) fn end_sessions(main: &Path, n: &str, new: Option<&str>) -> R<()> {
 }
 
 /// Starts a session in `dir` sending `prompt`. The prompt goes through a file, so issue text and replies never reach a shell.
-/// `display` becomes the session's display name in Claude Code; the launcher's session name stays `<repo>-<n>-<stamp>`.
+/// `display` becomes the session's display name in Claude Code; the launcher's session name stays `<prefix>-<stamp>`.
 /// The session's `.wait` file exists from before the launcher runs until its Claude Code receives the prompt. `config_dir` is the Claude Code config directory of the session's agent profile.
 pub(crate) fn launch(
     main: &Path,
     dir: &Path,
     n: &str,
-    repo: &str,
+    prefix: &str,
     display: &str,
     prompt: &str,
     config_dir: Option<&Path>,
@@ -539,7 +540,7 @@ pub(crate) fn launch(
         .map_err(|e| e.to_string())?;
     // Seconds keep the name short: launchers like zmx put it in a socket path, which has a length limit.
     let stamp = base36(now()?.as_secs().into());
-    let session = issue_ops::display(repo, n, &stamp);
+    let session = format!("{prefix}-{stamp}");
     let d = path_str(dir)?;
     let profile = profile()?;
     let get = |k| profile.as_ref()?.get(k)?.as_str().map(String::from);

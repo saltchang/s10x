@@ -1193,9 +1193,9 @@ fn launch(dir: &Path, repo: &Repo, n: u64, orch: &Settings) -> R<()> {
         .as_deref()
         .map(crate::profile::agent_dir)
         .transpose()?;
-    let display = issue_ops::display(name, &n, "run");
+    let display = issue_ops::display(name, &n, "orch");
     let prompt = format!("/s10x:run {n}");
-    let s = crate::session::launch(dir, dir, &n, name, &display, &prompt, config.as_deref())?;
+    let s = crate::session::launch(dir, dir, &n, &display, &display, &prompt, config.as_deref())?;
     println!("started the orchestrator session: {}", s.session);
     if let Some(attach) = crate::profile::attach_line(&s.session)? {
         println!("{attach}");
