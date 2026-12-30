@@ -567,13 +567,14 @@ pub(crate) fn running() -> R<Vec<Running>> {
         let Ok(entries) = fs::read_dir(dir.join(".worktrees/s10x")) else {
             continue;
         };
-        let sessions: Vec<(u64, String)> = entries
+        // Pid, issue and name.
+        let sessions: Vec<(String, u64, String)> = entries
             .flatten()
             .filter_map(|e| {
                 let name = e.file_name();
                 let n: u64 = name.to_str()?.strip_suffix(".session")?.parse().ok()?;
-                let (_, session, alive) = crate::session::sessions(dir, &n.to_string()).pop()?;
-                alive.then_some((n, session))
+                let (pid, session, alive) = crate::session::sessions(dir, &n.to_string()).pop()?;
+                alive.then_some((pid, n, session))
             })
             .collect();
         if sessions.is_empty() {
@@ -581,7 +582,7 @@ pub(crate) fn running() -> R<Vec<Running>> {
         }
         let slug = crate::github::origin(dir)?.1;
         let started = crate::inbox::started(dir)?;
-        for (n, session) in sessions {
+        for (pid, n, session) in sessions {
             let unprompted = crate::session::unprompted_minutes(dir, &session);
             let doing = match started.iter().find(|i| i.0 == n) {
                 // A session that received no first prompt does not wait for the requester, even when the card of its issue does.
@@ -602,6 +603,7 @@ pub(crate) fn running() -> R<Vec<Running>> {
             };
             let doing = match doing {
                 Doing::Works(_) if !crate::session::started_by_s10x(dir, &session) => Doing::NoSlot,
+                Doing::Closed if crate::session::by_hand(&pid) => Doing::NoSlot,
                 Doing::Works(stage) => Doing::Works(unprompted.map_or(stage, |m| {
                     format!("received no first prompt for {m} minutes")
                 })),

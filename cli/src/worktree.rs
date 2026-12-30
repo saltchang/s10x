@@ -2,7 +2,7 @@
 use crate::{
     repo::NOT_INIT,
     run,
-    session::{forget_sessions, sessions, state_file},
+    session::{by_hand, forget_sessions, sessions, state_file},
     util::{git, path_str, run, write_file, R},
 };
 use std::{
@@ -120,7 +120,10 @@ pub(crate) fn clean_up(
 ) -> R<bool> {
     let mut found = false;
     let mut kept = Vec::new();
-    for (pid, session, _) in sessions(main, n).into_iter().filter(|s| s.2) {
+    for (pid, session, _) in sessions(main, n)
+        .into_iter()
+        .filter(|s| s.2 && !by_hand(&s.0))
+    {
         found = true;
         run(main, "kill", &[&pid]).ok();
         println!("ended session: {session}");

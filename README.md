@@ -189,6 +189,13 @@ To get notified, schedule `s10x inbox --push` yourself, for example every 15 min
 
 `s10x run <goal>` starts a run toward a goal in your own words, such as `s10x run --orchestrator-model opus --orchestrator-effort high --model sonnet --effort medium "Ship the open export issues, #12 before #13"`. `--goal <file>` reads the goal from a file. A run with a goal needs the four model and effort options. `--agent-profile` and `--orchestrator-agent-profile` choose the agent profiles of the issue sessions and of the orchestrator session. An orchestrator session chooses the list from the open issues, or takes it from a phase issue that the goal names. It starts each issue, replies to the cards the authorization covers, and leaves a card for you only for an action that cannot be undone, a product or preference decision, or a dead end. The CLI wakes it only when something needs it. It needs a `launcher` in the profile. `s10x board` prints the state of the run. `s10x run` without a goal starts a new orchestrator session for the open run, and `s10x run --stop` stops the run.
 
+You can also turn the Claude Code session you are working in into the orchestrator, with everything it already knows about the work. Type `/s10x:run <goal>` there, or ask for it in your own words. It opens a board and starts no other orchestrator session. Issues already in progress join the run and their sessions go on. This does not work in a session that s10x started for an issue.
+
+`/s10x:run <board issue number>` takes over an existing run:
+
+- When its orchestrator still runs, the session asks before it replaces that one. s10x ends the replaced session if s10x started it. A session that you opened yourself goes on as an ordinary session.
+- When its board is closed, also after `s10x run --stop`, the session reopens the board and carries the run on. A run that stopped because its authorization was changed cannot resume.
+
 The authorization says what the orchestrator may do without asking. `s10x run` uses `~/.config/s10x/authorization.toml`, which `s10x init` writes once, unless `--authorization <file>` names another file. Without either, the orchestrator replies to no card and fixes nothing. To let it reply to Gate cards, remove the `#` before `reply`:
 
 ```toml

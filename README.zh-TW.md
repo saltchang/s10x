@@ -189,6 +189,13 @@ stale_hours = 2
 
 `s10x run <目標>` 開始一個 run，目標用你自己的話寫，例如 `s10x run --orchestrator-model opus --orchestrator-effort high --model sonnet --effort medium "讓匯出相關的 open issue 上線，#12 在 #13 之前"`。`--goal <檔案>` 從檔案讀目標。帶目標的 run 需要這四個模型與 effort 選項。`--agent-profile` 和 `--orchestrator-agent-profile` 選擇 issue session 和 orchestrator session 的 agent profile。orchestrator session 從 open issue 選出清單，或從目標指定的 phase issue 取得清單。它啟動每張 issue，回覆授權涵蓋的卡片，只在動作無法復原、需要產品或偏好決策，或走不下去時把卡片留給你。只有在有事需要它時，CLI 才喚醒它。它需要 profile 裡有 `launcher`。`s10x board` 印出 run 的狀態。不帶目標的 `s10x run` 為未結束的 run 啟動新的 orchestrator session，`s10x run --stop` 停止 run。
 
+你也可以讓正在使用的 Claude Code session 成為 orchestrator，它保留已經知道的工作內容。在那個 session 輸入 `/s10x:run <目標>`，或用你自己的話要求。它會開 board，不啟動另一個 orchestrator session。進行中的 issue 會加入 run，它們的 session 繼續執行。s10x 為 issue 啟動的 session 不能這樣做。
+
+`/s10x:run <board 的 issue 編號>` 接手既有的 run：
+
+- orchestrator 還在執行時，session 先問你才取代它。被取代的 session 如果由 s10x 啟動，s10x 會結束它。你自己開啟的 session 會繼續執行，成為一般的 session。
+- board 已關閉時，包括用 `s10x run --stop` 停止的 run，session 會重新打開 board 並接續 run。因授權被修改而停止的 run 不能恢復。
+
 授權說明 orchestrator 不必問你就可以做什麼。`s10x run` 用 `s10x init` 寫一次的 `~/.config/s10x/authorization.toml`，除非 `--authorization <檔案>` 指定另一個檔案。兩者都沒有時，orchestrator 不回覆任何卡片，也不修任何東西。要讓它回覆 Gate 卡，移除 `reply` 前面的 `#`：
 
 ```toml

@@ -147,9 +147,7 @@ fn start(n: &str, reply: &str, settings: Settings) -> R<Option<Started>> {
     let waiting = labels.split(',').any(|l| l == "needs:human");
     if !waiting {
         // The latest session running `s10x next` itself is handing off, so it does not block.
-        let running = sessions(&main, n)
-            .pop()
-            .filter(|(_, s, alive)| *alive && env::var("S10X_SESSION").as_deref() != Ok(s));
+        let running = sessions(&main, n).pop().filter(|s| s.2 && !is_own(s));
         if let Some((_, session, _)) = running {
             let mut e = format!(
                 "#{n} already has a running session: {session}\nworktree: {}",
@@ -187,7 +185,7 @@ fn start(n: &str, reply: &str, settings: Settings) -> R<Option<Started>> {
     let replies = !reply.is_empty() && waiting;
     // Without a launcher, the new session takes over this process, so nothing can run after it.
     if replies && launcher()?.is_none() {
-        end_sessions(&main, n, None)?;
+        end_sessions(&main, n, "next", None)?;
     }
     let started = launch(
         &main,
@@ -200,7 +198,7 @@ fn start(n: &str, reply: &str, settings: Settings) -> R<Option<Started>> {
     )?;
     // Until the new session runs, `s10x _run wait` would report an issue whose latest session ended.
     if replies {
-        if let Err(e) = end_sessions(&main, n, Some(&started.session)) {
+        if let Err(e) = end_sessions(&main, n, "next", Some(&started.session)) {
             eprintln!("s10x: {e}");
         }
     }
@@ -304,9 +302,13 @@ pub(crate) fn unprompted_minutes(main: &Path, session: &str) -> Option<u64> {
 
 /// Deletes the session records of issue or run `n`.
 pub(crate) fn forget_sessions(main: &Path, n: &str) {
-    for (_, session, _) in sessions(main, n) {
+    for (pid, session, _) in sessions(main, n) {
         fs::remove_file(state_file(main, &session, "wait")).ok();
         fs::remove_file(state_file(main, &session, "auto")).ok();
+        fs::remove_file(wait_lock(main, &pid)).ok();
+        if registered(&pid).is_some_and(|r| r.n == n && r.main == main) {
+            registry().map(|d| fs::remove_file(d.join(&pid))).ok();
+        }
     }
     fs::remove_file(state_file(main, n, "session")).ok();
 }
@@ -325,10 +327,7 @@ fn lstart(pid: &str) -> R<String> {
 /// Records that the Stop hook ends the Claude Code running this handoff, and for one started by hand, the attach command to send to its shell.
 /// Fails saying why when a Claude Code started by hand could not have its terminal attached to the new session; it then keeps running.
 fn end_old(s: &Started, n: &str, attach: Option<&str>) -> R<()> {
-    let pid = env::var("CLAUDE_PID")
-        .ok()
-        .filter(|p| issue_number(p).is_ok())
-        .ok_or("cannot find the Claude Code running s10x handoff")?;
+    let pid = own_pid().ok_or("cannot find the Claude Code running s10x handoff")?;
     let started = lstart(&pid).map_err(|_| "cannot find the Claude Code running s10x handoff")?;
     let line = if let Ok(old) = env::var("S10X_SESSION") {
         // `s10x next` attached to the old session follows this line to the new one.
@@ -448,6 +447,12 @@ pub(crate) fn state_file(main: &Path, n: &str, ext: &str) -> PathBuf {
     main.join(".worktrees/s10x").join(format!("{n}.{ext}"))
 }
 
+/// The file that `s10x _run wait` locks while it runs in the session `pid`, which tells the Stop hook that something wakes the orchestrator.
+/// Each session has its own, so a wait of a replaced orchestrator does not count.
+pub(crate) fn wait_lock(main: &Path, pid: &str) -> PathBuf {
+    state_file(main, &format!("run-wait-{pid}"), "lock")
+}
+
 /// The key of the agent profile in a `.model` file.
 pub(crate) const AGENT_KEY: &str = "agent_profile";
 
@@ -487,31 +492,184 @@ pub(crate) fn sessions(main: &Path, n: &str) -> Vec<(String, String, bool)> {
 }
 
 /// As `sessions`, for the sessions that run `/s10x:<skill> <n>`; the orchestrator of run <n> runs `/s10x:run <n>`.
+/// An ended session of an issue that a person started comes first, so the one that s10x started counts again as the latest. A replaced orchestrator never does.
 pub(crate) fn sessions_of(main: &Path, n: &str, skill: &str) -> Vec<(String, String, bool)> {
     let text = fs::read_to_string(state_file(main, n, "session")).unwrap_or_default();
-    let key = format!(" /s10x:{skill} {n}");
-    let ours =
-        |a: String| a.contains("claude") && (a.ends_with(&key) || a.contains(&format!("{key} ")));
-    text.lines()
+    let mut all: Vec<(String, String, bool)> = text
+        .lines()
         .filter_map(|l| l.split_once(' '))
         .map(|(pid, name)| {
             let alive = issue_number(pid).is_ok()
-                && run(main, "ps", &["-p", pid, "-o", "args="]).is_ok_and(ours);
+                && match registered(pid) {
+                    Some(r) => r.skill == skill && r.n == n && r.main == main,
+                    None => launched_for(pid, n, skill),
+                };
             (pid.to_string(), name.to_string(), alive)
         })
-        .collect()
+        .collect();
+    if skill == "next" {
+        all.sort_by_key(|(pid, name, alive)| *alive || !name.ends_with(&by_hand_suffix(pid)));
+    }
+    all
 }
 
-/// Ends issue <n>'s running sessions, other than `new` and the one that runs this command.
-pub(crate) fn end_sessions(main: &Path, n: &str, new: Option<&str>) -> R<()> {
-    let own = env::var("S10X_SESSION").unwrap_or_default();
-    let others = sessions(main, n)
+/// Whether `pid` is a claude that was started with the prompt `/s10x:<skill> <n>`.
+fn launched_for(pid: &str, n: &str, skill: &str) -> bool {
+    let key = format!(" /s10x:{skill} {n}");
+    run(Path::new("/"), "ps", &["-p", pid, "-o", "args="]).is_ok_and(|a| {
+        a.contains("claude") && (a.ends_with(&key) || a.contains(&format!("{key} ")))
+    })
+}
+
+/// What a session that a person started works on, as `register` recorded it.
+struct Registered {
+    /// `next` for issue `n`, or `run` for the run with board `n`.
+    skill: String,
+    n: String,
+    main: PathBuf,
+}
+
+/// Where `register` records the sessions that a person started: one file per pid, which the plugin's hooks look for.
+fn registry() -> R<PathBuf> {
+    let home = env::var_os("HOME").ok_or("HOME is not set")?;
+    Ok(Path::new(&home).join(".config/s10x/sessions"))
+}
+
+/// When process `pid` started, which tells a reused pid apart also for a process in another locale or time zone.
+fn start_mark(pid: &str) -> R<String> {
+    // Field 22 of the stat file; the process name in field 2 can hold spaces and parentheses.
+    let stat = fs::read_to_string(Path::new("/proc").join(pid).join("stat")).unwrap_or_default();
+    match stat
+        .rsplit_once(')')
+        .and_then(|(_, r)| r.split_whitespace().nth(19))
+    {
+        Some(ticks) => Ok(ticks.to_string()),
+        // macOS has no /proc.
+        None => run(
+            Path::new("/"),
+            "env",
+            &["LC_ALL=C", "TZ=UTC", "ps", "-o", "lstart=", "-p", pid],
+        ),
+    }
+}
+
+/// The record of the running session `pid`; None when a launcher started it.
+fn registered(pid: &str) -> Option<Registered> {
+    let text = fs::read_to_string(registry().ok()?.join(pid)).ok()?;
+    let mut lines = text.lines();
+    let mark = lines.next()?;
+    let (skill, n) = lines.next()?.split_once(' ')?;
+    let main = PathBuf::from(lines.next()?);
+    (start_mark(pid).as_deref() == Ok(mark)).then(|| Registered {
+        skill: skill.into(),
+        n: n.into(),
+        main,
+    })
+}
+
+/// What the name of a session that a person started ends with.
+fn by_hand_suffix(pid: &str) -> String {
+    format!("-pid{pid}")
+}
+
+/// Whether a person started the running session `pid`. s10x never ends such a session, and no attach command reaches it.
+pub(crate) fn by_hand(pid: &str) -> bool {
+    registered(pid).is_some()
+}
+
+/// The pid of the Claude Code that runs this command.
+pub(crate) fn own_pid() -> Option<String> {
+    env::var("CLAUDE_PID")
+        .ok()
+        .filter(|p| issue_number(p).is_ok())
+}
+
+/// Whether this command runs in the session `s`.
+pub(crate) fn is_own(s: &(String, String, bool)) -> bool {
+    own_pid().as_ref() == Some(&s.0) || env::var("S10X_SESSION").as_ref() == Ok(&s.1)
+}
+
+/// The main working tree and the issue, or the board of the run, that the session running this command works on; None in any other session.
+/// A person can open the session outside the repo, and its hooks then run there.
+pub(crate) fn current() -> Option<(PathBuf, String)> {
+    match own_pid().and_then(|pid| registered(&pid)) {
+        Some(r) => runs(&r.main, &r.n, &r.skill).then_some((r.main, r.n)),
+        None => Some((main_dir(&here().ok()?).ok()?, env::var("S10X_ISSUE").ok()?)),
+    }
+}
+
+/// Whether the session running this command is the latest one of `/s10x:<skill> <n>`.
+pub(crate) fn runs(main: &Path, n: &str, skill: &str) -> bool {
+    sessions_of(main, n, skill)
+        .pop()
+        .is_some_and(|s| s.2 && is_own(&s))
+}
+
+/// The issue s10x started the session running this command for.
+pub(crate) fn launched_issue() -> Option<String> {
+    let n = env::var("S10X_ISSUE").ok()?;
+    launched_for(&own_pid()?, &n, "next").then_some(n)
+}
+
+/// Records the session running this command, which a person started, as the latest one of `/s10x:<skill> <n>`, and returns its name.
+/// A session works on one thing at a time, so this replaces what it worked on before.
+pub(crate) fn register(main: &Path, repo: &str, n: &str, skill: &str) -> R<String> {
+    let pid = own_pid().ok_or("cannot find the Claude Code session that runs this command")?;
+    let mark = start_mark(&pid)
+        .map_err(|_| format!("the Claude Code session with pid {pid} does not run"))?;
+    let dir = registry()?;
+    for old in fs::read_dir(&dir).into_iter().flatten().flatten() {
+        if old.file_name().to_str().is_none_or(|p| !by_hand(p)) {
+            fs::remove_file(old.path()).ok();
+        }
+    }
+    crate::worktree::ensure_excluded(main)?;
+    write_file(
+        &dir.join(&pid),
+        &format!("{mark}\n{skill} {n}\n{}\n", path_str(main)?),
+    )?;
+    let name = issue_ops::session_prefix(repo, n) + &by_hand_suffix(&pid);
+    if sessions_of(main, n, skill).pop().is_none_or(|s| s.0 != pid) {
+        record(main, n, &pid, &name)?;
+    }
+    Ok(name)
+}
+
+/// Records the session that starts `/s10x:next <n>` as issue `n`'s session, unless s10x started it for that issue or it orchestrates a run.
+pub(crate) fn register_next(main: &Path, repo: &str, n: &str) -> R<()> {
+    let orchestrates = current().is_some_and(|(main, board)| runs(&main, &board, "run"));
+    let Some(pid) = own_pid().filter(|_| !orchestrates) else {
+        return Ok(());
+    };
+    if launched_issue().as_deref() == Some(n) {
+        // It can have worked on another issue in between.
+        fs::remove_file(registry()?.join(pid)).ok();
+        return Ok(());
+    }
+    register(main, repo, n, "next").map(|_| ())
+}
+
+/// Adds a session to the records of issue or run `n`, as the latest one.
+fn record(main: &Path, n: &str, pid: &str, name: &str) -> R<()> {
+    let file = state_file(main, n, "session");
+    fs::create_dir_all(file.parent().unwrap())
+        .and_then(|_| fs::OpenOptions::new().create(true).append(true).open(&file))
+        .and_then(|mut f| writeln!(f, "{pid} {name}"))
+        .map_err(|e| e.to_string())
+}
+
+/// Ends the running sessions of `/s10x:<skill> <n>`, other than `new`, the one that runs this command and those a person started.
+pub(crate) fn end_sessions(main: &Path, n: &str, skill: &str, new: Option<&str>) -> R<()> {
+    let others = sessions_of(main, n, skill)
         .into_iter()
-        .filter(|s| s.2 && s.1 != own && Some(s.1.as_str()) != new);
+        .filter(|s| s.2 && !is_own(s) && Some(s.1.as_str()) != new && !by_hand(&s.0));
     for (pid, session, _) in others {
         run(main, "kill", &[&pid])?;
         let deadline = Instant::now() + Duration::from_secs(10);
-        while sessions(main, n).iter().any(|s| s.0 == pid && s.2) {
+        while sessions_of(main, n, skill)
+            .iter()
+            .any(|s| s.0 == pid && s.2)
+        {
             if Instant::now() > deadline {
                 return Err(format!("the session {session} did not end"));
             }
@@ -636,12 +794,7 @@ pub(crate) fn start_claude(
         .map_err(|_| format!("cannot find the command for #{n}"))?;
     // Once `s10x next` gave up and deleted it, a late session must not start a second claude.
     fs::remove_file(&prompt_file).map_err(|_| format!("cannot find the command for #{n}"))?;
-    fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(state_file(&main, n, "session"))
-        .and_then(|mut f| writeln!(f, "{} {session}", std::process::id()))
-        .map_err(|e| e.to_string())?;
+    record(&main, n, &std::process::id().to_string(), session)?;
     let mut claude = Command::new("claude");
     for v in SESSION_VARS {
         claude.env_remove(v);

@@ -45,6 +45,8 @@
 - **帶目標的 run 要明確指定模型與 effort。** Claude Code 的預設值可能隨更新改變，在很長的 run 途中也一樣。
 - **issue 等你時，run 保持開著。** 等待不使用 token。
 - **orchestrator 可以回覆的卡片種類在 run 途中不變。** orchestrator 用你的帳號發文，所以 s10x 分不出是它改的還是你改的。
+- **s10x 從不結束你自己開啟的 session。** 你可能用它做其他工作。issue 關閉時，以及另一個 session 取代它成為 orchestrator 時，都是如此。
+- **只有在你要求時，session 才會成為 orchestrator。** 從那時起，s10x 拒絕它的權限請求，它也依你的授權行動。
 
 ### Prototype
 

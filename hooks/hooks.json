@@ -37,7 +37,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -z \"${S10X_ISSUE:-}\" ] && [ ! -d \"$HOME/.config/s10x/handoff\" ] || s10x _stop 2>/dev/null || true"
+            "command": "[ -z \"${S10X_ISSUE:-}\" ] && [ ! -e \"$HOME/.config/s10x/sessions/${CLAUDE_PID:-none}\" ] && [ ! -d \"$HOME/.config/s10x/handoff\" ] || s10x _stop 2>/dev/null || true"
           }
         ]
       }
@@ -47,7 +47,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -z \"${S10X_ISSUE:-}\" ] || s10x _permission 2>/dev/null || true"
+            "command": "[ -z \"${S10X_ISSUE:-}\" ] && [ ! -e \"$HOME/.config/s10x/sessions/${CLAUDE_PID:-none}\" ] || s10x _permission 2>/dev/null || true"
           }
         ]
       }
@@ -58,7 +58,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -z \"${S10X_ISSUE:-}\" ] || s10x _limited >/dev/null 2>&1 || true"
+            "command": "[ -z \"${S10X_ISSUE:-}\" ] && [ ! -e \"$HOME/.config/s10x/sessions/${CLAUDE_PID:-none}\" ] || s10x _limited >/dev/null 2>&1 || true"
           }
         ]
       }

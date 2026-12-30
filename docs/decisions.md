@@ -45,6 +45,8 @@ The goal: at any moment, you know within 3 seconds whether anything needs you.
 - **A run with a goal needs an explicit model and effort.** Claude Code's defaults can change with an update, also during a long run.
 - **A run stays open while an issue waits for you.** Waiting uses no tokens.
 - **The kinds of card the orchestrator may reply to do not change during a run.** The orchestrator posts with your account, so s10x cannot tell its edit from yours.
+- **s10x never ends a session that you opened yourself.** You may use it for other work. This holds when an issue closes and when another session replaces yours as the orchestrator.
+- **A session becomes the orchestrator only when you ask.** From then on, s10x declines its permission requests, and it acts with your authorization.
 
 ### Prototypes
 
