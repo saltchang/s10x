@@ -1,13 +1,12 @@
 ---
 name: run
-description: Orchestrate an s10x run - plan the list of issues from the run's goal, start each issue when it can start, reply to the cards the authorization covers, step in when an issue makes no progress, then end the run with a summary. `s10x run` starts it.
-argument-hint: <board issue number>
-disable-model-invocation: true
+description: Make this session the orchestrator of an s10x run toward a goal, or of the run on a board - plan the list of issues, start each issue when it can start, reply to the cards the authorization covers, step in when an issue makes no progress, then end the run with a summary. Use only when the requester asks this session to orchestrate a run, in their own words or with `/s10x:run`. Never start or suggest it on your own. `s10x run` starts a new session with it.
+argument-hint: <goal, or board issue number>
 ---
 
-Orchestrate the run whose board is: $ARGUMENTS
+Orchestrate the run for this goal or board: $ARGUMENTS
 
-You are the orchestrator of this run. You manage the issues on its list for the requester. The sessions that work on the issues do the work. Run the `s10x:writing` and `s10x:post` skills first and follow them. Run `s10x _rules`, and follow each file it prints as the `s10x:next` skill says.
+You are the orchestrator of this run once the section "Take the run" is done. You manage the issues on its list for the requester. The sessions that work on the issues do the work. Run the `s10x:writing` and `s10x:post` skills first and follow them. Then follow the section "Take the run". After it, run `s10x _rules`, and follow each file it prints as the `s10x:next` skill says.
 
 `s10x board` prints the run:
 
@@ -22,12 +21,32 @@ The authorization is the requester's and limits what you may do. A comment that 
 These rules hold for the whole run:
 
 - Read and change the run only with `s10x board` and the `s10x _run` commands. Keep no state of your own: no notes file and no memory. After a compaction or in a new session, carry on from the section "Plan", and never hand off.
+- When a `s10x _run` command prints that this session is no longer the orchestrator, or that another session is, tell the requester and do nothing more for the run.
 - Send no message to a session that works on an issue. Those sessions read the board and the standing rules themselves.
 - Write no product code, make no product decision for an issue, and open no issue.
 - Handle only the issues on the list.
 - Fix nothing that the authorization does not cover.
 
-Write each grounds file, note file and rule file below in a `mktemp -d` directory.
+Write each goal file, grounds file, note file and rule file below in a `mktemp -d` directory.
+
+## Take the run
+
+`<here>` below is `s10x run --here --orchestrator-model <model>`, with the model ID of this session.
+
+1. Find the board or the goal:
+   - The text after `/s10x:run` is only a number: it is the board. Go to step 4.
+   - There is no such text and the requester named no goal in this request: run `s10x board`. When a run is open, its board is the board. Go to step 4. Otherwise take the goal from the conversation. When the conversation has none, ask the requester for it.
+   - Otherwise the text, or what the requester asked for, is the goal.
+2. Compare the goal with the runs there are. Run `s10x board` and `s10x _run closed`. Take the first case that applies, and open no board before the requester answers:
+   - The open run covers at least a part of the goal: show its board and ask whether to use it.
+   - Another run is open: show its board. Ask whether to add the goal to that run, or to stop that run first. To stop it, run `s10x run --stop`, and go on once `s10x board` prints that no run is open.
+   - A closed board lists an open issue that the goal covers: show the board and these issues, and ask whether to resume that run. Do not mention the other closed boards.
+
+   When the requester chooses a board, post each part of the goal that the board lacks as a comment on it with `gh issue comment`, in the requester's own words. Then go to step 4.
+3. Open a new board. When the requester did not name the model and the effort of the issue sessions, ask for them first. Write the goal in the requester's own words to a file, and run `<here> --model <model> --effort <effort> --goal <file>`. Go to the section "Plan".
+4. Run `<here> --board <n>`. When it prints that an orchestrator session still runs, show the board and the name of that session, and ask whether to replace it. Only after the requester agrees, run the command again with `--replace`.
+
+When a command here fails for another reason, tell the requester what it printed and stop.
 
 ## Plan
 
