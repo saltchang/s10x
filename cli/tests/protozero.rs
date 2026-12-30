@@ -216,6 +216,143 @@ fn build_writes_static_files_and_leaves_the_repo_alone() {
     fs::remove_dir_all(out).unwrap();
 }
 
+/// Runs `text` and returns the path and content of each file it saves.
+fn saved(t: &T, args: &[&str]) -> Vec<(String, String)> {
+    let o = t.run(&[&["text"], args].concat());
+    assert!(o.status.success(), "{o:?}");
+    let out = PathBuf::from(text(&o.stdout).trim());
+    let mut files = Vec::new();
+    for plan in fs::read_dir(&out).unwrap() {
+        for file in fs::read_dir(plan.unwrap().path()).unwrap() {
+            let path = file.unwrap().path();
+            let name = path.strip_prefix(&out).unwrap().to_str().unwrap();
+            files.push((name.into(), fs::read_to_string(&path).unwrap()));
+        }
+    }
+    files.sort();
+    files
+}
+
+/// The width of a line of the example, where only Chinese, Japanese, Korean and full-width characters take two cells.
+fn width(line: &str) -> usize {
+    line.chars()
+        .map(|c| {
+            if ('\u{2e80}'..='\u{ffdc}').contains(&c) {
+                2
+            } else {
+                1
+            }
+        })
+        .sum()
+}
+
+#[test]
+fn text_saves_each_state_of_each_terminal_page() {
+    let t = T::example();
+    let files = saved(&t, &[]);
+    let names: Vec<_> = files.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "c/list.pipe.txt",
+            "c/list.terminal.txt",
+            "c/list.txt",
+            "c/orders.empty.txt",
+            "c/orders.ship.txt",
+            "c/orders.txt",
+        ]
+    );
+    assert_eq!(saved(&t, &[]), files);
+    assert_eq!(
+        t.git(&["status", "--porcelain", "-uall"])
+            .matches("??")
+            .count(),
+        0
+    );
+
+    for (cols, rows, files) in [
+        (80, 24, files),
+        (120, 40, saved(&t, &["--cols", "120", "--rows", "40"])),
+    ] {
+        for (name, text) in files {
+            assert!(!text.contains('\u{1b}'), "{name}");
+            assert!(text.lines().all(|l| width(l) <= cols), "{name}: {text}");
+            if name.starts_with("c/orders") {
+                assert_eq!(text.lines().count(), rows, "{name}");
+                assert_eq!(width(text.lines().next().unwrap()), cols, "{name}");
+                // The detail is beside the list only on the wide screen.
+                let first = text.lines().next().unwrap();
+                assert_eq!(first.contains("Detail"), cols == 120, "{name}");
+            }
+        }
+    }
+}
+
+#[test]
+fn text_lays_out_cells_as_a_terminal_does() {
+    let t = T::empty();
+    t.write(
+        "p/site.json",
+        r#"{ "title": "P", "pages": [{ "id": "s", "title": "S", "terminal": "screen" }, { "id": "o", "title": "O", "terminal": "output" }] }"#,
+    );
+    // A pane that covers half of a wide character clears all of it.
+    t.write(
+        "p/pages/s.tsx",
+        r#"export default () => <>中文abc<div className="pane" style={{ left: "1ch", top: "0lh", width: "2ch", height: "1lh" }}>x</div><div className="fg-red">{"<&>"}</div></>;"#,
+    );
+    // A wide character that does not fit goes to the next line.
+    t.write(
+        "p/pages/o.tsx",
+        r#"export default () => <div>123456789中\n\nか｡…</div>;"#
+            .replace(r"\n", "{\"\\n\"}")
+            .as_str(),
+    );
+    let files = saved(&t, &["--cols", "10", "--rows", "5"]);
+    assert_eq!(files[0].1, "123456789\n中\n\nか｡…\n");
+    assert_eq!(files[1].1, " x  abc\n<&>\n\n\n\n");
+}
+
+#[test]
+fn text_names_what_a_terminal_page_cannot_use() {
+    let t = T::empty();
+    let site = |terminal: &str| {
+        t.write(
+            "p/site.json",
+            &format!(r#"{{ "title": "P", "pages": [{{ "id": "s", "title": "S", "terminal": "{terminal}" }}] }}"#),
+        )
+    };
+    site("screen");
+    for (page, problem) in [
+        ("<table />", "a terminal page cannot use <table>"),
+        (
+            r#"<div className="big" />"#,
+            r#"a terminal page cannot use the class "big""#,
+        ),
+        (
+            r#"<div style={{ color: "red" }} />"#,
+            "only an element with the class pane can have a style",
+        ),
+        (
+            r#"<div>{"\u001b[31m"}</div>"#,
+            "a text has the control character",
+        ),
+    ] {
+        t.write("p/pages/s.tsx", &format!("export default () => {page};"));
+        let o = t.run(&["text"]);
+        assert_eq!(o.status.code(), Some(1), "{o:?}");
+        let error = text(&o.stderr);
+        assert!(
+            error.contains("prototypes/p/pages/s.tsx") && error.contains(problem),
+            "{error}"
+        );
+    }
+    site("tui");
+    assert_eq!(
+        t.problems(),
+        [r#"prototypes/p/site.json: terminal must be "screen" or "output""#]
+    );
+}
+
 /// The status line and the body of a request with this Host header.
 fn get(port: &str, path: &str, host: &str) -> (String, String) {
     let mut s = TcpStream::connect(format!("127.0.0.1:{port}")).unwrap();

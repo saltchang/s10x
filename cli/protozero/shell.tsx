@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import "./shell.css";
 
 type Named = { id: string; title: string };
-type Page = Named & { states: Named[]; params: (Named & { values: string[] })[]; children: Page[] };
+type Page = Named & { terminal?: "screen" | "output"; states: Named[]; params: (Named & { values: string[] })[]; children: Page[] };
 type Plan = Named & { pages: Page[]; error?: string };
 type Place = { plan: string; page: string; query: string };
 type Item = { id: string; text: string };
@@ -30,19 +30,27 @@ const KINDS = ["phone", "tablet", "desktop"] as const;
 const RESPONSIVE = { id: "responsive", kind: "responsive", model: null, px: 800, high: 600 } as const;
 type Device = (typeof DEVICES)[number] | typeof RESPONSIVE;
 const [MIN, MAX] = [100, 4000];
+// The sizes of a terminal page. terminal.ts makes each cell this many pixels wide and high.
+const CELL = { width: 10, height: 20 };
+const TERMINALS = [{ cols: 80, rows: 24 }, { cols: 120, rows: 40 }];
+type Grid = (typeof TERMINALS)[number];
+const PALETTES = ["dark", "light", "none"] as const;
+type Palette = (typeof PALETTES)[number];
+const gridId = ({ cols, rows }: Grid) => `${cols}x${rows}`;
 // Percent. The first and the last are also the limits of a typed zoom.
 const ZOOMS = [10, 25, 50, 75, 90, 100, 110, 125, 150, 200, 300, 400];
 const clamp = (px: number) => Math.min(MAX, Math.max(MIN, Math.round(px)));
+const toGrid = (width: number, height: number): Grid => ({ cols: Math.round(clamp(width) / CELL.width), rows: Math.round(clamp(height) / CELL.height) });
 
 const TEXT = {
   en: {
-    map: "Site Map", plan: "Plan", state: "State", live: "Live", default: "Default", size: "Screen size", phone: "Phone", tablet: "Tablet", desktop: "Desktop", responsive: "Responsive", width: "Width", height: "Height", landscape: "Landscape", portrait: "Portrait", toLandscape: "Switch to landscape", toPortrait: "Switch to portrait", lock: "Lock device height", zoom: "Zoom", zooms: "Zoom levels", zoomIn: "Zoom in", zoomOut: "Zoom out", fit: "Fit the window",
+    map: "Site Map", plan: "Plan", state: "State", live: "Live", default: "Default", size: "Screen size", phone: "Phone", tablet: "Tablet", desktop: "Desktop", responsive: "Responsive", width: "Width", height: "Height", landscape: "Landscape", portrait: "Portrait", toLandscape: "Switch to landscape", toPortrait: "Switch to portrait", lock: "Lock device height", terminal: "Terminal", cols: "Columns", rows: "Rows", colsUnit: "columns", rowsUnit: "rows", custom: "Custom", palette: "Colours", dark: "Dark", light: "Light", none: "No colour", zoom: "Zoom", zooms: "Zoom levels", zoomIn: "Zoom in", zoomOut: "Zoom out", fit: "Fit the window",
     components: "Components", select: "Select components", copy: "Copy", copied: "Copied", failed: "Copy failed",
     shoot: "Screenshot", shootNow: "Current screen", shootAll: "All devices", shootSome: "Checked devices", shooting: "Taking screenshots", shot: "Screenshots taken", notShot: "Screenshot failed", maybeBlocked: "No file? This site can block downloads.",
     settings: "Settings", toDark: "Switch to dark mode", toLight: "Switch to light mode", page: "Page", pages: "Pages", noPage: "No page to show.",
   },
   "zh-Hant": {
-    map: "網站地圖", plan: "方案", state: "狀態", live: "實際操作", default: "預設", size: "畫面大小", phone: "手機", tablet: "平板", desktop: "桌面", responsive: "響應式", width: "寬度", height: "高度", landscape: "橫向", portrait: "直向", toLandscape: "切換為橫向", toPortrait: "切換為直向", lock: "鎖定裝置高度", zoom: "比例", zooms: "比例選項", zoomIn: "放大", zoomOut: "縮小", fit: "符合視窗",
+    map: "網站地圖", plan: "方案", state: "狀態", live: "實際操作", default: "預設", size: "畫面大小", phone: "手機", tablet: "平板", desktop: "桌面", responsive: "響應式", width: "寬度", height: "高度", landscape: "橫向", portrait: "直向", toLandscape: "切換為橫向", toPortrait: "切換為直向", lock: "鎖定裝置高度", terminal: "終端機", cols: "欄數", rows: "列數", colsUnit: "欄", rowsUnit: "列", custom: "自訂", palette: "色票", dark: "深色", light: "淺色", none: "無顏色", zoom: "比例", zooms: "比例選項", zoomIn: "放大", zoomOut: "縮小", fit: "符合視窗",
     components: "元件", select: "選取元件", copy: "複製", copied: "已複製", failed: "複製失敗",
     shoot: "截圖", shootNow: "目前畫面", shootAll: "所有裝置", shootSome: "勾選的裝置", shooting: "截圖中", shot: "已截圖", notShot: "截圖失敗", maybeBlocked: "沒有收到檔案？這個網站可能禁止下載。",
     settings: "設定", toDark: "切換為深色模式", toLight: "切換為淺色模式", page: "頁面", pages: "頁面", noPage: "沒有可以顯示的頁面。",
@@ -101,11 +109,14 @@ function place(planId: string, pageId: string, query = ""): Place {
   return { plan: plan?.id ?? "", page: (page ?? pages[0])?.id ?? "", query: page ? query : "" };
 }
 
-// The address of the shell holds everything a reload must keep: #<device>[-rotated][-fixed][@<zoom>]/<plan>/<page>?<state and params>, where the device can be responsive-<width>x<height>
+// The address of the shell holds everything a reload must keep: #<device>[-rotated][-fixed][@<zoom>]/<plan>/<page>?<state and params>, where the device can be responsive-<width>x<height>. For a terminal page, <columns>x<rows>-<palette> takes the place of the device.
 function readHash() {
   const [, size = "", plan = "", page = "", query = ""] = location.hash.match(/^#([^/]*)\/([^/]*)\/([^?]*)(.*)$/) ?? [];
   const [, id, rotated, fixed, w, h, zoom] = size.match(/^(.*?)(-rotated)?(-fixed)?(?:-(\d+)x(\d+))?(?:@(\d+))?$/)!;
+  const [, cols, rows, palette] = id.match(/^(\d+)x(\d+)-(\w+)$/) ?? [];
   return {
+    grid: rows ? toGrid(+cols * CELL.width, +rows * CELL.height) : TERMINALS[0],
+    palette: PALETTES.find((p) => p === palette) ?? "dark",
     device: [...DEVICES, RESPONSIVE].find((d) => d.id === id) ?? DEVICES.find((d) => d.id === (innerWidth > 700 ? "desktop-1280" : "iphone-18-pro"))!,
     rotated: !!rotated,
     fixed: !!fixed,
@@ -155,31 +166,30 @@ function Grip({ side, drag }: { side: "right" | "bottom" | "corner"; drag: (dx: 
   );
 }
 
-/** The width of each device, centred like the page, and a bar as wide as the page. A click chooses the device. */
-function Widths({ devices, current, px, scale, room, desktop, choose }: { devices: { device: Device; px: number }[]; current: Device; px: number; scale: number; room: number; desktop: string; choose: (device: Device) => void }) {
+/** The width of each size, centred like the page, and a bar as wide as the page. A click chooses the size. */
+function Widths({ sizes, px, scale, room }: { sizes: { name: string; px: number; current: boolean; choose: () => void }[]; px: number; scale: number; room: number }) {
   const [hint, setHint] = useState<string | null>(null);
-  const sorted = [...devices].sort((a, b) => a.px - b.px);
-  // A width that does not fit keeps a strip of 14 px at each end, so that every device can be clicked.
+  const sorted = [...sizes].sort((a, b) => a.px - b.px);
+  // A width that does not fit keeps a strip of 14 px at each end, so that every size can be clicked.
   const widths = sorted.map((d, i) => Math.min(d.px * scale, room - 28 * (sorted.length - 1 - i)));
   return (
     <div className="widths">
       <i style={{ width: widths.at(-1) }} />
-      {sorted.map(({ device, px }, i) => {
-        const name = `${device.model ?? desktop} · ${px} px`;
-        // The list of devices does the same for the keyboard.
-        return <button key={device.id} tabIndex={-1} aria-label={name} aria-pressed={device === current} style={{ width: widths[i], zIndex: sorted.length - i }} onClick={() => choose(device)} onPointerEnter={() => setHint(name)} onPointerLeave={() => setHint(null)} />;
-      })}
-      {/* Over the wider devices and under the others, so that each shows its colour under the mouse. */}
+      {sorted.map(({ name, current, choose }, i) => (
+        // The list of sizes does the same for the keyboard.
+        <button key={name} tabIndex={-1} aria-label={name} aria-pressed={current} style={{ width: widths[i], zIndex: sorted.length - i }} onClick={choose} onPointerEnter={() => setHint(name)} onPointerLeave={() => setHint(null)} />
+      ))}
+      {/* Over the wider sizes and under the others, so that each shows its colour under the mouse. */}
       <i className="now" style={{ width: px * scale, zIndex: widths.filter((w) => w > px * scale).length }} />
       <span aria-hidden="true">{hint}</span>
     </div>
   );
 }
 
-/** A scale in the page's own pixels along one side of the device. */
-function Ruler({ side, px, scale }: { side: "top" | "left"; px: number; scale: number }) {
+/** A scale along one side of the device, in units of this many of the page's own pixels. */
+function Ruler({ side, px, scale, unit }: { side: "top" | "left"; px: number; scale: number; unit: number }) {
   const step = [100, 200, 500].find((s) => s * scale >= 50) ?? 1000;
-  const marks = Array.from({ length: Math.floor((px / step) * 10) + 1 }, (_, i) => ({ at: (i * step * scale) / 10, long: i % 10 === 0 ? 18 : i % 5 === 0 ? 8 : 4, value: (i * step) / 10 }));
+  const marks = Array.from({ length: Math.floor((px / step) * 10) + 1 }, (_, i) => ({ at: (i * step * scale) / 10, long: i % 10 === 0 ? 18 : i % 5 === 0 ? 8 : 4, value: (i * step) / 10 / unit }));
   const [length, top] = [px * scale, side === "top"];
   return (
     <svg className={`ruler ${side}`} aria-hidden="true" width={top ? length : 18} height={top ? 18 : length}>
@@ -231,6 +241,8 @@ function Shell() {
   const [rotated, setRotated] = useState(initial.rotated);
   const [fixed, setFixed] = useState(initial.fixed);
   const [free, setFree] = useState(initial.free);
+  const [grid, setGrid] = useState(initial.grid);
+  const [palette, setPalette] = useState<Palette>(initial.palette);
   const [zoom, setZoom] = useState(initial.zoom);
   const [at, setAt] = useState(initial.at);
   const [mapOpen, setMapOpen] = useState(innerWidth > 700);
@@ -249,16 +261,17 @@ function Shell() {
   const room = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   // The listeners below live as long as the shell, so they read the current values here.
-  const now = useRef({ at, picking });
-  now.current = { at, picking };
+  const now = useRef({ at, picking, palette });
+  now.current = { at, picking, palette };
 
   const plan = plans.find((p) => p.id === at.plan);
   const page = flat(plan?.pages ?? []).find((p) => p.id === at.page);
   const query = new URLSearchParams(at.query);
   const text = TEXT[lang];
   const other: Lang = lang === "en" ? "zh-Hant" : "en";
+  const terminal = page?.terminal;
   const isFree = device === RESPONSIVE;
-  const turned = rotated && !isFree;
+  const turned = rotated && !isFree && !terminal;
   const locked = fixed && !isFree;
   const dark = theme ? theme === "dark" : system;
 
@@ -280,7 +293,7 @@ function Shell() {
       if (data?.pz === "page") {
         setAt({ plan: data.plan, page: data.page, query: data.query });
         setItems([]);
-        frame.current!.contentWindow!.postMessage({ pick: now.current.picking }, "*");
+        frame.current!.contentWindow!.postMessage({ pick: now.current.picking, palette: now.current.palette }, "*");
       }
       if (data?.pz === "picked") {
         setItems(data.items);
@@ -293,6 +306,8 @@ function Shell() {
       setRotated(next.rotated);
       setFixed(next.fixed);
       setFree(next.free);
+      setGrid(next.grid);
+      setPalette(next.palette);
       setZoom(next.zoom);
       go(next.at);
     };
@@ -308,19 +323,21 @@ function Shell() {
 
   // A phone or tablet keeps its turn beside the others. A desktop is wide already, so it starts unturned.
   const sides = (d: Device) => (turned && (d.kind === "desktop") === (device.kind === "desktop") ? [d.high, d.px] : [d.px, d.high]);
-  const [px, high] = isFree ? [free.width, free.height] : sides(device);
+  const [px, high] = terminal ? [grid.cols * CELL.width, grid.rows * CELL.height] : isFree ? [free.width, free.height] : sides(device);
   // null fills the space.
-  const set = isFree || locked ? high : null;
+  const set = terminal || isFree || locked ? high : null;
   // A page that does not fit is scaled down, so the page's breakpoints still see the chosen width. The zoom never changes the size of the page.
   const fit = area.width ? Math.min(1, area.width / px, set ? area.height / set : 1) : 1;
   const shown = set ?? area.height / fit;
   const scale = zoom ? zoom / 100 : fit;
   const wide = px > shown;
-  const typed = isFree ? `-${px}x${high}` : "";
+  const size = terminal ? `${gridId(grid)}-${palette}` : `${device.id}${turned ? "-rotated" : ""}${locked ? "-fixed" : ""}${isFree ? `-${px}x${high}` : ""}`;
 
   useLayoutEffect(() => {
-    history.replaceState(null, "", `#${device.id}${turned ? "-rotated" : ""}${locked ? "-fixed" : ""}${typed}${zoom ? `@${zoom}` : ""}/${encodeURIComponent(at.plan)}/${at.page}${at.query}`);
-  }, [device, turned, locked, typed, zoom, at]);
+    history.replaceState(null, "", `#${size}${zoom ? `@${zoom}` : ""}/${encodeURIComponent(at.plan)}/${at.page}${at.query}`);
+  }, [size, zoom, at]);
+
+  useLayoutEffect(() => frame.current?.contentWindow!.postMessage({ palette }, "*"), [palette]);
 
   useLayoutEffect(() => {
     document.documentElement.lang = lang;
@@ -351,7 +368,7 @@ function Shell() {
       `${text.plan}: ${label(plan!)}`,
       `${text.state}: ${state ? label(state) : text.live}`,
       ...page!.params.map((p) => `${label(p)}: ${query.get(p.id) ?? text.default}`),
-      `${text.size}: ${text[device.kind]} ${px} × ${Math.round(shown)} px${notes.length ? ` (${notes.join(", ")})` : ""}`,
+      `${text.size}: ${terminal ? `${text.terminal} ${grid.cols} ${text.colsUnit} × ${grid.rows} ${text.rowsUnit}` : `${text[device.kind]} ${px} × ${Math.round(shown)} px${notes.length ? ` (${notes.join(", ")})` : ""}`}`,
     ];
     const lines = items.map(({ id, text }, i) => `${i + 1}. ${id}${text && ` "${text}"`}`);
     setCopied((await toClipboard([head.join(" / "), ...lines].join("\n"))) ? "copied" : "failed");
@@ -361,7 +378,7 @@ function Shell() {
   async function shoot(devices: readonly Device[] | null) {
     menu.current!.hidePopover();
     const target = frame.current!.contentWindow!;
-    const sizes = devices?.map((d) => ({ id: d.id, size: sides(d) })) ?? [{ id: device.id, size: [px, Math.round(shown)] }];
+    const sizes = devices?.map((d) => ({ id: d.id, size: sides(d) })) ?? [{ id: terminal ? gridId(grid) : device.id, size: [px, Math.round(shown)] }];
     const name = [at.plan, at.page, ...query.values()].join("-");
     let done = 0;
     for (const { id, size: [width, height] } of sizes) {
@@ -380,6 +397,7 @@ function Shell() {
   }
 
   function resize(width: number, height: number) {
+    if (terminal) return setGrid(toGrid(width, height));
     setFree({ width: clamp(width), height: clamp(height) });
     setDevice(RESPONSIVE);
   }
@@ -428,7 +446,18 @@ function Shell() {
             </label>
           ))}
         </div>
-        <label className="devices">{text.size}
+        {terminal && <label className="devices">{text.size}
+          <select value={gridId(grid)} onChange={(e) => setGrid(TERMINALS.find((t) => gridId(t) === e.target.value) ?? grid)}>
+            {TERMINALS.map((t) => <option key={gridId(t)} value={gridId(t)}>{t.cols} × {t.rows}</option>)}
+            {!TERMINALS.some((t) => gridId(t) === gridId(grid)) && <option value={gridId(grid)}>{text.custom}</option>}
+          </select>
+        </label>}
+        {terminal && <label>{text.palette}
+          <select value={palette} onChange={(e) => setPalette(e.target.value as Palette)}>
+            {PALETTES.map((p) => <option key={p} value={p}>{text[p]}</option>)}
+          </select>
+        </label>}
+        {!terminal && <label className="devices">{text.size}
           <select value={device.id} onChange={(e) => chooseDevice(DEVICES.find((d) => d.id === e.target.value) ?? RESPONSIVE)}>
             {KINDS.map((kind) => (
               <optgroup key={kind} label={text[kind]}>
@@ -437,9 +466,9 @@ function Shell() {
             ))}
             <option value="responsive">{text.responsive}</option>
           </select>
-        </label>
-        <Tool icon={wide ? "landscape" : "portrait"} name={wide ? text.toPortrait : text.toLandscape} onClick={rotate} />
-        <label className="check"><input type="checkbox" disabled={isFree} checked={locked} onChange={(e) => setFixed(e.target.checked)} />{text.lock}</label>
+        </label>}
+        {!terminal && <Tool icon={wide ? "landscape" : "portrait"} name={wide ? text.toPortrait : text.toLandscape} onClick={rotate} />}
+        {!terminal && <label className="check"><input type="checkbox" disabled={isFree} checked={locked} onChange={(e) => setFixed(e.target.checked)} />{text.lock}</label>}
         <div role="group" aria-label={text.components}>
           <Tool icon="select" name={text.select} wide aria-pressed={picking} onClick={pick} />
           <Tool icon={copied === "copied" ? "copied" : "copy"} name={text.copy} wide disabled={!items.length} onClick={copy}>
@@ -450,19 +479,21 @@ function Shell() {
         <Tool icon="shoot" name={text.shoot} disabled={!page} popoverTarget="shoot" />
         <div id="shoot" popover="auto" role="group" aria-label={text.shoot} ref={menu}>
           <button onClick={() => shoot(null)}>{text.shootNow}</button>
-          <button onClick={() => shoot(DEVICES)}>{text.shootAll} ({DEVICES.length})</button>
-          {KINDS.map((kind) => (
-            <fieldset key={kind}>
-              <legend>{text[kind]}</legend>
-              {DEVICES.filter((d) => d.kind === kind).map((d) => (
-                <label key={d.id} className="check">
-                  <input type="checkbox" checked={checked.includes(d.id)} onChange={(e) => setChecked(e.target.checked ? [...checked, d.id] : checked.filter((id) => id !== d.id))} />
-                  {d.model ?? text.desktop} · {sides(d).join(" × ")}
-                </label>
-              ))}
-            </fieldset>
-          ))}
-          <button disabled={!checked.length} onClick={() => shoot(DEVICES.filter((d) => checked.includes(d.id)))}>{text.shootSome} ({checked.length})</button>
+          {!terminal && <>
+            <button onClick={() => shoot(DEVICES)}>{text.shootAll} ({DEVICES.length})</button>
+            {KINDS.map((kind) => (
+              <fieldset key={kind}>
+                <legend>{text[kind]}</legend>
+                {DEVICES.filter((d) => d.kind === kind).map((d) => (
+                  <label key={d.id} className="check">
+                    <input type="checkbox" checked={checked.includes(d.id)} onChange={(e) => setChecked(e.target.checked ? [...checked, d.id] : checked.filter((id) => id !== d.id))} />
+                    {d.model ?? text.desktop} · {sides(d).join(" × ")}
+                  </label>
+                ))}
+              </fieldset>
+            ))}
+            <button disabled={!checked.length} onClick={() => shoot(DEVICES.filter((d) => checked.includes(d.id)))}>{text.shootSome} ({checked.length})</button>
+          </>}
         </div>
         {shots && <span role="status" className={shots.step === "notShot" ? "failed" : undefined}>{text[shots.step]} {shots.done}/{shots.total}{shots.step === "shot" && origin === "null" && ` · ${text.maybeBlocked}`}</span>}
         <div role="group" aria-label={text.settings} className="settings">
@@ -481,22 +512,33 @@ function Shell() {
       </nav>
       <main>
         <div className="size">
-          <span className="kind">{text[device.kind]} ·</span>
-          <NumberField name={text.width} value={px} set={(w) => resize(w, shown)} />
-          <span>×</span>
-          <NumberField name={text.height} value={Math.round(shown)} set={(h) => resize(px, h)} />
-          <span>px</span>
-          {device.model && <span className="model">({device.model})</span>}
+          <span className="kind">{text[terminal ? "terminal" : device.kind]} ·</span>
+          {terminal ? <>
+            <NumberField name={text.cols} value={grid.cols} set={(cols) => setGrid({ ...grid, cols })} min={MIN / CELL.width} max={MAX / CELL.width} />
+            <span>×</span>
+            <NumberField name={text.rows} value={grid.rows} set={(rows) => setGrid({ ...grid, rows })} min={MIN / CELL.height} max={MAX / CELL.height} />
+          </> : <>
+            <NumberField name={text.width} value={px} set={(w) => resize(w, shown)} />
+            <span>×</span>
+            <NumberField name={text.height} value={Math.round(shown)} set={(h) => resize(px, h)} />
+            <span>px</span>
+          </>}
+          {!terminal && device.model && <span className="model">({device.model})</span>}
           <Zoom text={text} zoom={zoom} percent={Math.round(scale * 100)} set={setZoom} />
         </div>
         {/* The space for the page. It is measured apart from the page, whose size depends on it. */}
         <div className="room" ref={room} />
         <div className="view" style={{ overflow: scale > fit ? "auto" : "hidden" }}>
           <div className="sheet">
-            <Widths devices={DEVICES.map((d) => ({ device: d, px: sides(d)[0] }))} current={device} px={px} scale={scale} room={Math.max(area.width, px * scale)} desktop={text.desktop} choose={chooseDevice} />
+            <Widths
+              sizes={terminal
+                ? TERMINALS.map((t) => ({ name: `${t.cols} × ${t.rows}`, px: t.cols * CELL.width, current: gridId(t) === gridId(grid), choose: () => setGrid(t) }))
+                : DEVICES.map((d) => ({ name: `${d.model ?? text.desktop} · ${sides(d)[0]} px`, px: sides(d)[0], current: d === device, choose: () => chooseDevice(d) }))}
+              px={px} scale={scale} room={Math.max(area.width, px * scale)}
+            />
             <div className="device" hidden={!page} style={{ width: px * scale, height: shown * scale }}>
-              <div className="along"><Ruler side="top" px={px} scale={scale} /></div>
-              <div className="down"><Ruler side="left" px={shown} scale={scale} /></div>
+              <div className="along"><Ruler side="top" px={px} scale={scale} unit={terminal ? CELL.width : 1} /></div>
+              <div className="down"><Ruler side="left" px={shown} scale={scale} unit={terminal ? CELL.height : 1} /></div>
               <div className="screen">
                 {/* src stays the first page. go() changes the page, so that the iframe keeps its window.name. */}
                 <iframe
