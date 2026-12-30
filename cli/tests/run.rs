@@ -2380,7 +2380,8 @@ fn a_session_replaces_a_running_orchestrator_only_with_replace() {
 fn a_session_takes_over_a_run_whose_orchestrator_ended() {
     let mut h = H::new();
     h.start(&[], &[]);
-    session_of(&h.t.repo, 40, "run", "r-40-orch-x", false);
+    let c = session_of(&h.t.repo, 40, "run", "r-40-orch-x", false);
+    h.children.push(c);
     let me = h.person();
     let (ok, out) = h.within(me, &[&HERE[..], &["--board", "40"]].concat());
     assert!(ok, "{out}");
